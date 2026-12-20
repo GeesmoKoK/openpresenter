@@ -1,0 +1,135 @@
+#pragma once
+#include <QObject>
+#include <QQmlEngine>
+#include <QVariantList>
+#include "prodoc.h"
+
+// Library, playlists and the live (output) state. Exposed to QML as the "App" singleton.
+class AppController : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(App)
+    QML_SINGLETON
+    // library
+    Q_PROPERTY(QString proRoot READ proRoot WRITE setProRoot NOTIFY librariesChanged)
+    Q_PROPERTY(QStringList libraries READ libraries NOTIFY librariesChanged)
+    Q_PROPERTY(QString currentLibrary READ currentLibrary WRITE setCurrentLibrary NOTIFY librariesChanged)
+    Q_PROPERTY(QVariantList documents READ documents NOTIFY documentsChanged)
+    // playlists
+    Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
+    Q_PROPERTY(QString currentPlaylist READ currentPlaylist WRITE setCurrentPlaylist NOTIFY playlistsChanged)
+    Q_PROPERTY(QVariantList playlistItems READ playlistItems NOTIFY playlistsChanged)
+    // selection (what the slide grid shows)
+    Q_PROPERTY(QString selectedPath READ selectedPath WRITE setSelectedPath NOTIFY selectionChanged)
+    Q_PROPERTY(int selectedItem READ selectedItem WRITE setSelectedItem NOTIFY selectionChanged)
+    // live state
+    Q_PROPERTY(QString livePath READ livePath NOTIFY liveChanged)
+    Q_PROPERTY(int liveCue READ liveCue NOTIFY liveChanged)
+    Q_PROPERTY(QString liveText READ liveText NOTIFY liveChanged)
+    Q_PROPERTY(QString nextText READ nextText NOTIFY liveChanged)
+    Q_PROPERTY(int nextCue READ nextCue NOTIFY liveChanged)
+    Q_PROPERTY(QString liveNotes READ liveNotes NOTIFY liveChanged)
+    Q_PROPERTY(QString mediaSource READ mediaSource NOTIFY layersChanged)
+    Q_PROPERTY(bool mediaIsVideo READ mediaIsVideo NOTIFY layersChanged)
+    Q_PROPERTY(bool mediaLoop READ mediaLoop NOTIFY layersChanged)
+    Q_PROPERTY(QString audioSource READ audioSource NOTIFY layersChanged)
+    Q_PROPERTY(bool slideLayer READ slideLayer NOTIFY layersChanged)
+    Q_PROPERTY(bool outputsEnabled READ outputsEnabled WRITE setOutputsEnabled NOTIFY layersChanged)
+    Q_PROPERTY(QString stageMessage MEMBER m_stageMessage NOTIFY stageMessageChanged)
+public:
+    static AppController *instance();
+    static AppController *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+
+    QString proRoot() const { return m_root; }
+    void setProRoot(const QString &r);
+    QStringList libraries() const;
+    QString currentLibrary() const { return m_library; }
+    void setCurrentLibrary(const QString &l);
+    QVariantList documents() const { return m_documents; }
+    Q_INVOKABLE void refreshLibrary();
+    Q_INVOKABLE QString libraryDir(const QString &library = {}) const;
+    Q_INVOKABLE bool createLibrary(const QString &name);
+    Q_INVOKABLE QString newPresentation(const QString &name);
+    Q_INVOKABLE QString importFile(const QString &fileOrUrl);   // copies a .pro into the current library
+    Q_INVOKABLE bool renamePresentation(const QString &path, const QString &name);
+    Q_INVOKABLE bool deletePresentation(const QString &path);    // moves to trash
+    Q_INVOKABLE QString duplicatePresentation(const QString &path);
+
+    QVariantList playlists() const;
+    QString currentPlaylist() const { return m_playlist; }
+    void setCurrentPlaylist(const QString &uuid);
+    QVariantList playlistItems() const;
+    Q_INVOKABLE QString createPlaylist(const QString &name, bool folder = false, const QString &parentUuid = {});
+    Q_INVOKABLE void renamePlaylist(const QString &uuid, const QString &name);
+    Q_INVOKABLE void deletePlaylist(const QString &uuid);
+    Q_INVOKABLE void addToPlaylist(const QString &docPath, int index = -1, const QString &playlistUuid = {});
+    Q_INVOKABLE void addHeader(const QString &name, const QColor &color, int index = -1);
+    Q_INVOKABLE void addPlaceholder(const QString &name, int index = -1);
+    Q_INVOKABLE void removePlaylistItem(int index);
+    Q_INVOKABLE void movePlaylistItem(int from, int to);
+    Q_INVOKABLE void setPlaylistItemArrangement(int index, const QString &arrangementUuid);
+    Q_INVOKABLE bool importPlaylistFile(const QString &file);
+    Q_INVOKABLE bool savePlaylists();
+
+    QString selectedPath() const { return m_selectedPath; }
+    void setSelectedPath(const QString &p);
+    int selectedItem() const { return m_selectedItem; }
+    void setSelectedItem(int i);
+
+    QString livePath() const { return m_livePath; }
+    int liveCue() const { return m_liveCue; }
+    QString liveText() const;
+    QString nextText() const;
+    int nextCue() const;
+    QString liveNotes() const;
+    QString mediaSource() const { return m_mediaSource; }
+    bool mediaIsVideo() const { return m_mediaIsVideo; }
+    bool mediaLoop() const { return m_mediaLoop; }
+    QString audioSource() const { return m_audioSource; }
+    bool slideLayer() const { return m_liveCue >= 0; }
+    bool outputsEnabled() const { return m_outputsEnabled; }
+    void setOutputsEnabled(bool e) { m_outputsEnabled = e; emit layersChanged(); }
+
+    Q_INVOKABLE void trigger(const QString &path, int cue);
+    Q_INVOKABLE void next();
+    Q_INVOKABLE void previous();
+    Q_INVOKABLE void triggerMedia(const QString &file, bool loop = false);
+    Q_INVOKABLE void triggerAudio(const QString &file);
+    Q_INVOKABLE void clearAll();
+    Q_INVOKABLE void clearSlide();
+    Q_INVOKABLE void clearMedia();
+    Q_INVOKABLE void clearAudio();
+    Q_INVOKABLE static bool isVideoFile(const QString &file);
+    Q_INVOKABLE static bool isAudioFile(const QString &file);
+    Q_INVOKABLE static QString toLocalFile(const QString &fileOrUrl);
+
+signals:
+    void librariesChanged();
+    void documentsChanged();
+    void playlistsChanged();
+    void selectionChanged();
+    void liveChanged();
+    void layersChanged();
+    // other modules (props, messages, announcements, timers...) hook their clear here
+    void clearRequested(const QString &layer);
+    void cueTriggered(const QString &path, int cue);
+    void stageMessageChanged();
+
+private:
+    explicit AppController(QObject *parent = nullptr);
+    void loadPlaylists();
+    QString playlistFile() const;
+    rv::data::Playlist *findPlaylist(const QString &uuid, rv::data::Playlist *node = nullptr);
+    void runCueActions(const rv::data::Cue &cue);
+    QVector<int> liveOrder() const;
+    void playlistEdited();
+
+    QString m_root, m_library;
+    QVariantList m_documents;
+    rv::data::PlaylistDocument m_playlists;
+    QString m_playlist, m_selectedPath;
+    int m_selectedItem = -1;
+    QString m_livePath;
+    int m_liveCue = -1;
+    QString m_mediaSource, m_audioSource, m_stageMessage;
+    bool m_mediaIsVideo = false, m_mediaLoop = false, m_outputsEnabled = true;
+};

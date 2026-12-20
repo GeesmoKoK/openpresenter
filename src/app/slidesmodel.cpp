@@ -1,0 +1,107 @@
+#include "slidesmodel.h"
+#include "docstore.h"
+#include "rtf.h"
+
+SlidesModel::SlidesModel(QObject *parent) : QAbstractListModel(parent)
+{
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_path) rebuild(); });
+}
+
+void SlidesModel::setPath(const QString &p)
+{
+    if (p == m_path) return;
+    m_path = p;
+    m_arrangement.clear();
+    if (auto *doc = DocStore::instance()->get(p)) m_arrangement = pro::uuid(doc->selected_arrangement());
+    rebuild();
+    emit pathChanged();
+    emit arrangementChanged();
+}
+
+void SlidesModel::setArrangement(const QString &a)
+{
+    if (a == m_arrangement) return;
+    m_arrangement = a;
+    if (auto *doc = DocStore::instance()->get(m_path)) {
+        if (a.isEmpty()) doc->clear_selected_arrangement();
+        else doc->mutable_selected_arrangement()->set_string(a.toStdString());
+    }
+    rebuild();
+    emit arrangementChanged();
+}
+
+void SlidesModel::rebuild()
+{
+    beginResetModel();
+    m_rows.clear();
+    m_groupIds.clear();
+    if (auto *doc = DocStore::instance()->get(m_path)) {
+        // an empty arrangement id means "no arrangement": plain group order
+        m_rows = pro::slidesInOrder(*doc, m_arrangement.isEmpty() ? QStringLiteral("-") : m_arrangement);
+        QHash<QString, QString> groupOfCue;
+        for (const auto &cg : doc->cue_groups())
+            for (const auto &c : cg.cue_identifiers()) groupOfCue.insert(pro::uuid(c), pro::uuid(cg.group().uuid()));
+        for (const auto &r : m_rows) m_groupIds << groupOfCue.value(pro::uuid(doc->cues(r.cueIndex).uuid()));
+    }
+    endResetModel();
+    emit contentChanged();
+}
+
+int SlidesModel::rowOfCue(int cue) const
+{
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (m_rows[i].cueIndex == cue) return i;
+    return -1;
+}
+
+QVariant SlidesModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= m_rows.size()) return {};
+    const auto &r = m_rows[index.row()];
+    switch (role) {
+    case CueRole: return r.cueIndex;
+    case NumberRole: return index.row() + 1;
+    case GroupRole: return r.groupName;
+    case GroupColorRole: return r.groupColor.isValid() ? r.groupColor : QColor(0x55, 0x55, 0x55);
+    case LabelRole: return r.label;
+    case LabelColorRole: return r.labelColor;
+    case HotKeyRole: return r.hotKey;
+    case GroupIdRole: return m_groupIds.value(index.row());
+    default: break;
+    }
+    auto *doc = DocStore::instance()->get(m_path);
+    if (!doc) return {};
+    const auto &cue = doc->cues(r.cueIndex);
+    switch (role) {
+    case EnabledRole: return cue.isenabled() || !cue.actions_size();
+    case TextRole: { auto *s = pro::slideOf(cue); return s ? pro::slideText(s->base_slide()) : QString(); }
+    case NotesRole: { auto *s = pro::slideOf(cue); return s ? rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) : QString(); }
+    }
+    return {};
+}
+
+QHash<int, QByteArray> SlidesModel::roleNames() const
+{
+    return {{CueRole, "cue"}, {NumberRole, "number"}, {GroupRole, "group"}, {GroupColorRole, "groupColor"},
+            {LabelRole, "label"}, {LabelColorRole, "labelColor"}, {HotKeyRole, "hotKey"}, {TextRole, "text"},
+            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}};
+}
+
+QVariantList SlidesModel::arrangements() const
+{
+    QVariantList out;
+    if (auto *doc = DocStore::instance()->get(m_path))
+        for (const auto &a : doc->arrangements())
+            out << QVariantMap{{"uuid", pro::uuid(a.uuid())}, {"name", QString::fromStdString(a.name())}};
+    return out;
+}
+
+QVariantList SlidesModel::groups() const
+{
+    QVariantList out;
+    if (auto *doc = DocStore::instance()->get(m_path))
+        for (const auto &cg : doc->cue_groups())
+            out << QVariantMap{{"uuid", pro::uuid(cg.group().uuid())}, {"name", QString::fromStdString(cg.group().name())},
+                               {"color", pro::color(cg.group().color(), true)}, {"count", cg.cue_identifiers_size()}};
+    return out;
+}

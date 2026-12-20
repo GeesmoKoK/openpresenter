@@ -149,17 +149,22 @@ QString resolveUrl(const rv::data::URL &url, const QStringList &mediaDirs)
     QString abs = QString::fromStdString(url.absolute_string());
     if (!abs.isEmpty()) {
         QUrl u(abs);
-        candidates << (u.isLocalFile() ? u.toLocalFile() : abs);
+        if (u.isLocalFile() && u.host().isEmpty()) candidates << u.toLocalFile();
+        else if (u.scheme().isEmpty()) candidates << abs;
     }
     if (!url.relative_path().empty()) candidates << QString::fromStdString(url.relative_path());
+    // Never touch network locations named by a document (UNC/SMB would leak credentials on Windows).
+    auto remote = [](const QString &c) { return c.startsWith("//") || c.startsWith("\\\\") || c.contains("://"); };
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(), remote), candidates.end());
     for (const QString &c : candidates)
         if (QFileInfo::exists(c)) return c;
-    // Search by file name in the media folders (documents from another computer).
+    // Search by exact file name in the media folders (documents from another computer).
     QString name = candidates.isEmpty() ? QString() : QFileInfo(QString(candidates.first()).replace('\\', '/')).fileName();
     if (name.isEmpty()) return {};
     for (const QString &d : mediaDirs) {
-        QDirIterator it(d, {name}, QDir::Files, QDirIterator::Subdirectories);
-        if (it.hasNext()) return it.next();
+        QDirIterator it(d, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            if (it.next(), it.fileName() == name) return it.filePath();
     }
     return {};
 }

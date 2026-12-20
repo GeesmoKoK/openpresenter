@@ -45,6 +45,7 @@ target_link_libraries(ambon_core PUBLIC rvproto Qt6::Core Qt6::Gui)
 
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS src/app/*.cpp src/app/*.h)
 file(GLOB_RECURSE QML_FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS src/qml/*.qml)
+set_source_files_properties(src/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_executable(ambon src/main.cpp ${APP_SOURCES})
 qt_add_qml_module(ambon URI Ambon VERSION 1.0 QML_FILES ${QML_FILES} NO_RESOURCE_TARGET_PATH)
 target_include_directories(ambon PRIVATE src/app)

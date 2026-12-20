@@ -65,12 +65,12 @@ Reference window 1920×1080 (macOS full screen; Windows adds a native menu bar r
 |  playlists)       |                                                  | screen dropdown ▾   |
 | ~240 px wide      |   SLIDE VIEW (Grid / Table / Easy)               +---------------------+
 |                   |                                                  | CLEAR ROW           |
-+-------------------+                                                  |  [X] ♪ 💬 ▤ 📣 T ▣ 🎥 |
++-------------------+                                                  | [X] Au Ms Pr An Sl Md LV|
 | PLAYLIST /        |                                                  +---------------------+
 | DETAIL VIEW       |                                                  | TRANSPORT           |
 | (items of the     +--------------------------------------------------+---------------------+
 |  selected         | SLIDE VIEW FOOTER (30 px): +  ◆slide transition  | SHOW CONTROLS       |
-|  library or       |  (◆media transition)      [▦][≡][T] (…) ——o——    | tabs: ♪ ▭ ⏱ 💬 ▤ [M] |
+|  library or       |  (◆media transition)      [▦][≡][T] (…) ——o——    | tabs:Au St Ti Ms Pr M|
 |  playlist)        +--------------------------------------------------+                     |
 |                   | MEDIA BIN (optional, ~300 px tall, spans left+   |  (Audio bin /       |
 |                   |  centre columns): outline | content grid         |   Stage / Timers /  |
@@ -78,6 +78,10 @@ Reference window 1920×1080 (macOS full screen; Windows adds a native menu bar r
 +-------------------+--------------------------------------------------+   Macros content)   |
                                                                        +---------------------+
 ```
+
+Diagram abbreviations: clear row = [X] Clear Group, Au Audio, Ms Messages, Pr Props, An Announcements,
+Sl Slide, Md Media, LV Live Video. Show-controls tabs = Au Audio, St Stage, Ti Timers, Ms Messages,
+Pr Props, M Macros. [▦][≡][T] = Grid / Table / Easy view buttons; ◆ = transition buttons.
 
 Notes:
 - **[KB]** Libraries & playlists on the left (outline on top, detail list below). Slides centre.
@@ -823,3 +827,892 @@ Images show only Information, Properties, Transition, Effects [KB].
 - With Cut slide transition, text animations of outgoing and incoming slides overlap; with Dissolve
   the outgoing slide dissolves quickly while the incoming animates [KB].
 
+---
+
+## 4. Output system and modules
+
+### 4.1 Screens configuration (Screens ▸ Configure Screens…, ⌥⌘1) [KB/PROTO]
+
+Window layout [KB/INF]:
+- Left list with two sections, **Audience** and **Stage**, each with a "+" button. Right-click a screen:
+  Rename, Delete, **Disable/Enable** (v22; disabled = greyed, not rendered, not in Preview drop-down or
+  Windowed Output list, Screen Preview links show nothing; local-only setting) [KB]. Swipe-left delete
+  on trackpads (macOS).
+- "+" menu: every detected output — system displays, NDI (virtual), SDI/DeckLink/AJA/Bluefish (if
+  hardware), Syphon (macOS), **New Placeholder** (offline design: name + resolution), plus **Mirrored…**,
+  **Grouped…**, **Edge Blend…** [KB].
+- Centre: visual of the screen arrangement (boxes per output; click to select an output; for mirrored,
+  the left-most is primary; count selector top-right) [KB].
+- Right: tabs for the selected screen/output:
+  - **Hardware**: Output device drop-down (device + mode/resolution/refresh), info (name, size,
+    vendor, serial), Format **SDR / HDR Rec.2100 HLG / HDR Rec.2100 PQ** (Windows displays: SDR & PQ
+    only; SDI all three) [KB/PROTO RenderFormat], HDR max-nits offset [PROTO], video delay (frames)
+    [PROTO], Blackmagic key mode Internal/External + blend [PROTO].
+  - **Screen**: name, colour (background "Screen Color" = bottom layer) + enable [PROTO
+    background_color(_enabled)], bounds / sub-screen rect, aspect lock, rotation, corner pinning
+    (TL/TR/BL/BR points) [PROTO CornerValues].
+  - **Color Adjustment**: gamma, black level, red/green/blue level, brightness, contrast [PROTO].
+  - **Alpha Key** (SDI/NDI/displays): None / Straight / Premultiplied; key output destination
+    (another display or the device's second connector); Internal vs External key [KB/PROTO
+    AlphaSettings].
+  - **Edge Blend** (click blend region): Width, Mode Linear/Cubic/Quadratic, Radius, Intensity;
+    Color Adjustment tab: black level per side [KB/PROTO EdgeBlend].
+- Bottom: **Test Patterns** button [KB]; "Bit Depth/HDR" section → Settings ▸ Screens [KB].
+- Screen arrangement types [KB/PROTO]: **Single** (one screen → one output), **Mirror** (one screen →
+  N outputs), **Grouped** (rows × columns video wall), **Edge Blend** (2–3+ projectors, overlaps).
+- Limits: v18.2 raised the cap to 16 screens [RN]; Ambón: no hard cap, warn above 16.
+- Output types [PROTO OutputDisplay.Type]: Screen (system display, fullscreen borderless window on
+  that display), Card (SDI), NDI, Syphon, Custom. Ambón on Linux: system displays (Wayland/X11
+  fullscreen), NDI (SDK, P1), DeckLink (P2), Spout/Syphon equivalents (P2; on Linux use PipeWire
+  video stream as a "virtual output").
+- **Windowed Output** (v18): any screen in a movable/resizable window, multiple allowed, opened from
+  Window menu or Preview drop-down [KB].
+- **Show Performance Statistics On Screen** (Settings ▸ Screens) overlays internal vs output fps [KB].
+- Audience/Stage toolbar toggles only affect system displays; SDI/NDI/Syphon always render [KB].
+
+### 4.2 Output layers [KB]
+
+Fixed layer stack, bottom → top (composited per audience screen, filtered by the active Look):
+
+| # | Layer | Content | Clear key |
+|---|-------|---------|-----------|
+| 0 | Screen Color | Per-screen colour from Configure Screens | — |
+| 1 | Video Input | Live inputs (cameras, NDI, AirCast) | Clear Live Video (button) |
+| 2 | Media | Background & foreground media cues, media actions, video/audio streams (video) | F3 |
+| 3 | Presentation Background Color | Presentation-level background colour | (with slide) |
+| 4 | Slide Background Color | Slide background colour (above Media since 7.11) | (with slide) |
+| 5 | Slide | Slide elements (text, shapes, slide-object media) | F2 |
+| 6 | Announcements | Second presentation running independently | F7 |
+| 7 | Props | Prop overlays (bugs, lower-thirds) | F4 |
+| 8 | Messages | Message overlays | F6 |
+| 9 | Mask | Look's mask | — (Look) |
+| — | Audio | Audio bin tracks, audio actions, audio streams (non-visual; Tune vs Sound Effect sub-layers) | F5 |
+
+Rules [KB]:
+- Background colours enabled on a slide hide BACKGROUND media below them; FOREGROUND media still
+  shows (foreground media renders above the background colours). Ignore Background Colors (Settings ▸
+  Screens) disables them globally.
+- API layer names [PROTO API_v1_LayerType]: audio, props, messages, announcements, slide, media,
+  video_input.
+- Clear action targets [PROTO Action.ClearType]: All, Audio, Background (media), Live Video, Prop,
+  Slide, Logo (legacy), Messages, Audio Effects.
+
+### 4.3 Looks (Screens ▸ Edit Looks…, ⇧⌘1) [KB/PROTO]
+
+- Window: Look presets list (left; right-click Delete; rename by clicking the name in the header);
+  grid with one **column per audience screen** and **rows per layer**: Mask (drop-down), Messages,
+  Props, Announcements, Presentation (checkbox + **Theme** drop-down = alternate theme; "Remove
+  Alternate Theme"), Media (presentation background), Video Input [KB/PROTO ProScreenLook:
+  messages_layer_enabled, props_layer_enabled, announcements_enabled, presentation_foreground_enabled,
+  template_document_file_path + template_slide_uuid, presentation_background_enabled,
+  live_video_enabled, mask_uuid].
+- **Enable Identify**: overlays labels on outputs to identify layers/screens [KB].
+- **Look Transition Duration** slider bottom-left (per look; cross-dissolve only; 0 = cut) [KB].
+- **Make Live** button [KB]. Live look also selectable from: toolbar Looks popover, Screens ▸ Live:
+  <look> ▸, slide action "Audience Look", macro action, API, Network Link [KB].
+- Stage screens are not in Looks; they use stage layouts [KB].
+- Timing: Look-only trigger uses look duration; slide+look simultaneous → slide uses slide
+  transition, look change uses look duration; media + look → media keeps its own transition [KB].
+- Storage: `ProAudienceLook` (uuid, name, screen_looks[], original_look_uuid, transition_duration);
+  workspace holds `audience_looks` and `live_audience_look` [PROTO].
+
+### 4.4 Clear groups (right-click clear button ▸ Configure Clear Groups…) [KB/PROTO]
+
+- List on the left ("+" top-left adds; right-click ▸ Delete). Default single group **Clear All**
+  (editable; if edited there is no true clear-all unless recreated).
+- Attributes: **Name**, **Icon** (built-in set or custom image), **Tint** checkbox + colour [KB].
+  Built-in icon enum [PROTO]: Custom, digits 0–9, All, Megahorn, Play, Bulb, Sunglasses, Arrow,
+  Target, Star, Sun, Bell, Paperclip, Flask, Eyeglasses, Cupcake, Slide, Hat, Flower, Heart, Message,
+  Audio, Cloud, Exclamation.
+- Elements (checkboxes): **Music** (Tune-type audio), **Audio Effects** (Sound-Effect-type audio),
+  **Messages**, **Props**, **Announcements** (gear: also stop announcement timeline), **Presentation**
+  (all slide elements incl. slide-object media; gear: stop presentation timeline), **Presentation
+  Media** (media actions, not slide-object media), **Video Input** [KB/PROTO layer_targets,
+  timeline_targets].
+- Extra flags [PROTO]: `is_hidden_in_preview` (don't show button under preview),
+  `clear_presentation_next_slide` (Ambón UI: "Next slide click re-shows presentation from start"
+  — [INF] semantics, verify).
+- Each clear group becomes a button in the clear row, an action (Clear ▸ Clear Group ▸ <name>), a
+  key-mappable command and an API target [KB/PROTO].
+
+### 4.5 Masks [KB/PROTO]
+
+- Created in More ▾ Masks Editor; a mask is a slide (`ProMask.base_slide`, name) [PROTO].
+- Semantics [INF]: shapes in the mask define what is hidden; area outside the mask's filled shapes
+  shows content (or inverse via fill: black = blocked, transparent = visible). Used for "projection
+  mapping"-style cut-outs and custom output shapes.
+- Assigned per screen in a Look (Mask row drop-down), or via Mask action [KB/PROTO ACTION_TYPE_MASK].
+- Topmost layer.
+
+### 4.6 Announcements layer [KB]
+
+- Presentation header Destination ▸ Announcements turns the target icon green; library/playlist row
+  shows the green badge.
+- Enable Announcements on the intended screens in Looks and disable layers beneath it if the screen
+  should show only announcements [KB].
+- Typical loop: Go To Next timers on all slides + Loop to Beginning on the last [KB].
+- Independent transport (Announcements in transport selector); clear with the megaphone (F7).
+- ⇧⌘L Show Triggered Announcements.
+
+### 4.7 Props [KB/PROTO]
+
+- Show Controls ▸ Props: grid of prop thumbnails; click toggles show/hide (multiple props may be up
+  simultaneously unless "single prop" collection mode) [PROTO single_prop_enabled]; "+" creates prop
+  in Props Editor; right-click ▸ Edit… (Props Editor), Rename, Delete, Move To/Add To collection.
+- Collections drop-down (like macros) [PROTO PropCollection].
+- Props panel has its own transition button [KB].
+- Prop options: Auto Clear enable, duration, "follows prop duration" (video length) [PROTO].
+- Prop action: Trigger (with auto-clear override) or Clear [PROTO PropType].
+
+### 4.8 Messages [KB/PROTO]
+
+Show Controls ▸ Messages:
+- Left list of messages (active ones marked; click to clear active from list) [KB]; "+" new; Delete key
+  deletes.
+- **Edit** button (top-right) expands the editor:
+  - Message text field (free text + tokens inline).
+  - **Add a Token ▾**: Text token (named field → becomes an input box) · Timer tokens (each timer;
+    hover → choose) · Clock token [KB/PROTO Message.Token text/timer/clock].
+  - Per-token value fields; timer token overrides (type, duration, format, overrun) [KB/PROTO
+    TokenValueTimer].
+  - **Theme** (theme slide used for layout; text box receives the message) [KB].
+  - **Dismiss / Clear behaviour**: Manually · After Timers Expire · After Time (seconds) [KB/PROTO
+    ClearType].
+  - **Transition** button (messages-specific) [KB].
+  - "Visible on network" (show in remotes) [PROTO visible_on_network].
+  - **Show** / **Hide** buttons.
+- Messages layer sits above props. Messages can be configured/triggered remotely and over Network
+  Link (index-based) [KB].
+- Linked text "Message" data link shows a message's text in a theme/stage object [PROTO message_text].
+
+### 4.9 Timers & clocks [KB/PROTO]
+
+Show Controls ▸ Timers (⌃C):
+- "+" adds a timer (default Countdown, name "Timer"). Row: collapse arrow, type button (clock icon
+  menu), name field, configuration, **Overrun** checkbox, reset (circular arrow), live time readout,
+  **Start/Stop** toggle [KB]. Collapsed row: name, reset, time, Start/Stop [KB].
+- Types [KB/PROTO]:
+  - **Countdown**: duration HH:MM:SS; input auto-normalises ("5:00" → 00:05:00) [KB].
+  - **Countdown to Time**: time of day + AM / PM / 24h (input assumes hours first) [KB].
+  - **Elapsed Time**: start time, optional end time (stops there unless overrun) [KB].
+- Overrun: countdowns continue negative; elapsed continues past end [KB].
+- Timer actions [PROTO]: Start, Stop, Reset, Reset and Start, Stop and Reset, Increment (by amount);
+  "Set Configuration" option replaces type/duration when triggered [KB].
+- Triggers: Timers panel, Messages panel, playlist **Header** (header settings: timer, action,
+  Set Configuration, Trigger button) [KB], slide action, macro, playback marker, API, Network Link,
+  MIDI/DMX [KB].
+- System clock: global `Clock` format (date style None/Short/Medium/Long/Full, time style, 24 h)
+  [PROTO]; clock source setting [PROTO Preferences.Screens.clock_source].
+- Timer display format (linked text / tokens) [KB/PROTO Timer.Format]: per unit (hours, minutes,
+  seconds, milliseconds) styles: Short "m" (no leading zero), Long "mm" (leading zero), Remove-if-zero
+  short, Remove-if-zero long, Hidden "--" (folds into the next unit, e.g. 75:00 or 4500); flags:
+  wall-clock time, 24-hour, show milliseconds only under one minute [KB/PROTO].
+- **Color Triggers** on timer text: list of (time, colour) — colour changes as time passes the
+  trigger; with overrun the last colour persists [KB/PROTO ColorTrigger].
+- Video Countdown (time remaining in the playing video; source Presentation or Announcement; ignore
+  looping videos), Audio Countdown (ignore looping audio) [KB/PROTO].
+- Storage: `TimersDocument` (clock + timers) [PROTO].
+
+### 4.10 Stage screens, layouts and objects [KB/PROTO]
+
+- Stage Editor: More ▾ ▸ Stage Editor or Screens ▸ Edit Layouts (⌘4) [KB].
+- Layout list (left): "+" → choose preset layout or Blank [KB]; right-click copy/paste/duplicate/
+  delete/rename [KB]. Presets to ship (our own designs) [INF]: Current/Next, Current/Next + Clock,
+  Current Slide + Notes, Lyrics Only (large), Countdown + Message, Multiview 2×2.
+- **Assign**: "Show" button bottom-right of the editor → pick stage screen [KB]; Show Controls ▸
+  Stage tab; Screens ▸ <stage screen> ▸ <layout> [KB]; Stage Layout action (per stage screen layout
+  map + Slide target No Change / Stage Only / Stage + Audience) [KB/PROTO StageLayoutType]; macros,
+  playback markers, API, Network Link.
+- Stage layout action persists until changed manually or by another action [KB].
+- **Stage objects** (big "+" / toolbar in Stage Editor) [KB]:
+  - Current Slide / Next Slide — text only, image, or notes.
+  - Screen Preview (any audience or stage screen; used for multiviewers) [KB].
+  - Chord Chart (from editor chord charts / ChordPro) [KB/PROTO ChordChart, ChordProChart].
+  - Stage Message (with flash + flash colour) [KB/PROTO StageMessage].
+  - Planning Center Live timer (Dark/Light theme; Full Item Length / End Item On Time / End Service
+    On Time) [KB/PROTO PCOLive].
+  - Timers (each timer), System Clock, Video Countdown, Audio Countdown [KB].
+  - Group Name / Group Color (current slide, next slide, next group) [KB/PROTO].
+  - Slide Label text/colour (current/next) [PROTO].
+  - Capture status text / elapsed / status colour [KB/PROTO].
+  - Playback Marker data link (time to marker / marker name / marker colour; marker: first, previous,
+    next, last, by name; destination presentation/announcement/audio) [KB/PROTO].
+  - Timecode text / Timecode status [PROTO].
+  - Shapes and text boxes [KB].
+- Stage objects are ordinary text/shape elements with data links; full Text/Shape inspectors apply
+  [KB]. Visibility conditions (e.g. show Video Countdown only while a video plays) [KB].
+- **Stage Message**: typed in Show Controls ▸ Stage; Show/Hide; optional flash [KB/PROTO]; also API
+  `v1/stage/message` (GET/PUT/DELETE) [KB].
+- Slide Destination "Stage Only": slides go to stage screens only, audience keeps the last audience
+  content; red "Stage Only" indicator under the transport; ⌘0 toggles [KB].
+- Storage: `Stage.Document` (layouts = slides), workspace `stage_layout_mappings` [PROTO].
+
+### 4.11 Linked text / data links (complete source list) [KB/PROTO]
+
+Text tab ▸ Linked Text sources (also Shape ▸ Fill sources where relevant):
+
+| Source | Options |
+|--------|---------|
+| Ticker | text / RSS (title or title+description) / file; rate, loop, loop delay, delimiter |
+| RSS Feed | URL, Title Only / Title and Description, delimiter |
+| File Feed | .txt file path |
+| Alternate Element Text | other element (by name); transform None / Remove Line Returns / One Word Per Line / One Character Per Line |
+| Alternate Element Fill | other element's fill |
+| Timer Text | timer, format, format string, colour triggers |
+| Clock Text | format (date/time style, 24 h) |
+| Chord Chart / ChordPro Chart | — |
+| Output Screen | screen (Screen Preview) |
+| Planning Center Live | theme, countdown type |
+| Visibility Link | (see §3.2.3) |
+| Slide Text | current/next slide; Text / Notes / Element Matching Name (name); preserve notes format; transform |
+| Slide Image | current/next |
+| Stage Message | flash, flash colour |
+| Video Countdown / Audio Countdown | format, colour triggers, ignore looping, source |
+| CCLI Text | copyright info |
+| Group Name / Group Color | current, next slide, next group |
+| Slide Label Text / Color | current/next |
+| Presentation Notes ("Operator Notes") | — |
+| Presentation (name) | presentation / announcement |
+| Playlist Item | current, next, current header, next header, parent playlist; show arrangement |
+| Auto Advance Time Remaining | presentation / announcement; format |
+| Capture Status Text / Elapsed / Status Color | — |
+| Slide Count | current, remaining, total |
+| Playback Marker Text / Color | identifier + destination; name or time |
+| Timecode Text / Status | — |
+| Message Text | a message |
+| Key/Value Text / Fill | key (for API-pushed values) |
+| Zone | zone uuid/name (ProDisplay zones) |
+
+### 4.12 Macros [KB/PROTO]
+
+- Show Controls ▸ Macros ([M]): grid (large icons) or table (vertical list with assigned actions)
+  views — buttons bottom-right [KB]. "+" new macro [KB].
+- Right-click macro: Rename, Color, Change Icon (built-in or import), Add Action ▸, Edit Actions,
+  Remove Actions, Move To / Add To collection, Trigger on Startup, Delete [KB/PROTO].
+- Built-in macro icons [PROTO]: Default, 0–9, Arrow, Audio, Bell, Bulb, Cloud, Cupcake, Exclamation,
+  Flask, Flower, Glasses, Hashtag, Hat, Heart, Megaphone, Message, Paperclip, Play, Slide, Star, Sun,
+  Sunglasses, Target, Timer, Video Input, X-Clear, letters A–Z, Custom.
+- Collections: "Default Collection" drop-down → Macro Collections menu with "+" [KB]; MIDI/DMX index
+  is relative to the selected collection; "Select Macro Collection" command [KB].
+- Add actions also by dragging from the Action Palette (View ▸ Action Palette) [KB].
+- Trigger: click, drag onto slide (adds Macro action), slide/marker/calendar, communication device,
+  API, Stream Deck, Network Link [KB].
+
+### 4.13 Audio Bin [KB/PROTO]
+
+- Playlists (left, folders allowed), track list (right) with name, duration, artist [INF].
+- Per track: type **Tune** (music; cleared by "Music") vs **Sound Effect** (cleared by "Audio
+  Effects") [KB/PROTO MediaActionAudioType]; playback behaviour Stop / Loop / Loop for count / Loop
+  for time; next behaviour (none / next / random / first) [PROTO CompletionTargetType].
+- Click track = play on Audio layer; transport "Audio" selector controls it.
+- Audio playlist can be triggered as a whole by a slide action (drag playlist onto slide) [KB].
+- Settings ▸ Advanced: what happens to audio when foreground media with audio plays (Ignore / Clear
+  for all media / Clear if media has audio / Pause for all media / Pause if audio) — separately for
+  presentation and announcements [PROTO AudioForegroundMediaBehavior].
+
+### 4.14 Media playlists, video inputs, streams [KB/PROTO]
+
+- Media Bin playlists: normal, folders, **Smart Playlist** (linked folder on disk; auto-updates;
+  import behaviour background/foreground) [KB/PROTO FolderDirectory].
+- Media playlists can be triggered as a whole from a slide (drag onto slide) [KB].
+- **Video Inputs** playlist in Media Bin: one cue per configured input with custom thumbnail [KB].
+- Video Input action (on Video Input layer) and Video Input slide object (on Slide layer) [KB].
+- **Video/Audio Stream** (v22, HLS .m3u8 only): add via Add Media Action ▸ Video Stream / Audio
+  Stream, or playlist "+" ▸ New Video Stream Item / New Audio Stream Item; Stream URL + Name; live
+  validation shows kind (live / on-demand + duration) and blocks creation on error; plays on
+  Media/Audio layer with normal transport (scrub only for on-demand) [KB/PROTO HlsStream].
+- **AirCast receiver** (v18; AirPlay input; one instance; internal name, AirPlay display name,
+  optional password, audio source) [KB]. Ambón: P2 (UxPlay-style receiver plug-in).
+- Supported files [INF]: video mov/mp4/m4v/mkv(?)/avi/wmv(win), ProRes, HAP, H.264/H.265, AV1 (v22.2
+  [RN]); images jpg/png/gif/heic/tiff/bmp/webp/svg(?); audio mp3/aac/m4a/wav/aiff/flac(?).
+
+### 4.15 Inputs settings (Settings ▸ Inputs) [KB/PROTO]
+
+- **Video Inputs** tab: "+" Add Video Input / "−"; Name; Device drop-down (USB capture, SDI, NDI,
+  Syphon, AirCast); mode (auto-detected or manual resolution/frame rate); eye toggles preview;
+  thumbnail: camera icon (grab frame) / folder (custom image); audio Source (embedded auto / other
+  input / No Audio Source); Delay (ms), Master Volume, channel levels, Routing; display colour;
+  alpha type [KB/PROTO VideoInput].
+- **Audio Inputs** tab: "+"/"−", Name, Mode **Off / On / Auto Off** (on except when foreground video
+  with audio plays) **/ Auto On** (on when linked video inputs are live; Options → link inputs);
+  Source; Delay; Master Volume; per-channel knobs (−60 to +6 dB; SDI 16 ch, NDI 8 ch); Routing;
+  monitor (speaker) via Inspector output; **Audio Transition Duration** 0–10 s [KB/PROTO AudioInput].
+- **NDI Input Discovery**: show local sources, receive groups, additional search IPs [KB/PROTO].
+- **Add AirCast Receiver** [KB].
+
+### 4.16 Audio settings & routing (Settings ▸ Audio) [KB/PROTO]
+
+- Channel Count (Ambón internal buses, up to 16; ≥4 recommended for streaming) [KB].
+- **Inspector** output: "Listen on Main" default or a device [KB].
+- **Main**: device, delay, volume, Channel Routing… [KB]; "None" allowed (when using SDI/NDI only).
+- **SDI & NDI**: enable + routing + volume [KB].
+- Routing window: rows = sources (Ambón channels), columns = device channels; click cells; channel
+  name editable; per-row **M** (mute) **S** (solo) **T** (test tone); top-left M (mute all) / S (clear
+  solos); Mapping ▾ Auto (1:1) / Clear [KB/PROTO LogicalChannel].
+- Media → internal channels default 1:1; per-cue matrix in Media Inspector ▸ Audio [KB].
+
+### 4.17 Actions (cues) — complete list [PROTO ActionType + KB]
+
+Added via right-click ▸ Add Action ▸, Action Palette drag, or drag of the object itself. Every action
+has: name, enabled flag, delay time, duration, label [PROTO]. Action editor pop-overs point at the
+slide with an arrow [KB].
+
+| Action | Parameters |
+|--------|------------|
+| Media (foreground/background image or video) | media, layer type, transition, effects, playback/end behaviour, loops, soft loop, markers, always retrigger |
+| Audio | file, Tune/Sound, playback behaviour, loops |
+| Video Input | input index, transition |
+| Video Stream / Audio Stream (v22) | URL, name |
+| Media Bin Playlist / Audio Bin Playlist | playlist (+ item, always retrigger) |
+| Library Playlist | playlist item, select playlist |
+| Presentation Document | presentation, arrangement, destination |
+| Presentation Slide / Prop Slide | (the slide content itself) |
+| Background | colour/gradient |
+| Timer | timer, Start/Stop/Reset/Reset&Start/Stop&Reset/Increment, Set Configuration, increment |
+| Clear | target layer (All, Audio, Background, Live Video, Prop, Slide, Logo, Messages, Audio Effects), destination presentation/announcements |
+| Clear Group | group |
+| Stage Layout | per-stage-screen layout, slide target (No Change / Stage Only / Stage + Audience) |
+| Slide Destination | Stage Only / All |
+| Prop | trigger (auto clear: enabled, follows duration, seconds) or clear |
+| Mask | mask |
+| Message | message, token values |
+| Audience Look | look |
+| Macro | macro |
+| Audio Input | input, override mode (On/Off/Auto), override volume |
+| Communication | device; MIDI Note On/Off (channel, note, velocity); GlobalCache (on/off/interval); GVG100 (fade to black / DSK toggle); Sony BVS (FTB, key on/off, DSK on/off); generic command (name/value/range) for RossTalk, AMP, CITP, VDCP, DMX |
+| Transport Control | play / pause / jump to time |
+| Capture | start (preset) / stop (alert before stopping) |
+| Multi-screen, External Presentation (PowerPoint/Keynote link), Social Media (legacy) | — (import/compat only) |
+
+Action Palette window (View ▸ Action Palette): searchable list of all action types grouped by
+category, drag onto slides, macros, playback markers, calendar events, headers [KB/INF].
+
+### 4.18 Effects [KB/PROTO]
+
+- Effects apply to media cues, media fills, video inputs, layers (Media Inspector ▸ Effects) [KB].
+- Effect = render id + name + category + variables (Int, Float, Double, Color, Direction (9-way),
+  Grouping (char/word/line/all), Motion (none/grow/shrink/up/down), Motion Style
+  (subtle/standard/dramatic)) [PROTO Effect]. Effect Presets (named stacks) [PROTO].
+- Ambón built-in set (P1, GLSL): Color Adjust (brightness/contrast/saturation/hue/gamma), Blur,
+  Sharpen, Vignette, Sepia, Monochrome, Invert, Color Tint, Chroma Key, Luma Key, Pixelate, Posterize,
+  Mirror, Kaleidoscope, Edge/Outline, Glow, Halftone, Bad TV/Scanlines, Zoom Blur, Motion Blur
+  [INF — PP list not published; names are ours].
+- Layer blend modes (27, Normal … Luminosity) and mattes (Alpha / Luma (inverted) / White) exist in
+  the schema [PROTO Layer.BlendMode, Blending.Matte]; expose in Media Inspector advanced (P2).
+
+### 4.19 Themes / templates [KB/PROTO]
+
+- Theme = document of theme slides (`Template.Document` → `Template.Slide{base_slide, name,
+  actions}`) [PROTO]. Theme slides may carry media actions (applied on Media layer) [KB].
+- Toolbar Theme popover applies a theme slide to the selected presentation (all slides) or to
+  selected slides (right-click ▸ Theme ▸); image icon toggles applying media actions [KB].
+- Mapping rule [INF]: theme text boxes map to slide text boxes by order/name; slide text content is
+  kept, styling/geometry from the theme; "special" runs preserved [KB].
+- Alternate theme per screen in Looks restyles live text without changing the presentation [KB].
+- Bible and Messages use themes for layout [KB]. Library-wide apply supported [KB "entire libraries"].
+- Bundled theme "Bright Side" (v22) with text animations — Ambón ships its own original themes.
+
+### 4.20 Timecode, Calendar, Capture
+
+**Timecode** (View ▸ Timecode) [KB]: gear → audio input device, channel, format (LTC 24/25/29.97df/30
+[INF]), offset; speaker = listen test. Choose a playlist to chase; each presentation's timeline start
+offset (HH:MM:SS:FF) determines when it fires; status "Playing" / "Stopped" / click → "Not Engaged"
+(ignore timecode) [KB]. Playlist timing type None / Timecode / Time of Day [PROTO].
+
+**Calendar** (View ▸ Calendar, ⌃⌥C) [KB/PROTO]: "Enable Calendar" checkbox top-left; event list; Add;
+event: name, description, date/time; Repeat (days of week, end date, excluded dates); actions:
+playlist / playlist item, macros, capture, any macro-able action; **Test** button fires now; footer:
+toggle showing recurring instances; current vs upcoming. Contextual Calendar menu (§2.8).
+
+**Capture** (Screens ▸ Capture Settings…, toolbar Live) [KB/PROTO]: Preset ▾ (Save As…); Source (one
+screen); Destination **Disk** (Save To, container MOV/MP4, codec Automatic/H.264/H.265 (+software)/
+ProRes 422 Proxy/LT/422/HQ/4444/4444 XQ/HAP/HAP Alpha/HAP Q/HAP Q Alpha/Notch) · **RTMP** (Address,
+Key, Encoding resolution & fps & bitrates, Save Local Copy + Save To, Audio channel map) · **Resi**
+(destination group, encoder profile); Resolution (presets/custom), Frame Rate (23.98/24/25/29.97/30/
+50/59.94/60); Start Capture / Stop Capture; indicator colours green/yellow/red [KB/PROTO Recording].
+Ambón: Disk + RTMP via FFmpeg (P1), Resi (no).
+
+### 4.21 Planning Center, CCLI, SongSelect, MultiTracks (House of Worship) [KB/PROTO]
+
+Gate: Settings ▸ General ▸ **Show House of Worship Integrations** (also asked in first-run
+"Welcome" window). Off hides Bibles, SongSelect, MultiTracks, Planning Center, copyright display,
+Bible toolbar button [KB].
+
+**Planning Center** (Settings ▸ Integrations ▸ Planning Center; log in) options [KB]:
+Automatically Check for Plan Updates · Match Songs/Presentations in Library (by Title or CCLI #) ·
+Show Historical Service Plans · Make Arrangements From Sequences · Automatically Upload Presentations
+and Media · Automatically Download Presentations and Media (first .pro for songs, first media for
+media items; most recent attachment) · Download Library.
+Planning Center playlist: Library "+" ▸ Planning Center Service → plan browser (service types,
+folders, Refresh, Select) [KB]. Items: linked (normal presentation + second title bar with PCO name +
+Unlink), unlinked (drop zone + four buttons: Add attachment from PCO (Attachment Manager), Create New
+Presentation, Import File, Search to Link (Library/SongSelect/MultiTracks → Link / Import and Link);
+Cancel → "Link…") [KB]. Headers non-editable; "Update Available" banner; Hide Item / Unhide;
+Convert to Standard Playlist (irreversible) [KB]. PCO Live window (View ▸ Planning Center): plan
+picker, Take Control, prev/next, chat, floating window [KB].
+Ambón: implement PCO via public API OAuth (P2).
+
+**CCLI copyright display** (Settings ▸ General, bottom) [KB/PROTO CCLIDocument]: Enable Copyright
+Display; display on First Slide / Last Slide / First and Last / All Slides; CCLI License number;
+Edit Layout (tokens: Text, Artist, Author, Publisher, Title, Copyright Year, License Number, Song
+Number; reorder); Edit Template (theme slide for position/appearance).
+
+**SongSelect** (Quick Search ▸ CCLI source): login, search by title or song number, preview few lines,
+Import (Enter) [KB]. **MultiTracks** (Quick Search 3rd source): lyrics, chords, automation, 1/2/4
+lines per slide, key [KB]. Ambón: P2 (requires partner agreements) — design the Quick Search source
+plug-in interface now.
+
+### 4.22 Preferences / Settings window (every tab) [KB/PROTO]
+
+Sidebar-tab window (left list, right pane). Tabs in order [KB/INF]:
+
+1. **General** [KB/PROTO]: Show House of Worship Integrations; Send crash reports; Send anonymous
+   analytics; Preferred Language (restart; languages: English, Spanish, Portuguese, French, German,
+   Korean, Norwegian, Czech, Simplified Chinese, Russian) [KB]; Copyright Display block (§4.21);
+   workspace switcher / join Cloud workspace [KB]. (Logo option removed in v22 [RN].)
+2. **Account** [KB]: sign in/out, organisation, seat type (Presenter / Cloud Editor / Local Editor;
+   counts available), ProContent account (Free/Premium, Manage Account). Ambón: no seats; keep panel
+   for optional cloud sync account (P2).
+3. **Screens** [KB/PROTO]: Enable screens at launch; Show Performance Statistics On Screen; Ignore
+   Background Colors; Clock source; Show Keynote and PowerPoint (legacy); Disable Blackmagic sync
+   groups; Use DirectX rendering (Windows); Rendering ▸ **Bit Depth** Normal (8-bit) / Enhanced
+   (10-bit) (restart; required for HDR) [KB]; HDR brightness calibration [KB].
+4. **Import** [KB/PROTO]: Scaling — Foreground (default Scale to Fit), Background (default Stretch to
+   Fill), each with blur option; Image — layer (fg/bg), Duration None / Time / Random (min–max), next
+   behaviour; Video — layer, playback Stop/Loop, end behaviour, next behaviour; Audio — playback
+   Stop/Loop, next (play next track); v22.2: Overwrite same-name media/presentations instead of
+   numbered duplicates; PowerPoint: import slide backgrounds yes/no [RN].
+5. **Media** [KB]: Manage Media Automatically (copy into workspace Media Assets; always on for Cloud);
+   Clean Up Media → confirm "Delete Unlinked Media" (moves to Trash); v22.2 automatic cleanup [RN];
+   (≤ v21: Relink Missing Media Using Alternative Paths + search paths list [KB/PROTO SearchPaths]).
+6. **Audio** (§4.16).
+7. **Inputs** (§4.15).
+8. **Devices** (formerly Communications) [KB]: device list, "+" (DMX, MIDI, AMP, CITP, GlobalCache,
+   GVG100, RossTalk, Sony BVS, Sony BVW, VDCP; Windows: MIDI only), **MIDI Map**, **DMX Map**;
+   per device: name, hardware, Auto Reconnect, Connect/Disconnect (green line when connected). MIDI:
+   sources (in) / destinations (out), map with base note + Auto Fill (0–99 start), last-received
+   readout; DMX/Art-Net: via adapter, address, port, base address 1–499, 17-channel fixture map (§4.25).
+9. **Network** [KB/PROTO]: Enable Network; Network Name; Port; IP shown; **TCP/IP** enable + port
+   [KB]; **ProPresenter Remote** enable, Controller (password), Observer (password); **Stage App**
+   enable + password; **Network Link** enable + group management (add connection, discovered
+   computers, manual IP/port, create/join group, members list); **NDI** preferred network adapter
+   (v22.2) [RN]; **API Documentation** button [KB].
+10. **Integrations** [KB]: Planning Center, SongSelect (CCLI login), MultiTracks, Resi, Amazing (v22).
+11. **Groups** [PROTO/INF]: global groups (name, colour, hot key) and labels (name, colour) editor.
+12. **Advanced** [PROTO]: Suppress auto-start (don't auto-trigger startup macros/playlists);
+    Presentation audio behaviour & Announcement audio behaviour (§4.13); support files path.
+13. **Updates** [KB/PROTO]: Installed Version + date, View Release Notes…, Notify when available,
+    Update channel Production / Beta [KB "How to Get Beta Updates"].
+
+Key Mappings window (app menu) [KB/PROTO KeyMapping]: table Command | Shortcut; filter buttons
+**Customized** and **Conflicts**; double-click a cell, press modifiers+key, Enter to save; default
+shown at the bottom; targets: any menu item, clear groups, cues, groups, macros, props, timers;
+inputs: computer keyboard or MIDI note (channel/pitch/velocity); separate macOS/Windows maps.
+
+### 4.23 Library management & storage [KB/PROTO/FIX]
+
+- Multiple libraries; presentations from any library may be used in any playlist [KB].
+- Library items: `.pro` files. **Format = binary protobuf `rv.data.Presentation`** (decodes with our
+  `proto/` schema; fixtures written by 7.16.2) [FIX]. Slides are `cues[]` with a
+  `ACTION_TYPE_PRESENTATION_SLIDE` action holding `PresentationSlide{base_slide: Slide{elements[],
+  size, background_color}, notes, chord_chart, transition}`; text is RTF bytes in
+  `Graphics.Text.rtf_data` plus structured `attributes` [FIX/PROTO]. Groups = `cue_groups[]`;
+  arrangements reference group UUIDs; `application_info` records writer version [FIX].
+- Must round-trip unknown fields (protobuf preserves them) so files stay readable by the original.
+- v22 storage: one folder per workspace — macOS `~/Library/Application Support/RenewedVision/
+  ProPresenter/Workspaces/`, Windows `%APPDATA%\RenewedVision\ProPresenter\Workspaces` [KB]; cannot
+  live on network/cloud-sync folders [KB]. Pre-v22: `~/Documents/ProPresenter/Libraries/<lib>/*.pro`
+  + Application Support configuration [INF]. Ambón: own workspace root
+  (`~/.local/share/Ambon/Workspaces/<uuid>/`) with the same internal document types; importer for both
+  PP layouts.
+- Workspace-level documents [PROTO]: ProPresenterWorkspace (screens, looks, masks, inputs, stage
+  mappings, audio, capture), PlaylistDocument (type Presentation/Media/Audio; root playlist tree,
+  tags, live video playlist, downloads), MacrosDocument, PropDocument, MessageDocument,
+  TimersDocument, Stage.Document, ClearGroupsDocument, CCLIDocument, Calendar, KeyMappingDocument,
+  Template.Document (themes), ProGroupsDocument / ProLabelsDocument, Preferences, effect & transition
+  presets. Each has a `*Local*` companion for machine-specific state (expanded nodes, local timer
+  values, local screens) [PROTO].
+- Media paths stored as root + relative path (user Movies/Videos, Documents, etc.) so files relink
+  across machines/OS [KB/PROTO URL.LocalRelativePath].
+- Import formats [INF/RN]: ProPresenter 6 `.pro6` (XML; fixtures in tests/fixtures/pro6), ProPresenter
+  4/5, PowerPoint .pptx (v21 importer, optional backgrounds), Keynote (macOS), plain text/RTF/DOCX
+  (lyrics split on blank lines), ChordPro, SongSelect .usr/.txt, OpenLyrics XML (Ambón extra).
+- Export [INF]: presentation `.pro`, bundles (`.probundle` = zip of .pro + media), playlist
+  (`.proplaylist` = zip of playlist doc + presentations + media), PDF/print, text.
+- Missing media warning: yellow ⚠ on slide; relink dialog [KB].
+- Autosave, no Save command; macOS "Ask to keep changes" prompt is OS behaviour [KB].
+- Cloud workspaces (v22, near-real-time sync, Presenter/Cloud Editor seats, Status popover shows
+  sync) [KB/RN] — Ambón P2 (optional self-hosted sync).
+
+### 4.24 Playlist types and item types [KB/PROTO]
+
+| Playlist type [PROTO Playlist.Type] | Notes |
+|---|---|
+| Playlist | normal ordered list |
+| Group (folder) | contains playlists |
+| Smart | linked folder (media bin) |
+| Planning Center | `pco_plan` link data |
+| Provider | external content provider (Amazing v22) |
+| Template | saved via "Save as Playlist Template", used by "New Playlist from Template" [KB] |
+
+| Item type [PROTO PlaylistItem.ItemType] | Behaviour |
+|---|---|
+| Presentation | path + arrangement + destination + user music key |
+| Header | name, colour, actions (timer start/stop/reset/configure; "Trigger" button) [KB] |
+| Cue (media/audio/stream/action cue) | standalone cue |
+| Placeholder | empty slot to fill later; may hold linked data [KB] |
+| Planning Center | PCO plan item + linked data |
+| (hidden flag) | PCO hidden items [KB] |
+
+Playlist also stores: tags (colour + name), hot key, timecode enabled, timing (None / Timecode / Time
+of Day), trigger on startup, targeted layer [PROTO]. "Viewing My Full Playlist" = selecting the
+playlist (not an item) shows all its presentations' slides consecutively in the slide view [KB/INF].
+
+### 4.25 Remote control, network and API [KB/PROTO]
+
+- **HTTP REST API v1** (Settings ▸ Network: enable + port; docs via "API Documentation") [KB].
+  Endpoint families [PROTO proApiV1*.proto]: announcement, audio (playlists, focused, trigger),
+  capture (status, start/stop, settings, encodings), clear (layer/{layer}, groups CRUD + trigger),
+  global groups, library (list, items, trigger), looks (CRUD, current), macros (CRUD, collections,
+  trigger), masks, media (playlists, focused, trigger, thumbnails), messages (CRUD, trigger, clear),
+  miscellaneous (find my mouse), playlist (CRUD, active, focused, next/previous, trigger), presentation
+  (active, focused, slide index, chord chart, thumbnails, trigger cue, timeline
+  play/pause/rewind), preroll, props (CRUD, trigger, clear), stage (message GET/PUT/DELETE, layouts,
+  screens layout map), status (layers, slide current/next, audience/stage screens on/off, screens),
+  themes, timers (CRUD, start/stop/reset/increment, system time, video countdown), transport
+  ({layer}: play, pause, skip_backward, skip_forward, go_to_end, time GET/PUT, auto_advance,
+  current media), trigger (next, previous, cue index, media/audio next/previous), video inputs.
+  Streaming GETs with `?chunked=true` [INF]. Ambón: implement the same URL set (P1), JSON shapes per
+  proto messages.
+- **TCP/IP API** [KB]: one JSON object per line terminated by CRLF; request `{"url","method"?,"body"?,
+  "chunked"?}` (method defaults GET, POST if body); response `{"url","data"}` or `{"url","error"}`;
+  204 → no response; chunked → one line per update.
+- **Remote app protocol**: ProPresenter Remote (v20+) uses the v1 API; Classic remote used legacy
+  websocket "Pro Remote" protocol (controller/observer passwords) [KB/PROTO]. Ambón: web remote first.
+- **Web Control** (≈ ProPresenter Control, View ▸ ProPresenter Control) [KB]: page with Looks,
+  Macros, Audio transport, Audio playlists, System time, Capture, Screen toggles, Library playlist
+  (view only), Timers, Messages, Announcement transport, etc. Not customisable.
+- **Stage App** (stage display client with password) [PROTO].
+- **Network Link** [KB]: peer group (no master); index-based mirroring of: library/playlist selection,
+  slide triggers, media/audio bin triggers, timers config & control, messages (token values, not
+  themes), props, macros, stage layouts. Go To Next timers do not propagate. Reordering show controls
+  breaks index parity.
+- **MIDI map** (index commands: notes for next/prev/clear…; select by note+velocity, e.g. playlist
+  = note 18 velocity N, item = note 19 velocity N, prop = note 25 velocity N, toggles) [KB].
+- **DMX/Art-Net fixture** (macOS; base address 1–499, no sACN) [KB]: ch1 Library Playlist, ch2
+  Playlist Item, ch3 Media Playlist, ch4 Audio Playlist, ch5 Trigger Cue, ch6 Media Cue, ch7 Prop,
+  ch8 Prop Collection, ch9 Macro, ch10 Macro Collection, ch11 Audio Cue, ch12 Set Transition, ch13
+  Transition Duration, ch14 Start Timer, ch15 Stop Timer, ch16 Reset Timer (all value = index 1–255);
+  ch17 control: 1–5 Clear All, 6–10 Clear Slide, 11–15 Clear Media, 16–20 Clear Messages, 21–25 Clear
+  Props, 26–30 Clear Audio, 31–35 Clear Logo, 36–40 Transport Beginning, 41–45 Play, 46–50 Pause,
+  51–55 Toggle Play/Pause, 56–60 Previous Cue, 61–65 Next Cue, 66–70 Start Timeline, 71–75 Stop
+  Timeline, 76–80 Timeline Beginning.
+- **Stream Deck** plug-in (uses API) [KB]. Ambón: document API so Companion/Stream Deck plug-ins work.
+
+### 4.26 Test patterns (View ▸ Test Patterns) [KB/PROTO]
+
+Patterns: Audio Video Sync, Blend Grid (grid, circles, lines, invert, spacing), Color Bars, Focus,
+Greyscale, Lines, Logo Bounce (Ambón: own logo-less bouncing square), Radar, Solid Color (black,
+white, custom, intensity), Text. Target screen selector; properties panel per pattern [KB/PROTO].
+
+### 4.27 Misc
+
+- **Quick Search** window (⌘F): source switch (Libraries / SongSelect / MultiTracks), results list
+  (alphabetical), preview pane Text view / Grid view, drag result into playlist, ⌘Enter add to
+  selected playlist [KB].
+- **Warning signs** [KB]: yellow ⚠ on presentation title (size mismatch), editor Presentation tab
+  (same), on slide (missing media → relink; text overflow → grow box).
+- **Find My Mouse** ⌥M [KB].
+- **Download Manager** (ProContent, Bibles) [KB].
+- **Notifications** feed [KB].
+- **Language**: follows OS; Windows override in General [KB].
+
+---
+
+## 5. Keyboard shortcuts — Show mode
+
+All are remappable in Key Mappings (§4.22). Columns: macOS / Windows (Linux = Windows column).
+
+### 5.1 Slide navigation
+
+| Action | macOS | Windows/Linux | Source |
+|--------|-------|---------------|--------|
+| Next slide | → | → | [KB] |
+| Previous slide | ← | ← | [KB] |
+| Next slide (clicker / alt) | Space, ↓, Page Down | Space, ↓, Page Down | [INF] (presentation clickers send PgDn/PgUp) |
+| Previous slide (clicker / alt) | ↑, Page Up | ↑, Page Up | [INF] |
+| Next background (next cue in active media playlist) | ⌘→ | Alt+→ | [KB] |
+| Previous background | ⌘← | Alt+← | [KB] |
+| Jump to group by hot key | group's key (e.g. C = Chorus) | same | [PROTO/INF] |
+| Trigger slide / cue by hot key | assigned key | same | [PROTO/INF] |
+| Trigger selected item (focused slide/cue) | Return | Enter | [INF] |
+| Move selection without triggering | ⌥+arrows in slide grid | Alt+arrows | [INF] |
+| Show Triggered Presentation | ⌘L | Ctrl+L | [KB] |
+| Show Triggered Announcements | ⇧⌘L | Ctrl+Shift+L | [KB] |
+| Reveal in Library | ⌥⌘L | Ctrl+Alt+L | [KB] |
+| Toggle Stage-Only slide destination | ⌘0 | Ctrl+0 | [KB] |
+| Peek Easy View (hold) | ~ | ~ | [KB] |
+
+### 5.2 Clear keys
+
+| Key | Action | Source |
+|-----|--------|--------|
+| F1 | Clear All (default clear group) | [KB] |
+| F2 | Clear Slide | [KB] |
+| F3 | Clear Media | [KB] |
+| F4 | Clear Props | [KB] |
+| F5 | Clear Audio | [KB] |
+| F6 | Clear Messages | [KB] |
+| F7 | Clear Announcements | [KB] |
+| (unassigned by default) | Clear Live Video, each custom clear group | [INF] |
+
+### 5.3 Screens & windows
+
+| Action | macOS | Windows/Linux |
+|--------|-------|---------------|
+| Toggle audience screens | ⌘1 | Ctrl+1 [KB] |
+| Toggle stage screens | ⌘2 | Ctrl+2 [KB] |
+| Edit Looks | ⇧⌘1 | Ctrl+Shift+1 [KB] |
+| Edit stage layouts | ⌘4 | Ctrl+4 [KB] |
+| Configure Screens | ⌥⌘1 | Ctrl+Alt+1 [KB] |
+| Find My Mouse | ⌥M | Alt+M [KB] |
+| Settings | ⌘, | Ctrl+, [KB] |
+
+### 5.4 Mode & panel switching
+
+| Action | macOS | Windows/Linux |
+|--------|-------|---------------|
+| Show / Edit / Reflow | ⌃S / ⌃E / ⌃R | Ctrl+S / Ctrl+E / Ctrl+R [KB] |
+| Bible | ⌃B | Ctrl+Alt+B [KB] |
+| Timers / Messages / Props | ⌃C / ⌃M / ⌃P | Ctrl+Shift+C / Ctrl+M / Ctrl+Shift+P [KB] |
+| Stage (show controls) | ⇧⌘S | Alt+S [KB] |
+| Media Bin / ProContent | ⌃V / ⌃⇧R | Ctrl+Shift+V / Ctrl+Shift+R [KB] |
+| Calendar / Action Palette | ⌃⌥C / ⌃⇧C | Ctrl+Alt+C / Alt+C [KB] |
+| Planning Center | ⌃⇧P | Ctrl+Alt+P [KB] |
+| Quick Search | ⌘F | Ctrl+F [KB] |
+| Add search result to playlist | ⌘Return | Ctrl+Enter [KB] |
+
+Conflict note: on Windows/Linux Ctrl+S is "Show mode", NOT Save (autosave app) [KB]; Ctrl+C in a
+text field still copies — panel shortcuts only fire when focus is not in an editable field (Ambón
+rule; PP uses Ctrl+Shift+C for Timers on Windows precisely to avoid this [KB]).
+
+### 5.5 Editing shortcuts used from Show mode
+
+| Action | macOS | Windows/Linux |
+|--------|-------|---------------|
+| New slide | ⇧⌘N | Ctrl+Shift+N [KB] |
+| New presentation | ⌘N | Ctrl+N [KB] |
+| Duplicate slide/item | ⌘D | Ctrl+D [KB] |
+| Delete slide/item | Delete | Delete [KB] |
+| Undo / Redo | ⌘Z / ⇧⌘Z | Ctrl+Z / Ctrl+Y [KB] |
+| Copy / Paste text style | ⌥⌘C / ⌥⌘V | Alt+Ctrl+C / Alt+Shift+V [KB] |
+| Import file | ⇧⌘I | Ctrl+Shift+I [KB] |
+| Reflow: insert slide break | ⌥Return | Alt+Enter [KB mac; INF win] |
+
+### 5.6 Focus & keyboard model (Ambón implementation rules) [INF]
+
+1. Global live-control shortcuts (arrows, space, F-keys, hot keys) work whenever the main window is
+   key and focus is not in a text input. Text inputs swallow them.
+2. Arrow keys inside lists (library, playlist, media bin) move list selection only when that list
+   has keyboard focus (indicated by accent focus ring); otherwise they drive slides.
+3. Hot keys are single keys without modifiers; they are disabled in Edit/Reflow modes.
+4. MIDI-mapped commands and API calls bypass focus rules.
+5. Every shortcut is a `KeyMapping` entry; menus display the current mapping.
+
+---
+
+## 6. Implementation checklist (prioritised)
+
+Legend: **P0** = needed for a usable first release ("can run a Sunday service with lyrics, media and
+two screens"); **P1** = parity features most users rely on; **P2** = advanced / partner integrations.
+Each line names the spec section.
+
+### 6.1 P0 — core
+
+Data & files
+- [ ] P0 Protobuf model from `proto/` (generate C++ with protoc; wrap in QObject models) — §4.23
+- [ ] P0 Read/write `.pro` (rv.data.Presentation), preserve unknown fields, round-trip tests on
+      `tests/fixtures/pro7/*.pro` — §4.23
+- [ ] P0 RTF ⇄ rich text bridge for `Graphics.Text.rtf_data` (+ keep `attributes` in sync) — §3.2.2
+- [ ] P0 Workspace folder: libraries, playlists (PlaylistDocument), media assets, autosave — §4.23
+- [ ] P0 Media path root+relative resolution, missing-media detection & relink dialog — §4.23, §4.27
+- [ ] P0 Import plain text / lyrics (blank-line split) and `.pro6` XML — §4.23
+
+Main window (Show mode)
+- [ ] P0 Window shell: toolbar, left outline+detail, centre slide view, right preview/clear/transport,
+      show-controls dock, Media Bin; splitters persist — §1.1–1.8
+- [ ] P0 Dark theme tokens & typography — §1.9
+- [ ] P0 Library list, playlists (create/rename/delete/reorder, drag from library), headers,
+      placeholders — §1.3, §4.24
+- [ ] P0 Slide grid with thumbnails, group colour label bars, live (orange) & selected outlines,
+      size slider — §1.5
+- [ ] P0 Groups (assign, colour), Master arrangement + custom arrangements & token editor — §3.1.1
+- [ ] P0 Slide triggering, next/previous across arrangement, playlist continuation — §3.1
+- [ ] P0 Disable/enable slide, Go To Next timer + loop to first — §3.1.4
+- [ ] P0 Global slide transition (Cut/Dissolve 0.1–5 s) and global media transition — §3.7
+
+Rendering & outputs
+- [ ] P0 Render engine (Qt Quick scene graph / RHI) composing the fixed layer stack per screen — §4.2
+- [ ] P0 Screens config: audience + stage, system displays (fullscreen per display), placeholder
+      screens, rename/delete, screen colour — §4.1
+- [ ] P0 Audience/Stage toggles (⌘1/⌘2) with status dots — §1.2
+- [ ] P0 Preview with screen drop-down — §1.6
+- [ ] P0 Looks (one default look; per-screen layer checkboxes) — §4.3
+- [ ] P0 Clear buttons (Clear All + per layer), F1–F7 — §1.6, §5.2
+
+Media & audio
+- [ ] P0 Media Bin: playlists, import (drag/drop + "+"), grid, filter, trigger background/foreground
+      — §1.8
+- [ ] P0 Video playback (QtMultimedia/FFmpeg backend), images, loop/stop, end behaviours, scaling
+      Fit/Fill/Stretch — §3.6
+- [ ] P0 Media action on slides; drag media onto slides — §1.5, §4.17
+- [ ] P0 Audio Bin basic (play/stop/loop, transport) — §4.13
+- [ ] P0 Transport controls (play/pause/±15 s/scrub, presentation & audio) — §1.6
+
+Editing
+- [ ] P0 Edit mode shell: navigator, object list, canvas with move/resize/rotate handles, snapping — §3.2.1
+- [ ] P0 Text tab: font, size, colour, B/I/U, alignment H/V, scaling modes, margins, line spacing,
+      stroke, shadow, capitalization — §3.2.2
+- [ ] P0 Shape tab: geometry, rectangle/rounded/ellipse, fill colour/media, stroke, shadow, opacity — §3.2.3
+- [ ] P0 Slide & Presentation tabs: background colour, size — §3.2.5–3.2.6
+- [ ] P0 Slide notes — §3.1.2
+- [ ] P0 Reflow mode (split/merge/line breaks) — §3.3
+- [ ] P0 Undo/redo everywhere (QUndoStack per document) — §2.3
+
+Show controls
+- [ ] P0 Timers (3 types, overrun, start/stop/reset) — §4.9
+- [ ] P0 Messages with text + timer tokens, theme, show/hide — §4.8
+- [ ] P0 Stage layouts: Current/Next slide text, clock, timer, stage message; assign to stage screen — §4.10
+
+Shell
+- [ ] P0 Full menu bar per §2 with shortcuts; Settings window tabs General, Screens, Import, Media,
+      Audio (device + volume), Groups — §2, §4.22
+- [ ] P0 Key mapping registry (all actions as commands; defaults per §5) — §4.22, §5
+
+### 6.2 P1 — parity
+
+- [ ] P1 Themes: Theme Editor, apply to presentation/slides/library, alternate theme in Looks,
+      special-run preservation — §4.19
+- [ ] P1 Table view & Easy view + options popovers; Slides by Group — §1.5
+- [ ] P1 Labels; hot keys for groups/slides — §3.1.1, §3.1.3
+- [ ] P1 Full Text tab (lists, underline styles, line background, line transforms, text fills:
+      gradient, cut-out, media fill, background blur/invert; scrolling text; linked text) — §3.2.2
+- [ ] P1 Full Shape tab (all shapes, gradients, feather, flip, visibility conditions) — §3.2.3
+- [ ] P1 Builds (build in/out, start modes, delivery by bullet/underline, build order) — §3.2.4
+- [ ] P1 Advanced Transitions window, favorites, presentation/slide/cue-level transitions — §3.7
+- [ ] P1 Text animations (character/word/line grouping, motion, style) — §3.2.4
+- [ ] P1 Media Inspector all tabs (properties, crop, rotation, in/out, fades, re-trigger, audio
+      routing, effects, playback markers with actions) — §3.6
+- [ ] P1 Effects (GLSL set) + presets — §4.18
+- [ ] P1 Announcements layer + destination switch + independent transport — §4.6
+- [ ] P1 Props (editor, collections, auto clear, transition) — §4.7
+- [ ] P1 Macros (collections, icons, colours, all actions, trigger on startup) — §4.12
+- [ ] P1 Action system complete (§4.17) + Action Palette window
+- [ ] P1 Clear Groups window (icons, tint, elements, timeline stop) — §4.4
+- [ ] P1 Looks editor complete (multiple presets, look transition, identify, mask row) — §4.3
+- [ ] P1 Masks editor & mask layer — §4.5
+- [ ] P1 Stage editor complete (all stage objects, data links, visibility, presets, Show button,
+      stage layout action, Stage Only destination) — §4.10, §4.11
+- [ ] P1 Timer formats & colour triggers, video/audio countdowns, header timer actions — §4.9
+- [ ] P1 Timeline (record, tracks, edit, loop) — §3.1.5
+- [ ] P1 Bible module with open Bible formats, multi-translation, slide options, save/copy — §3.4
+- [ ] P1 CCLI fields editor + copyright display settings — §3.2.7, §4.21
+- [ ] P1 Quick Search window (libraries; plug-in sources) — §4.27
+- [ ] P1 Mirror / Grouped screens, windowed outputs, disable screen, colour adjustment, corner pin — §4.1
+- [ ] P1 NDI output & NDI input (NDI SDK runtime, optional) — §4.1, §4.15
+- [ ] P1 Video inputs (V4L2 / PipeWire camera via QtMultimedia), audio inputs with modes — §4.15
+- [ ] P1 Audio engine: N internal channels, routing matrices, mute/solo/tone, main + monitor out,
+      Tune vs Sound Effect, audio-behaviour-on-foreground-media setting — §4.13, §4.16
+- [ ] P1 Smart playlists (folder watch) and media/audio playlist actions — §4.14
+- [ ] P1 HTTP API v1 + TCP/IP JSON-line API + API docs page — §4.25
+- [ ] P1 Web Control page (served by the API server) — §4.25
+- [ ] P1 Capture: record to disk + RTMP via FFmpeg, presets, status indicator — §4.20
+- [ ] P1 Calendar scheduling — §4.20
+- [ ] P1 MIDI device (ALSA/CoreMIDI/WinMM via RtMidi) in/out, MIDI map, MIDI note actions — §4.22, §4.25
+- [ ] P1 Playlist templates; print/export PDF; bundle import/export — §4.24, §4.23
+- [ ] P1 PowerPoint (.pptx) import with/without backgrounds — §4.23
+- [ ] P1 Test patterns — §4.26
+- [ ] P1 Warning indicators (size mismatch, missing media, overflow) — §4.27
+- [ ] P1 Settings: Inputs, Devices (MIDI), Network, Advanced, Updates; Key Mappings window with
+      Customized/Conflicts filters — §4.22
+- [ ] P1 Localisation (Qt Linguist; EN, ES, PT, FR, DE, KO, NB, CS, ZH-Hans, RU + CA) — §4.27
+
+### 6.3 P2 — advanced / integrations
+
+- [ ] P2 Edge blending (linear/cubic/quadratic, radius, intensity, black level) — §4.1
+- [ ] P2 HDR output (10-bit, PQ/HLG) & bit depth setting — §4.1, §4.22
+- [ ] P2 Alpha key outputs (straight/premultiplied; NDI alpha; DeckLink key/fill) — §4.1
+- [ ] P2 SDI (DeckLink SDK) in/out, AJA — §4.1
+- [ ] P2 Virtual outputs (Syphon on macOS, Spout on Windows, PipeWire on Linux) — §4.1
+- [ ] P2 Network Link (peer group, index-based sync) — §4.25
+- [ ] P2 DMX / Art-Net fixture (17 channels) and other devices (GlobalCache, RossTalk, AMP, CITP,
+      GVG100, Sony BVS/BVW, VDCP) — §4.25
+- [ ] P2 Timecode (LTC decode from audio input) chasing playlists — §4.20
+- [ ] P2 Planning Center integration (plans → playlists, linking, uploads, PCO Live) — §4.21
+- [ ] P2 SongSelect / MultiTracks search sources (subject to partner terms) — §4.21
+- [ ] P2 HLS video/audio stream items & actions — §4.14
+- [ ] P2 AirPlay receiver input — §4.14
+- [ ] P2 Stickers (own animated asset pack) — §3.2.8
+- [ ] P2 Content store pane (own/free content feeds) in Media Bin — §1.2
+- [ ] P2 Cloud/shared workspaces & seat model (self-hosted sync) — §4.23
+- [ ] P2 Layer blend modes & mattes in UI — §4.18
+- [ ] P2 Remote mobile app (beyond web control); Stream Deck/Companion module docs — §4.25
+- [ ] P2 Resi streaming (no) / ProDisplay export (no; not applicable)
+
+### 6.4 Acceptance scenarios (use as end-to-end tests)
+
+1. Open `tests/fixtures/pro7/Amazing Grace.pro`, see groups Verse 1–3 + Ending with correct colours
+   and slide text; save without changes → byte-identical or semantically identical protobuf.
+2. Build a playlist with header, two songs, a video cue; run it with arrows across items; F1 clears.
+3. Two audience screens: Look A shows slide+media on screen 1 and slide-only with alternate lower-third
+   theme on screen 2; switch to Look B via a slide action; look dissolves over its duration.
+4. Stage screen shows Current/Next text, a countdown with colour triggers and a stage message.
+5. Message "Service starts in {Countdown}" with timer token auto-clears when the timer expires.
+6. Announcement loop on screen 3 while lyrics run on screen 1; clearing slide (F2) does not clear
+   announcements; F7 does.
+7. Macro "Clear to Logo" = Clear Group "Clear All" + Prop "Logo" (v22 replacement workflow) [KB].
+8. API: `GET v1/status/slide` returns current/next text; TCP line `{"url":"v1/stage/message",
+   "method":"PUT","body":"Hi"}` sets the stage message.
+
+---
+
+## 7. Open questions / to verify on a real ProPresenter 22 install
+
+1. Exact default order and glyphs of the Show Controls tabs (doc lists Audio, Stage, Timers,
+   Messages, Props, Macros; confirm).
+2. Exact item list of File ▸ Import / Export submenus and the Workspaces menu location in v22.
+3. Whether Space advances slides by default in v22 (long-standing behaviour; not in the KB table).
+4. Exact Settings tab list/order in v22 (Groups and Advanced tab names inferred from schema).
+5. The semantics of `ClearGroup.clear_presentation_next_slide`.
+6. Full transitions and effects catalogues (names/parameters) — not published.
+7. Precise colours/sizes: sample screenshots with a colour picker and replace all [EST] values.
+8. v22 workspace folder internal file names (map each proto document to a file name) for direct
+   workspace import.
+9. Text-box-to-theme mapping rule when counts differ (order vs name).
+10. Whether "Slides by Group" in Grid view also adds group headers in Easy view.
+
+## 8. Sources
+
+- Renewed Vision Help Center, 242 articles (API dump 2026-12-20), notably: Understanding The
+  ProPresenter User Interface; Keyboard Shortcuts in ProPresenter; Slide View Options; Custom Key
+  Mapping; Screen Configuration; ProPresenter Output Layers; Using Looks…; Using Look Transitions;
+  Using Clear Groups; How to Clear To A Logo; Using Macros; Setting up Timers; How to Create a
+  Countdown for an Audience Screen; Using Timers on Stage Screens; Using a Stage Screen to its Full
+  Potential; What are Show Controls?; The Announcement Layer; Themes in ProPresenter; Guide to Using
+  Themes; Guide to Using Transitions; What is the Media Inspector; Media Bin Overview; Media Scaling
+  Options; Media Import Presets; Using Bibles; How to Use Reflow Editor; Building your Playlist; Using
+  Groups and Arrangements; Planning Center Online Preferences; Using Planning Center; Adding a
+  Planning Center Plan; Network Link; TCP/IP Connections with ProPresenter API; Using Scrolling Text;
+  Using Advanced Text Fill Options; Using Background Effects; Using Playback Markers; Using Timelines;
+  How to Add Text Animations; How to Add Stickers; Using the Calendar; What Is A Smart Playlist;
+  Playlist Templates; Using Slide Destination; Audio Routing; Audio Outputs; Setting Up A Video
+  Input; Setting Up An Audio Input; Alpha Keying; Windowed Output; Multiviewer Output; Edge Blending;
+  Using HDR; Recording; Streaming to RTMP; Quick Search; Maintaining Text Attributes; Display
+  Copyright Information; Warning Signs; Communication Devices; MIDI Setup; DMX; Seat Types;
+  Languages; House of Worship toggle; Test Patterns; Media Management; Search Paths; ProContent;
+  ProPresenter Control; Remote App Interface; Multiple Bible Versions; Timecode; Video and Audio
+  Stream Actions; AirCast Receiver; How to Disable Screens.
+- Release notes page: renewedvision.com/propresenter/release-notes (v17 → 22.2 beta).
+- Feature list: renewedvision.com/propresenter/all-features.
+- Protobuf schema: `ambon/proto/*.proto` (ProPresenter 7 proto, MIT, greyshirtguy).
+- Fixtures: `ambon/tests/fixtures/pro7/*.pro`, `ambon/tests/fixtures/pro6/*.pro6`.

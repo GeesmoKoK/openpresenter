@@ -24,8 +24,9 @@ static QRectF rectOf(const Graphics::Rect &r)
     return {r.origin().x(), r.origin().y(), r.size().width(), r.size().height()};
 }
 
-static QPolygonF regular(const QRectF &r, int n, double inner = 0)
+static QPolygonF regular(const QRectF &r, unsigned n, double inner = 0)
 {
+    n = std::clamp(n, 3u, 360u); // untrusted documents
     QPolygonF poly;
     const int count = inner > 0 ? n * 2 : n;
     for (int i = 0; i < count; ++i) {
@@ -51,10 +52,10 @@ QPainterPath shapePath(const Graphics::Path &path, const QRectF &r)
     case S::TYPE_ISOSCELES_TRIANGLE: pp.addPolygon(QPolygonF{{r.center().x(), r.top()}, r.bottomRight(), r.bottomLeft()}); pp.closeSubpath(); return pp;
     case S::TYPE_RIGHT_TRIANGLE: pp.addPolygon(QPolygonF{r.topLeft(), r.bottomRight(), r.bottomLeft()}); pp.closeSubpath(); return pp;
     case S::TYPE_RHOMBUS: pp.addPolygon(QPolygonF{{r.center().x(), r.top()}, {r.right(), r.center().y()}, {r.center().x(), r.bottom()}, {r.left(), r.center().y()}}); pp.closeSubpath(); return pp;
-    case S::TYPE_POLYGON: pp.addPolygon(regular(r, std::max(3u, path.shape().polygon().number_sides()))); pp.closeSubpath(); return pp;
+    case S::TYPE_POLYGON: pp.addPolygon(regular(r, path.shape().polygon().number_sides())); pp.closeSubpath(); return pp;
     case S::TYPE_STAR: {
         const auto &st = path.shape().star();
-        pp.addPolygon(regular(r, std::max(3u, st.number_points() ? st.number_points() : 5u), st.inner_radius() > 0 ? st.inner_radius() : 0.4));
+        pp.addPolygon(regular(r, st.number_points() ? st.number_points() : 5u, st.inner_radius() > 0 ? st.inner_radius() : 0.4));
         pp.closeSubpath();
         return pp;
     }

@@ -1,0 +1,43 @@
+#pragma once
+#include <QAbstractListModel>
+#include <QQmlEngine>
+#include "prodoc.h"
+
+// Slides of one presentation in play order (arrangement aware), for the slide grid.
+class SlidesModel : public QAbstractListModel {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
+    Q_PROPERTY(QString arrangement READ arrangement WRITE setArrangement NOTIFY arrangementChanged)
+    Q_PROPERTY(QVariantList arrangements READ arrangements NOTIFY contentChanged)
+    Q_PROPERTY(QVariantList groups READ groups NOTIFY contentChanged)
+    Q_PROPERTY(int count READ count NOTIFY contentChanged)
+public:
+    enum Roles { CueRole = Qt::UserRole + 1, NumberRole, GroupRole, GroupColorRole, LabelRole, LabelColorRole,
+                 HotKeyRole, TextRole, EnabledRole, NotesRole, GroupIdRole };
+    explicit SlidesModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex & = {}) const override { return m_rows.size(); }
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    QString path() const { return m_path; }
+    void setPath(const QString &p);
+    QString arrangement() const { return m_arrangement; }
+    void setArrangement(const QString &a);
+    QVariantList arrangements() const;
+    QVariantList groups() const;
+    int count() const { return m_rows.size(); }
+    Q_INVOKABLE int cueAt(int row) const { return row >= 0 && row < m_rows.size() ? m_rows[row].cueIndex : -1; }
+    Q_INVOKABLE int rowOfCue(int cue) const;
+
+signals:
+    void pathChanged();
+    void arrangementChanged();
+    void contentChanged();
+
+private:
+    void rebuild();
+    QString m_path, m_arrangement;
+    QVector<pro::SlideRef> m_rows;
+    QVector<QString> m_groupIds;
+};
