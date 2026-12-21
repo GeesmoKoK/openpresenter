@@ -104,6 +104,25 @@ private slots:
         QCOMPARE(mac.foreground().color().alpha(), 0);               // Cocoa: positive = hollow
     }
 
+    void expandedColourTableAlpha()
+    {
+        QTextDocument d;
+        rtf::toDocument("{\\rtf1\\ansi{\\fonttbl\\f0 Helvetica;}{\\colortbl;\\red255\\green0\\blue0;\\red255\\green255\\blue255;}"
+                        "{\\*\\expandedcolortbl;\\csgenericrgb\\c100000\\c0\\c0\\c100000;\\csgenericrgb\\c100000\\c100000\\c100000\\c0;}\\f0\\fs40\\cf1\\cb2 x}", &d);
+        for (const QByteArray &again : {QByteArray(), rtf::fromDocument(&d)}) { // as read, then through our own writer
+            if (!again.isEmpty()) rtf::toDocument(again, &d);
+            const auto f = d.begin().begin().fragment().charFormat();
+            QCOMPARE(f.foreground().color(), QColor(255, 0, 0));
+            QVERIFY(f.background().style() == Qt::NoBrush || f.background().color().alpha() == 0);
+        }
+        QTextDocument h;
+        QTextCharFormat half; half.setForeground(QColor(0, 0, 255, 128));
+        QTextCursor(&h).insertText("x", half);
+        QTextDocument h2;
+        rtf::toDocument(rtf::fromDocument(&h), &h2);
+        QCOMPARE(h2.begin().begin().fragment().charFormat().foreground().color(), QColor(0, 0, 255, 128));
+    }
+
     void unsetGroupColourIsNotBlack()
     {
         rv::data::Presentation p;

@@ -57,7 +57,7 @@ struct State {
     double kern = 0;
     Qt::Alignment align = Qt::AlignLeft;
     double sb = 0, sa = 0, li = 0, ri = 0, fi = 0, lineMult = 0;
-    enum Dest { Text, Skip, FontTbl, ColorTbl } dest = Text;
+    enum Dest { Text, Skip, ExpColorTbl, FontTbl, ColorTbl } dest = Text;
 };
 
 class Parser {
@@ -79,6 +79,7 @@ private:
     QColor pendingColor = QColor(0, 0, 0);
     bool colorHasValue = false;
     bool cocoa = false;
+    int expIndex = 0, expComps = 0, expLast = 0;
     int skipChars = 0;
     QString pending;
 
@@ -148,6 +149,12 @@ void Parser::emitChar(QChar c)
     case State::ColorTbl:
         if (c == ';') { colors.append(colorHasValue ? pendingColor : QColor()); pendingColor = QColor(0, 0, 0); colorHasValue = false; }
         break;
+    case State::ExpColorTbl: // 4th component = alpha; same indices as colortbl
+        if (c == ';') {
+            if (expComps == 4 && expIndex < colors.size() && colors[expIndex].isValid()) colors[expIndex].setAlphaF(qBound(0, expLast, 100000) / 100000.f);
+            ++expIndex; expComps = 0;
+        }
+        break;
     case State::Skip: break;
     }
 }
@@ -165,7 +172,8 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
         if (w == "f") fontTblIndex = p;
         return;
     }
-    if (st.dest == State::Skip) return;
+    if (st.dest == State::ExpColorTbl) { if (w == "c") { ++expComps; expLast = p; } return; }
+    if (st.dest == State::Skip) { if (w == "expandedcolortbl") { st.dest = State::ExpColorTbl; expIndex = expComps = 0; } return; }
 
     if (w == "fonttbl") { st.dest = State::FontTbl; return; }
     if (w == "colortbl") { st.dest = State::ColorTbl; return; }
@@ -369,7 +377,8 @@ QByteArray fromDocument(const QTextDocument *doc)
     out += "}\n{\\colortbl;";
     for (const QColor &c : colorList) out += QString("\\red%1\\green%2\\blue%3;").arg(c.red()).arg(c.green()).arg(c.blue());
     out += "}\n{\\*\\expandedcolortbl;";
-    for (int i = 0; i < colorList.size(); ++i) out += ";";
+    for (const QColor &c : colorList)
+        out += c.alpha() == 255 ? QString(";") : QString("\\csgenericrgb\\c%1\\c%2\\c%3\\c%4;").arg(qRound(c.redF() * 100000)).arg(qRound(c.greenF() * 100000)).arg(qRound(c.blueF() * 100000)).arg(qRound(c.alphaF() * 100000));
     out += "}\n" + body + "}";
     return out.toLatin1();
 }
