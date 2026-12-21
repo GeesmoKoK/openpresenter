@@ -322,8 +322,7 @@ QByteArray fromDocument(const QTextDocument *doc)
         if (i < 0) { fontNames << name; i = fontNames.size() - 1; }
         return i;
     };
-    auto colorIdx = [&](QColor c) {
-        c.setAlpha(255);
+    auto colorIdx = [&](const QColor &c) {
         int i = colorList.indexOf(c);
         if (i < 0) { colorList << c; i = colorList.size() - 1; }
         return i + 1;

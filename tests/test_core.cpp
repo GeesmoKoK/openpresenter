@@ -120,7 +120,7 @@ private slots:
         QTextCursor(&h).insertText("x", half);
         QTextDocument h2;
         rtf::toDocument(rtf::fromDocument(&h), &h2);
-        QCOMPARE(h2.begin().begin().fragment().charFormat().foreground().color(), QColor(0, 0, 255, 128));
+        QCOMPARE(h2.begin().begin().fragment().charFormat().foreground().color().rgba(), QColor(0, 0, 255, 128).rgba());
     }
 
     void unsetGroupColourIsNotBlack()

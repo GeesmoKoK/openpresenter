@@ -13,6 +13,11 @@
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_LINUX
+    // Qt 6.10's PipeWire backend can segfault while listing audio devices at startup (race in
+    // QAudioDeviceMonitor, ~1 in 60 launches). pipewire-pulse serves the same devices safely.
+    if (!qEnvironmentVariableIsSet("QT_AUDIO_BACKEND")) qputenv("QT_AUDIO_BACKEND", "pulseaudio");
+#endif
     QGuiApplication app(argc, argv);
     app.setOrganizationName("Ambon");
     app.setApplicationName("Ambon");
