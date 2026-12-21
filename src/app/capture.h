@@ -1,4 +1,6 @@
 #pragma once
+#include <QAudioBufferInput>
+#include <QAudioBufferOutput>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
@@ -13,12 +15,14 @@
 #include <QVideoFrameInput>
 #include <functional>
 #include <memory>
+#include <vector>
 #include "recording.pb.h"
 
 // Capture (SPEC §4.20): records one of the app's own screens to a file. Settings and presets are the workspace's
 // rv.data.Recording.SettingsDocument. The picture comes from CaptureSource.qml, an extra copy of the screen drawn only
 // while capturing; it never records the desktop, a camera or a microphone.
-// ponytail: picture only. Sound needs a mixer over the players' QAudioBufferOutput feeding a QAudioBufferInput.
+// Sound: what the Media and Audio layers play, at the level it is heard (48 kHz stereo).
+// ponytail: videos inside slide objects are recorded without their sound.
 class Capture : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -55,6 +59,8 @@ public:
     Q_INVOKABLE void stop();
     Q_INVOKABLE void setSource(QQuickItem *item) { m_source = item; }
 
+    // Takes up to `samples` interleaved values from each queue, scales them by its gain and adds them up, clipped. For the tests too.
+    static QList<float> mixDown(QList<QList<float>> &queues, const QList<float> &gains, qsizetype samples);
     static double fps(int frameRate);                                  // Stream.FrameRate -> frames per second
 
 signals:
@@ -69,10 +75,17 @@ private:
     void tick();
     void send(const QImage &img, qint64 slot);
     void fail(const QString &why);
+    void listen(bool on);
+    void sendSound();
     void setStatus(const QString &s);
 
     QMediaCaptureSession m_session;
     std::unique_ptr<QVideoFrameInput> m_input;
+    std::unique_ptr<QAudioBufferInput> m_soundInput;
+    std::vector<std::unique_ptr<QAudioBufferOutput>> m_taps;
+    QList<QList<float>> m_queues;      // decoded sound waiting to be mixed, one per player
+    QByteArray m_chunk;                // mixed, not accepted by the encoder yet
+    qint64 m_soundFrames = 0;
     QMediaRecorder m_recorder;
     QPointer<QQuickItem> m_source;
     QTimer m_tick;

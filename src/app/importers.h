@@ -71,6 +71,12 @@ public:
     Q_INVOKABLE int exportLibrary(const QString &library, const QString &destDir);
     // suggested file for a Save dialog: <Documents>/<name of the presentation>.<extension>
     Q_INVOKABLE static QUrl saveUrl(const QString &path, const QString &extension);
+    // File > Print: slides in play order, perPage on a sheet. print() opens the PDF in the system's viewer.
+    Q_INVOKABLE bool writePdf(const QString &path, const QString &dest, int perPage);
+    Q_INVOKABLE bool print(const QString &path, int perPage);
+    // Settings > Clean Up Media: files in <root>/Media that no document of the workspace mentions. {ok, files: [{path, name, size}]}
+    Q_INVOKABLE QVariantMap unusedMedia();
+    Q_INVOKABLE QStringList trashMedia(const QStringList &paths);   // returns the ones that were kept
     // reflow
     Q_INVOKABLE QString reflowText(const QString &path);
     Q_INVOKABLE void applyReflow(const QString &path, const QString &text);

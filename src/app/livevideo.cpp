@@ -119,6 +119,7 @@ void LiveVideo::setInput(const QString &uuid, const QString &key, const QVariant
             else if (key == "color") pro::setColor(v.mutable_display_color(), value.value<QColor>());
         }
     });
+    if (key == "device" && m_slideInputs.contains(uuid.toUpper())) start(uuid.toUpper());
 }
 
 void LiveVideo::removeInput(const QString &uuid)
@@ -173,7 +174,7 @@ bool LiveVideo::start(const QString &id)
         if (const auto st = qApp->checkPermission(QCameraPermission{}); st != Qt::PermissionStatus::Granted) {
             if (st == Qt::PermissionStatus::Denied) return fail(tr("Camera access is denied in the system settings"));
             qApp->requestPermission(QCameraPermission{}, this, [this, id](const QPermission &p) {
-                if (p.status() == Qt::PermissionStatus::Granted && (m_live == id || m_previews.contains(id))) start(id);
+                if (p.status() == Qt::PermissionStatus::Granted && wanted(id)) start(id);
             });
             return true; // starts once the user has answered
         }
@@ -193,7 +194,7 @@ void LiveVideo::stopUnused()
 {
     bool any = false;
     for (const QString &id : m_sources.keys())
-        if (id != m_live && id != m_outgoing && !m_previews.contains(id)) { m_sources.remove(id); any = true; }
+        if (!wanted(id)) { m_sources.remove(id); any = true; }
     if (any) emit changed();
 }
 
@@ -221,6 +222,13 @@ void LiveVideo::preview(const QString &uuid, bool on)
 {
     m_previews.removeAll(uuid.toUpper());
     if (on && start(uuid.toUpper())) m_previews << uuid.toUpper();
+    stopUnused();
+}
+
+void LiveVideo::setSlideInputs(const QStringList &uuids)
+{
+    m_slideInputs = uuids;
+    for (const QString &id : uuids) start(id);
     stopUnused();
 }
 

@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include "appcontroller.h"
 #include "actions.h"
+#include "networkapi.h"
 #include "screens.h"
 #include "settings.h"
 
@@ -53,6 +54,7 @@ int main(int argc, char *argv[])
     auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto *ctl = AppController::instance();
     Actions::instance(); // action engine + show-controls modules
+    NetworkApi::instance();      // off unless enabled in Settings > Network
     Prefs::instance()->syncInBackground();
     if (!cli.isSet(shot) && Prefs::instance()->value("screens/enableAtLaunch").toBool()) {
         Screens::instance()->setAudienceEnabled(true);

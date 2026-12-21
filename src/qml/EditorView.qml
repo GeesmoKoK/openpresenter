@@ -44,6 +44,7 @@ Rectangle {
     onVisibleChanged: if (!visible) canvas.stopEditing()
     function slideOp(f) { EditorOps.beginSlideOp(); const c = f(); EditorOps.endSlideOp(); if (c >= 0) root.cue = c }
 
+    property var copiedStyle: null
     // Editor/Edit menu commands (SPEC §2.3, §2.7)
     function command(c) {
         const p = EditorOps.props
@@ -53,6 +54,9 @@ Rectangle {
         case "cut": EditorOps.cutSelected(); break
         case "copy": EditorOps.copySelected(); break
         case "paste": EditorOps.paste(); break
+        case "copyTextStyle": if (hasSel) copiedStyle = EditorOps.textStyle(); break
+        case "pasteTextStyle": if (hasSel && copiedStyle) EditorOps.setProp("textStyle", copiedStyle); break
+        case "pasteMatchStyle": if (EditorOps.editingIndex >= 0) EditorOps.pastePlain(); else EditorOps.paste(); break
         case "duplicate": EditorOps.duplicateSelected(); break
         case "delete": EditorOps.removeSelected(); break
         case "selectAll": EditorOps.selectAll(); break

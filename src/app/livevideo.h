@@ -35,6 +35,8 @@ public:
     Q_INVOKABLE void addToSlide(const QString &path, int cue, const QString &uuid);
     Q_INVOKABLE void attach(QVideoSink *sink, const QString &uuid);   // empty uuid = detach
 
+    void setSlideInputs(const QStringList &uuids);     // inputs shown inside slides that are on air (SlideMedia)
+
     // Input meant by an action of a document: same device, else same name, else its index.
     QString resolve(const QString &device, const QString &name, int index) const;
 
@@ -52,5 +54,6 @@ private:
     QHash<QString, QString> m_errors;
     QList<QPair<QPointer<QVideoSink>, QString>> m_sinks;
     QString m_live, m_outgoing;
-    QStringList m_previews;
+    QStringList m_previews, m_slideInputs;
+    bool wanted(const QString &id) const { return id == m_live || id == m_outgoing || m_previews.contains(id) || m_slideInputs.contains(id); }
 };

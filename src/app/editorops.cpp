@@ -1,11 +1,15 @@
 #include "editorops.h"
 #include "docstore.h"
+#include "mediathumbs.h"
 #include "renderer.h"
 #include "rtf.h"
+#include "stage.h"
+#include "timers.h"
 #include "chords.h"
 #include "transitions.h"
 #include <QDateTime>
 #include <QFileInfo>
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QPainter>
@@ -204,6 +208,48 @@ bool setChord(QTextDocument *d, int at, const QString &chord)
         else { f.setProperty(rtf::Chord, chord); f.setProperty(rtf::ChordId, id); }
     });
     return true;
+}
+
+// Visibility conditions as {type, target}: type = kind * 10 + criterion.
+using DL = Slide::Element::DataLink;
+using Cond = DL::VisibilityLink::Condition;
+QVariantMap conditionMap(const Cond &c)
+{
+    auto m = [](int type, const std::string &target = {}) { return QVariantMap{{"type", type}, {"target", QString::fromStdString(target)}}; };
+    switch (c.ConditionType_case()) {
+    case Cond::kElementVisibility: return m(10 + c.element_visibility().visibility_criterion(), c.element_visibility().other_element_name());
+    case Cond::kTimerVisibility: return m(20 + c.timer_visibility().visibility_criterion(), c.timer_visibility().timer_name());
+    case Cond::kVideoCountdownVisibility: return m(30 + c.video_countdown_visibility().visibility_criterion());
+    case Cond::kAudioCountdownVisibility: return m(40 + c.audio_countdown_visibility().visibility_criterion());
+    case Cond::kCaptureSessionVisibility: return m(50 + c.capture_session_visibility().visibility_criterion());
+    case Cond::kVideoInputVisibility: return m(60 + c.video_input_visibility().visibility_criterion(), std::to_string(c.video_input_visibility().video_input_index()));
+    default: return m(0);
+    }
+}
+template <class T> void pointTo(const Slide &s, const QString &name, T *link)
+{
+    link->set_other_element_name(name.toStdString());
+    link->clear_other_element_uuid();
+    for (const auto &e : s.elements()) if (e.element().name() == name.toStdString()) { *link->mutable_other_element_uuid() = e.element().uuid(); break; }
+}
+void setCondition(const Slide &s, const QVariantMap &m, Cond *c)
+{
+    const int type = m.value("type").toInt(), k = type % 10;
+    const QString target = m.value("target").toString();
+    switch (type / 10) {
+    case 2: {
+        auto *t = c->mutable_timer_visibility();
+        t->set_visibility_criterion(Cond::TimerVisibility::TimerVisibilityCriterion(k));
+        t->set_timer_name(target.toStdString());
+        if (const QString id = Timers::instance()->uuidByName(target); !id.isEmpty()) t->mutable_timer_uuid()->set_string(id.toStdString());
+        break;
+    }
+    case 3: c->mutable_video_countdown_visibility()->set_visibility_criterion(Cond::VideoCountdownVisibility::VideoCountdownVisibilityCriterion(k)); break;
+    case 4: c->mutable_audio_countdown_visibility()->set_visibility_criterion(Cond::AudioCountdownVisibility::AudioCountdownVisibilityCriterion(k)); break;
+    case 5: c->mutable_capture_session_visibility()->set_visibility_criterion(Cond::CaptureSessionVisibility::CaptureSessionVisibilityCriterion(k)); break;
+    case 6: c->mutable_video_input_visibility()->set_visibility_criterion(Cond::VideoInputVisibility::VideoInputVisibilityCriterion(k)); c->mutable_video_input_visibility()->set_video_input_index(target.toInt()); break;
+    default: pointTo(s, target, c->mutable_element_visibility()); c->mutable_element_visibility()->set_visibility_criterion(Cond::ElementVisibility::ElementVisibilityCriterion(k)); break;
+    }
 }
 
 const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "bold", "italic", "underline", "strike", "caps", "superscript", "color",
@@ -684,13 +730,45 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se) const
     QString ticker;
     for (const auto &dl : se.data_links()) if (dl.has_ticker()) ticker = QString::fromStdString(dl.ticker().text_type().text());
     p["ticker"] = ticker;
+    const QString kind = StageLayouts::kindOf(se);
+    p["link"] = kind == "text" || kind == "shape" ? QString() : kind;
+    QVariantList conditions;
+    for (const auto &dl : se.data_links()) {
+        if (dl.has_timer_text()) p["link.timer"] = QString::fromStdString(dl.timer_text().timer_name());
+        if (dl.has_clock_text()) p["link.format"] = QString::fromStdString(dl.clock_text().clock_format_string());
+        if (dl.has_alternate_text()) { p["link.element"] = QString::fromStdString(dl.alternate_text().other_element_name()); p["link.transform"] = int(dl.alternate_text().text_transform()); }
+        if (dl.has_file_feed()) p["link.file"] = pro::resolveUrl(dl.file_feed().url());
+        if (!dl.has_visibility_link()) continue;
+        p["vis.mode"] = int(dl.visibility_link().visibility_criterion());
+        for (const auto &c : dl.visibility_link().conditions()) conditions << conditionMap(c);
+    }
+    p["vis"] = conditions;
     return p;
 }
 
 // ------------------------------------------------------------------ writing
 
+QVariantMap EditorOps::textStyle() const
+{
+    const QVariantMap p = props();
+    QVariantMap out;
+    for (const QString &k : kCharKeys + kBlockKeys) if (p.contains(k) && p[k].isValid() && !p[k].isNull()) out[k] = p[k];
+    return out;
+}
+
+void EditorOps::pastePlain()
+{
+    if (!m_editDoc || m_editIndex < 0) return;
+    QTextCursor c(m_editDoc->textDocument());
+    const int last = m_editDoc->textDocument()->characterCount() - 1;
+    c.setPosition(std::clamp(m_selStart, 0, last));
+    c.setPosition(std::clamp(m_selEnd, 0, last), QTextCursor::KeepAnchor);
+    c.insertText(QGuiApplication::clipboard()->text());
+}
+
 void EditorOps::setProp(const QString &key, const QVariant &value)
 {
+    if (key == "textStyle" && m_editDoc && m_editIndex >= 0) { const auto m = value.toMap(); for (auto i = m.begin(); i != m.end(); ++i) setProp(i.key(), i.value()); return; }
     if (key.startsWith("slide.")) { if (!slide()) return; snap(key); setSlideProp(key.mid(6), value); edited(); return; }
     if (key.startsWith("pres.")) { if (!doc()) return; snap(key); setPresProp(key.mid(5), value); edited(); return; }
     if (m_editDoc && m_editIndex >= 0 && (key == "chord" || kCharKeys.contains(key) || kBlockKeys.contains(key))) {
@@ -702,7 +780,8 @@ void EditorOps::setProp(const QString &key, const QVariant &value)
     auto idx = selIdx();
     if (!s || idx.isEmpty()) return;
     snap(key + QString::number(m_cue));
-    for (int i : idx) setElementProp(*s, *s->mutable_elements(i), key, value);
+    const QVariantMap all = key == "textStyle" ? value.toMap() : QVariantMap{{key, value}};
+    for (int i : idx) for (auto v = all.begin(); v != all.end(); ++v) setElementProp(*s, *s->mutable_elements(i), v.key(), v.value());
     edited();
 }
 
@@ -772,7 +851,12 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
         if (k == "media.file") {
             const QString file = localFile(v.toString());
             const bool video = isVideo(file);
-            if (video && !m->has_video()) m->mutable_video();
+            if (video && !m->has_video()) {
+                auto *t = m->mutable_video()->mutable_transport();
+                t->set_play_rate(1);
+                t->set_playback_behavior(Media::TransportProperties::PLAYBACK_BEHAVIOR_LOOP);
+                m->mutable_video()->mutable_audio()->set_volume(1);
+            }
             if (!video && !m->has_image()) m->mutable_image();
             pro::setFileUrl(m->mutable_url(), file);
             pro::newUuid(m->mutable_uuid());
@@ -919,6 +1003,28 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
         else if (k == "scroll.offscreen") sc->set_starts_off_screen(v.toBool());
         else if (k == "scroll.fadeL") sc->set_fade_left(v.toDouble());
         else if (k == "scroll.fadeR") sc->set_fade_right(v.toDouble());
+    }
+    else if (k == "link") StageLayouts::link(&se, v.toString());
+    else if (k.startsWith("link.")) {
+        const QString o = k.mid(5);
+        if (StageLayouts::setLinkOption(&se, o, v)) return;
+        for (auto &dl : *se.mutable_data_links()) {
+            if (dl.has_file_feed() && o == "file") pro::setFileUrl(dl.mutable_file_feed()->mutable_url(), localFile(v.toString()));
+            if (dl.has_alternate_text() && o == "element") pointTo(s, v.toString(), dl.mutable_alternate_text());
+            if (dl.has_alternate_text() && o == "transform") dl.mutable_alternate_text()->set_text_transform(DL::AlternateElementText::TextTransformOption(std::clamp(v.toInt(), 0, 3)));
+        }
+    }
+    else if (k == "vis" || k == "vis.mode") {
+        DL::VisibilityLink *link = nullptr;
+        for (auto &dl : *se.mutable_data_links()) if (dl.has_visibility_link()) { link = dl.mutable_visibility_link(); break; }
+        if (!link) link = se.add_data_links()->mutable_visibility_link();
+        if (k == "vis.mode") link->set_visibility_criterion(DL::VisibilityLink::VisibilityCriterion(std::clamp(v.toInt(), 0, 2)));
+        else {
+            link->clear_conditions();
+            for (const auto &c : v.toList()) setCondition(s, c.toMap(), link->add_conditions());
+        }
+        for (int i = se.data_links_size() - 1; i >= 0; --i)   // no conditions: no link
+            if (se.data_links(i).has_visibility_link() && !se.data_links(i).visibility_link().conditions_size()) se.mutable_data_links()->DeleteSubrange(i, 1);
     }
     else if (k == "ticker") {
         for (auto &dl : *se.mutable_data_links()) if (dl.has_ticker()) dl.mutable_ticker()->mutable_text_type()->set_text(v.toString().toStdString());
@@ -1422,6 +1528,7 @@ EditorSlideView::EditorSlideView(QQuickItem *parent) : QQuickPaintedItem(parent)
     connect(ops, &EditorOps::targetChanged, this, [this] { update(); });
     connect(ops, &EditorOps::elementsChanged, this, [this] { update(); });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this] { update(); });
+    connect(MediaThumbs::instance(), &MediaThumbs::probed, this, [this] { update(); }); // posters of videos
 }
 
 void EditorSlideView::paint(QPainter *p)
@@ -1433,7 +1540,9 @@ void EditorSlideView::paint(QPainter *p)
     const QRectF r(0, 0, width(), height());
     p->fillRect(r, Qt::black);
     if (!ps) return;
-    const Slide &s = ps->base_slide();
+    Slide shown = ps->base_slide();
+    if (StageLayouts::linked(shown)) StageLayouts::resolve(&shown, false, true);
+    const Slide &s = shown;
     if (doc->background().is_enabled() && doc->background().has_color()) p->fillRect(r, pro::color(doc->background().color()));
     const QSizeF size = render::slideSize(s);
     render::Context ctx = store->renderContext(ops->path());
@@ -1442,6 +1551,7 @@ void EditorSlideView::paint(QPainter *p)
     p->scale(width() / size.width(), height() / size.height());
     p->setClipRect(QRectF(QPointF(), size));
     if (s.draws_background_color()) p->fillRect(QRectF(QPointF(), size), pro::color(s.background_color()));
+    Slide::Element::TextScroller still;   // moving text is edited at rest
     for (int i = 0; i < s.elements_size(); ++i) {
         if (i == m_skip) {
             // keep the box look (fill/stroke) while its text is open in the editor
@@ -1450,7 +1560,9 @@ void EditorSlideView::paint(QPainter *p)
             render::paintElement(p, e, ctx);
             continue;
         }
-        render::paintElement(p, s.elements(i).element(), ctx);
+        render::Context own = ctx;
+        if (s.elements(i).text_scroller().should_scroll()) { still = s.elements(i).text_scroller(); still.set_starts_off_screen(false); own.scroll = &still; }
+        render::paintElement(p, s.elements(i).element(), own);
     }
     p->restore();
 }

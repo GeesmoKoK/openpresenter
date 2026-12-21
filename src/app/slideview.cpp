@@ -1,5 +1,8 @@
 #include "slideview.h"
 #include "docstore.h"
+#include "mediathumbs.h"
+#include "slidemedia.h"
+#include "stage.h"
 #include "themedoc.h"
 #include "transitions.h"
 #include <QPainter>
@@ -115,10 +118,24 @@ bool Builds::frame(const QString &path, int cue, QHash<int, render::ElementAnim>
 SlideView::SlideView(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
     setAntialiasing(true);
-    connect(this, &SlideView::changed, this, [this] { update(); });
+    m_media.setSingleShot(true);
+    connect(&m_links, &QTimer::timeout, this, [this] { if (isVisible()) update(); });
+    connect(&m_media, &QTimer::timeout, this, [this] {
+        const auto *s = m_live ? DocStore::instance()->slide(m_path, m_cue) : nullptr;
+        SlideMedia::instance()->use(this, s ? &s->base_slide() : nullptr);
+    });
+    connect(this, &SlideView::changed, this, [this] { m_air.invalidate(); update(); m_media.start(0); });
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (m_live && p == m_path) m_media.start(0); });
+    connect(SlideMedia::instance(), &SlideMedia::frameReady, this, [this](const QString &key) { if (m_live && SlideMedia::instance()->uses(this, key)) update(); });
+    connect(MediaThumbs::instance(), &MediaThumbs::probed, this, [this](const QString &file) { // the poster a thumbnail was waiting for
+        const auto *s = m_live ? nullptr : DocStore::instance()->slide(m_path, m_cue);
+        if (s && SlideMedia::keys(s->base_slide()).contains(file)) update();
+    });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_path || (!m_theme.isEmpty() && m_theme.startsWith(p + "#"))) update(); });
     connect(Builds::instance(), &Builds::changed, this, [this](const QString &p) { if (m_live && p == m_path) update(); });
 }
+
+SlideView::~SlideView() { SlideMedia::instance()->use(this, nullptr); }
 
 void SlideView::paint(QPainter *p)
 {
@@ -135,16 +152,29 @@ void SlideView::paint(QPainter *p)
     ctx.textOverride = m_textColor;
     ctx.drawSlideBackground = m_showBackground;
     QHash<int, render::ElementAnim> anim;
+    if (m_live) ctx.mediaImage = [](const rv::data::Media &m) { return SlideMedia::instance()->frame(m); };
     if (m_live && Builds::instance()->frame(m_path, m_cue, &anim)) ctx.anim = &anim;
     const auto *look = m_theme.isEmpty() ? nullptr : store->slide(m_theme.section('#', 0, -2), m_theme.section('#', -1).toInt());
-    if (!look) { render::paintSlide(p, r, s->base_slide(), ctx); return; }
-    // alternate theme: the document stays as it is; builds follow their objects to the new positions
-    rv::data::Slide styled = s->base_slide();
-    theme::apply(look->base_slide(), &styled);
+    rv::data::Slide shown;
+    const rv::data::Slide *slide = &s->base_slide();
     QHash<int, render::ElementAnim> moved;
-    for (int i = 0; ctx.anim && i < styled.elements_size(); ++i)
-        for (auto it = anim.cbegin(); it != anim.cend(); ++it)
-            if (it.key() < s->base_slide().elements_size() && s->base_slide().elements(it.key()).element().uuid().string() == styled.elements(i).element().uuid().string()) moved[i] = *it;
-    if (ctx.anim) ctx.anim = &moved;
-    render::paintSlide(p, r, styled, ctx);
+    if (look) {   // alternate theme: the document stays as it is; builds follow their objects to the new positions
+        shown = *slide;
+        theme::apply(look->base_slide(), &shown);
+        for (int i = 0; ctx.anim && i < shown.elements_size(); ++i)
+            for (auto it = anim.cbegin(); it != anim.cend(); ++it)
+                if (it.key() < slide->elements_size() && slide->elements(it.key()).element().uuid().string() == shown.elements(i).element().uuid().string()) moved[i] = *it;
+        if (ctx.anim) ctx.anim = &moved;
+        slide = &shown;
+    }
+    const bool moving = m_live && render::scrolls(*slide), linked = StageLayouts::linked(*slide);
+    if (linked) {
+        if (!look) shown = *slide;
+        StageLayouts::resolve(&shown);
+        slide = &shown;
+    }
+    if (moving) { if (!m_air.isValid()) m_air.start(); ctx.time = m_air.elapsed() / 1000.0; }
+    if (!moving && !linked) m_links.stop();
+    else if (const int every = moving ? 16 : 250; !m_links.isActive() || m_links.interval() != every) m_links.start(every);
+    render::paintSlide(p, r, *slide, ctx);
 }

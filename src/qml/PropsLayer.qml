@@ -10,6 +10,7 @@ Item {
             required property int index
             anchors.fill: parent
             transparent: true
+            live: visible   // videos inside play only while shown
             path: Props.renderPath
             cue: index
             opacity: Props.activeIndices.indexOf(index) >= 0 ? 1 : 0

@@ -44,6 +44,7 @@ class SlideView : public QQuickPaintedItem {
     Q_PROPERTY(QColor textColor MEMBER m_textColor NOTIFY changed)
 public:
     explicit SlideView(QQuickItem *parent = nullptr);
+    ~SlideView() override;
     void paint(QPainter *p) override;
     QString path() const { return m_path; }
     void setPath(const QString &p) { if (p != m_path) { m_path = p; emit changed(); } }
@@ -58,4 +59,7 @@ private:
     int m_cue = -1;
     bool m_textOnly = false, m_transparent = false, m_showBackground = true, m_live = false;
     QColor m_textColor;
+    QElapsedTimer m_air;   // since the slide came on, for moving text
+    QTimer m_links;   // linked text (clock, timers...) has to be looked up again
+    QTimer m_media;   // path and cue change one after the other: look for videos once both are set
 };

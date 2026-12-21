@@ -70,7 +70,11 @@ static void markPlaced(rv::data::UUID *u)
 static bool placed(const rv::data::UUID &u) { return QUuid::fromString(QString::fromStdString(u.string())).version() == QUuid::Sha1; }
 
 static QString textOf(const Slide::Element &e) { return e.element().has_text() ? rtf::toPlainText(QByteArray::fromStdString(e.element().text().rtf_data())) : QString(); }
-static bool takesText(const Slide::Element &e) { return e.element().has_text() && !e.data_links_size(); }
+static bool takesText(const Slide::Element &e)   // linked boxes bring their own words
+{
+    for (const auto &l : e.data_links()) if (!l.has_visibility_link()) return false;
+    return e.element().has_text();
+}
 
 struct Run { int from, to; QTextCharFormat f; };
 static QVector<Run> runsOf(const QTextDocument &d)

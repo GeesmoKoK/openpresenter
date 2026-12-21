@@ -56,6 +56,9 @@ Rectangle {
         Prefs.setValue("library/columns", c)
     }
 
+    // the outline can be folded away; a drop-down over the list then changes the library or playlist (SPEC §1.1)
+    property bool outlineCollapsed: Prefs.value("show/outlineCollapsed", false)
+    onOutlineCollapsedChanged: Prefs.setValue("show/outlineCollapsed", outlineCollapsed)
     readonly property var outlineModel: {
         const out = [{ section: qsTr("LIBRARIES") }]
         for (const l of App.libraries) out.push({ kind: "library", name: l })
@@ -116,6 +119,7 @@ Rectangle {
 
         // ---------------- outline
         Item {
+            visible: !root.outlineCollapsed
             SplitView.preferredHeight: parent.height * 0.42
             SplitView.minimumHeight: 80
             ColumnLayout {
@@ -124,6 +128,8 @@ Rectangle {
                 Rectangle {
                     Layout.fillWidth: true; Layout.preferredHeight: 28; color: Theme.toolbar
                     Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Library"); color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
+                    ToolButtonPP { objectName: "outlineFold"; anchors.right: parent.right; anchors.rightMargin: 28; anchors.verticalCenter: parent.verticalCenter; iconName: "chevron"; rotation: 180; showLabel: false; implicitWidth: 26; implicitHeight: 24
+                                   ToolTip.text: qsTr("Collapse"); onClicked: root.outlineCollapsed = true }
                     ToolButtonPP { objectName: "libraryPlus"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "plus"; showLabel: false; implicitWidth: 26; implicitHeight: 24; onClicked: plusMenu.popup() }
                 }
                 ListView {
@@ -218,6 +224,20 @@ Rectangle {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
+                RowLayout {
+                    visible: root.outlineCollapsed
+                    Layout.fillWidth: true; Layout.margins: 3; spacing: 2
+                    ToolButtonPP { objectName: "outlineUnfold"; iconName: "chevron"; showLabel: false; implicitWidth: 26; implicitHeight: 24; ToolTip.text: qsTr("Show Libraries and Playlists"); onClicked: root.outlineCollapsed = false }
+                    ComboBox {
+                        objectName: "outlineNavigator"
+                        Layout.fillWidth: true; implicitHeight: 24
+                        readonly property var places: root.outlineModel.filter(m => m.kind && !m.folder)
+                        model: places.map(m => (m.kind === "library" ? "" : "♫ ") + m.name)
+                        currentIndex: places.findIndex(m => root.selection === m.kind + ":" + (m.kind === "library" ? m.name : m.uuid))
+                        onActivated: (i) => { const m = places[i]; if (m.kind === "library") { App.currentLibrary = m.name; root.selection = "library:" + m.name } else root.selectPlaylist(m.uuid) }
+                    }
+                    ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 26; implicitHeight: 24; onClicked: plusMenu.popup() }
+                }
                 // column header (library only); right-click toggles columns
                 Rectangle {
                     Layout.fillWidth: true; Layout.preferredHeight: 20

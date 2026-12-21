@@ -255,11 +255,11 @@ void AppController::setCurrentPlaylist(const QString &uuid)
     emit selectionChanged();
 }
 
-QVariantList AppController::playlistItems() const
+QVariantList AppController::itemsOf(const QString &uuid) const
 {
     QVariantList out;
-    auto *pl = const_cast<AppController *>(this)->findPlaylist(m_playlist);
-    if (!pl || m_playlist.isEmpty()) return out;
+    auto *pl = const_cast<AppController *>(this)->findPlaylist(uuid);
+    if (!pl || uuid.isEmpty()) return out;
     for (const auto &it : pl->items().items()) {
         QVariantMap m{{"uuid", pro::uuid(it.uuid())}, {"name", QString::fromStdString(it.name())}};
         if (it.has_header()) { m["kind"] = "header"; m["color"] = pro::color(it.header().color(), true); }

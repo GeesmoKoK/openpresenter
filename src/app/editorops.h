@@ -50,6 +50,8 @@ public:
 
     // keys: element keys apply to the selection; "slide.*" to the slide; "pres.*" to the presentation
     Q_INVOKABLE void setProp(const QString &key, const QVariant &value);
+    Q_INVOKABLE QVariantMap textStyle() const;             // of the selection; setProp("textStyle", map) applies it as one undo step
+    Q_INVOKABLE void pastePlain();                         // while typing: clipboard text in the style at the cursor
     Q_INVOKABLE void beginGesture() { m_lastMerge.clear(); }
     Q_INVOKABLE void setGeometry(int index, double x, double y, double w, double h);
     Q_INVOKABLE void setRotation(int index, double deg);

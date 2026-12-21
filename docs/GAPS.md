@@ -9,19 +9,20 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Builds and reveal-by-line play in Show mode (preview + outputs), in/out, order, delays (3D effects such as cube and flip are approximated by scaling)
 - [ ] Text animated by character, word or line (falls back to the build's own effect)
 - [ ] Scrolling text and ticker motion
-- [ ] Chords drawn above text; chord chart on stage; transpose/key/Nashville
+- [x] Chords drawn above text, transposed to the user key, as names, numbers, numerals or do-re-mi; set at the cursor in the editor; chord chart on stage (slide chords or an image)
+- [ ] PDF chord charts (needs the Qt PDF module)
 - [ ] Linked Text (timer, clock, slide text, group name...), object visibility conditions
 - [x] Theme Editor, applying a theme to a presentation or slide (toolbar picker, slide menu), theme for new slides and presentations
 - [ ] Copy/Paste Text Style, Paste and Match Style, presentation gradient background
 
 ## B. Media, live video and outputs
 - [x] Live video inputs (Qt camera capture): bin list, layer, slide action, Clear Live Video (checked with the built-in test signal, never with a real camera)
-- [ ] Live video as a slide element (fill of a shape)
+- [x] Live video as a slide element (fill of a shape; runs only while its slide is on air)
 - [x] Media inspector: in/out points, playback behaviour, rate, scaling, flip, effects, volume, end behaviour, cue transition
 - [ ] Media inspector: per-channel audio routing (the backend plays the file's own mix)
 - [x] Media bin: playlists, drag and drop import, foreground/background, video thumbnails
 - [x] Video-to-video crossfade; missing transitions (page curl, ripple, mosaic, blur...), fade colour; UI for per-slide transition
-- [ ] Video fill in slide elements
+- [x] Video fill in slide elements (poster in thumbnails and editor, plays on air; also in props and messages)
 - [x] Look alternate theme; free-form mask editor; stage objects (capture status and colour, playback markers, auto-advance, timeline timecode)
 - [ ] Playback markers of audio and announcements on stage; actions attached to a marker (kept, not run)
 - [x] Capture to disk (QMediaRecorder), picture only
@@ -36,7 +37,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [ ] Action types with no handler (background, mediaBinPlaylist, multiScreen, communication/MIDI...), Action Palette
 - [x] Timers colour triggers; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
 - [x] Playlists: media items, hot keys, folder reload without restart
-- [ ] Bible: several translations per slide, theme, red-letter text, USFM
+- [x] Bible: several translations per slide, theme, red-letter text, USFM
 - [ ] Import: pptx images and backgrounds, .pro6 images/shapes/hot keys
 - [x] Reflow keeps slides without text (a line "---")
 - [ ] Print, Clean Up Media, collapsed sidebar, menu items without action (Help, Reveal in Library, Clear Announcements...)

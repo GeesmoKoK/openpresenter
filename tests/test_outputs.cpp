@@ -12,6 +12,7 @@
 #include "capture.h"
 #include "docstore.h"
 #include "livevideo.h"
+#include "slidemedia.h"
 #include "mediacue.h"
 #include "mediaeffects.h"
 #include "mediaengine.h"
@@ -30,7 +31,7 @@ static QString clip(const QString &name, double seconds)
 {
     const QString ff = QStandardPaths::findExecutable("ffmpeg"), f = g_tmp->filePath(name);
     if (ff.isEmpty()) return {};
-    QProcess::execute(ff, {"-v", "error", "-y", "-f", "lavfi", "-i", QString("testsrc=s=320x180:r=25:d=%1").arg(seconds), "-pix_fmt", "yuv420p", f});
+    QProcess::execute(ff, {"-v", "error", "-y", "-f", "lavfi", "-i", QString("testsrc=s=320x180:r=25:d=%1").arg(seconds), "-f", "lavfi", "-i", QString("sine=f=440:d=%1").arg(seconds), "-pix_fmt", "yuv420p", f});
     return QFile::exists(f) ? f : QString();
 }
 
@@ -366,6 +367,41 @@ private slots:
         QVERIFY(AppController::instance()->mediaSource().isEmpty());
     }
 
+    void videoInsideSlides()
+    {
+        const QString f = clip("fill.mp4", 1);
+        if (f.isEmpty()) QSKIP("ffmpeg is not installed");
+        MediaEngine::instance()->setVolume(0);
+        auto *sm = SlideMedia::instance();
+        auto *lv = LiveVideo::instance();
+        const QString id = lv->addInput("Fill", "ambon:test", "Test Signal");
+        rv::data::Slide s;
+        auto *film = s.add_elements()->mutable_element()->mutable_fill(), *cam = s.add_elements()->mutable_element()->mutable_fill();
+        film->set_enable(true);
+        pro::setFileUrl(film->mutable_media()->mutable_url(), f);
+        film->mutable_media()->mutable_video()->mutable_transport()->set_playback_behavior(rv::data::Media::TransportProperties::PLAYBACK_BEHAVIOR_LOOP);
+        cam->set_enable(true);
+        cam->mutable_media()->mutable_live_video()->mutable_live_video()->mutable_video_device()->set_unique_id("ambon:test");
+        auto running = [&] { return lv->inputs()[0].toMap()["running"].toBool(); };
+        QVERIFY(!SlideMedia::still(cam->media()).isNull() && !running());   // a thumbnail starts nothing
+        QCOMPARE(sm->frame(film->media()).size(), QSize(1, 1));
+        QObject preview, output;
+        sm->use(&preview, &s);
+        sm->use(&output, &s);
+        QVERIFY(running());
+        QTRY_VERIFY(sm->frame(film->media()).width() > 1 && sm->frame(cam->media()).width() == 1280);
+        QSignalSpy frames(sm, &SlideMedia::frameReady);
+        QTest::qWait(1800);                                                    // longer than the clip: it loops
+        frames.clear();
+        QTRY_VERIFY(std::any_of(frames.cbegin(), frames.cend(), [&](const auto &a) { return a[0].toString() == f; }));
+        sm->use(&preview, nullptr);
+        QVERIFY(running());                                                    // an output still shows it
+        sm->use(&output, nullptr);
+        QVERIFY(!running());
+        QCOMPARE(sm->frame(film->media()).size(), QSize(1, 1));
+        lv->removeInput(id);
+    }
+
     void liveVideoTestSignal()
     {
         auto *lv = LiveVideo::instance();
@@ -449,6 +485,75 @@ private slots:
         QVERIFY(tl->state(path)["playing"].toBool());
         emit app->clearRequested("presentationTimeline");
         QVERIFY(!tl->state(path)["playing"].toBool());
+    }
+
+    void markerActions()
+    {
+        const QString f = clip("marks.mp4", 2);
+        if (f.isEmpty()) QSKIP("ffmpeg is not installed");
+        MediaEngine::instance()->setVolume(0);
+        QSignalSpy tab(Actions::instance(), &Actions::externalAction);
+        auto a = mediacue::make(f);
+        QVariantMap act = Actions::newAction("capture");
+        act["start"] = false;    // harmless and visible from outside
+        mediacue::set(&a, "markers", QVariantList{QVariantMap{{"time", 0.4}, {"name", "A"}, {"actions", QVariantList{act}}}, QVariantMap{{"time", 1.5}, {"name", "B"}, {"actions", QVariantList{act}}}});
+        mediacue::set(&a, "behavior", 0);
+        QVariantList marks = mediacue::toMap(a)["markers"].toList();
+        QCOMPARE(marks[0].toMap()["actions"].toList().size(), 1);
+        mediacue::set(&a, "markers", marks);
+        MediaEngine::instance()->playCue(a);
+        QTRY_COMPARE_WITH_TIMEOUT(tab.size(), 1, 3000);
+        QVERIFY(MediaEngine::instance()->position() < 1400);
+        QTRY_COMPARE_WITH_TIMEOUT(tab.size(), 2, 3000);
+        MediaEngine::instance()->seek("media", 100);    // back and over the first again
+        QTRY_COMPARE_WITH_TIMEOUT(tab.size(), 3, 3000);
+        AppController::instance()->clearMedia();
+    }
+
+    void captureSound()
+    {
+        QList<QList<float>> q{{0.5f, 0.5f, 0.9f}, {0.5f, -0.5f}};
+        const auto mix = Capture::mixDown(q, {1.f, 0.5f}, 4);
+        QCOMPARE(mix, (QList<float>{0.75f, 0.25f, 0.9f, 0.f}));
+        QVERIFY(q[0].isEmpty() && q[1].isEmpty());
+        const QString f = clip("tone.mp4", 4);
+        if (f.isEmpty()) QSKIP("ffmpeg is not installed");
+        auto *me = MediaEngine::instance();
+        for (const auto &s : me->audioSources()) s.second->setMuted(true);   // silent for us, still recorded
+        me->setVolume(1);
+        Transitions::instance()->setGlobal("media", Transitions::make("cut", 0));
+        auto *c = Capture::instance();
+        QDir().mkpath(g_tmp->filePath("sound"));
+        c->set("folder", g_tmp->filePath("sound"));
+        c->set("width", 320); c->set("height", 180); c->set("codec", 0);
+        QQuickView v;
+        auto *item = new RedItem;
+        item->setSize({320, 180});
+        item->setParentItem(v.contentItem());
+        v.resize(320, 180);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+        c->setSource(item);
+        me->playCue(mediacue::make(f));
+        QTRY_VERIFY(me->playing());
+        if (!c->start()) QSKIP(qPrintable("no video encoder: " + c->error()));
+        QTest::qWait(2000);
+        QVERIFY2(c->active(), qPrintable(c->error()));
+        c->stop();
+        me->setVolume(0);
+        AppController::instance()->clearMedia();
+        for (const auto &s : me->audioSources()) s.second->setMuted(false);
+        QProcess p;
+        auto level = [&] {
+            p.start("ffmpeg", {"-hide_banner", "-i", c->file(), "-af", "volumedetect", "-vn", "-f", "null", "-"});
+            p.waitForFinished();
+            static const QRegularExpression re("mean_volume: (-?[\\d.]+) dB");
+            const auto m = re.match(QString::fromUtf8(p.readAllStandardError()));
+            return m.hasMatch() ? m.captured(1).toDouble() : -999;
+        };
+        double db = -999;
+        QTRY_VERIFY2((db = level()) > -999, "no sound track");
+        QVERIFY2(db > -40, qPrintable(QString::number(db)));   // silence would be -91
     }
 
     void capture()

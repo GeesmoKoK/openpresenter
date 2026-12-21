@@ -48,6 +48,7 @@ ApplicationWindow {
         onAboutRequested: about.open()
         showKeys: win.showKeys
         onKeyMappingsRequested: keyMappings.show()
+        onPrintRequested: printer.ask(App.selectedPath)
         onActionPaletteRequested: palette.show()
     }
 
@@ -119,6 +120,7 @@ ApplicationWindow {
     CcliEditor { id: ccli; visible: false }
     KeyMappingsWindow { id: keyMappings; objectName: "keyMappings"; visible: false; menu: win.menuBar }
     HotKeyDialog { id: hotKeys }
+    PrintDialog { id: printer }
     ActionPalette { id: palette; objectName: "palette"; visible: false; onPicked: (t) => grid.addAction(t) }
     Binding { target: KeyMap; property: "hotKeysEnabled"; value: win.showKeys }
     Binding { target: KeyMap; property: "commandsEnabled"; value: !win.typing }

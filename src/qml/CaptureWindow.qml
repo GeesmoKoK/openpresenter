@@ -63,7 +63,7 @@ ScreensToolWindow {
         }
         ScreensField { label: qsTr("Frame Rate"); ComboBox { Layout.fillWidth: true; enabled: !Capture.active; model: ["24", "25", "29.97", "30", "50", "59.94", "60"]; currentIndex: win.s.fps - 1; onActivated: (i) => Capture.set("fps", i + 1) } }
         ScreensField { label: qsTr("Video Bitrate"); ScreensNumber { enabled: !Capture.active; from: 100; to: 200000; value: win.s.bitrate; onCommitted: (v) => Capture.set("bitrate", v) } Text { text: "kbit/s"; color: Theme.textDim; font.pixelSize: Theme.small } }
-        Text { text: qsTr("Video only: sound is not recorded. The picture stops while the main window is minimized."); color: Theme.textDim; font.pixelSize: Theme.tiny; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Text { text: qsTr("Records the picture and the sound of the Media and Audio layers. The picture stops while the main window is minimized."); color: Theme.textDim; font.pixelSize: Theme.tiny; Layout.fillWidth: true; wrapMode: Text.Wrap }
         Item { Layout.fillHeight: true }
         RowLayout {
             Rectangle { width: 10; height: 10; radius: 5; color: Capture.statusColor }

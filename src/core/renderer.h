@@ -24,10 +24,13 @@ struct ElementAnim {
 struct Context {
     QStringList mediaDirs;                          // where to look for media from other machines
     std::function<QImage(const QString &)> loadImage; // optional cache; default loads from disk
+    std::function<QImage(const rv::data::Media &)> mediaImage; // optional: the picture of a video or video input now; null = load the file
     bool drawSlideBackground = true;
     bool textOnly = false;                          // stage/"text only" style rendering
     QColor textOverride;                            // forces all text to one colour if valid
     QString key, userKey;                           // of the song, for chords (chords.h)
+    double time = -1;                               // seconds on air, for moving text; < 0 = at rest
+    const rv::data::Slide::Element::TextScroller *scroll = nullptr; // set by paintSlide for the element being painted
     const QHash<int, ElementAnim> *anim = nullptr;  // by element index; elements not listed are drawn normally
 };
 
@@ -44,6 +47,7 @@ QVector<QVector<BuildEvent>> buildSteps(const rv::data::Slide &slide);
 // Paints a slide (in its own coordinate space, default 1920x1080) into target.
 void paintSlide(QPainter *p, const QRectF &target, const rv::data::Slide &slide, const Context &ctx = {});
 void paintElement(QPainter *p, const rv::data::Graphics::Element &e, const Context &ctx = {}, const ElementAnim *anim = nullptr, QSizeF slideSize = {1920, 1080});
+bool scrolls(const rv::data::Slide &slide);         // has moving text
 QImage slideImage(const rv::data::Slide &slide, QSize size, const Context &ctx = {}, QColor background = Qt::black);
 QPainterPath shapePath(const rv::data::Graphics::Path &path, const QRectF &r);
 // Loads and lays out a text as it is drawn (list markers, line heights, tab stops), in slide units.

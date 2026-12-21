@@ -10,7 +10,7 @@
 //   behavior (0 stop 1 loop 2 count 3 time), loopCount, loopTime, softLoop, softLoopDuration, retrigger (1 always 2 never 3 automatic),
 //   end (0 stop 1 stop on black 2 stop on clear 3 fade to black 4 fade to clear), in, out, rate, volume,
 //   fadeIn, fadeInDuration, fadeOut, fadeOutDuration, transition ({} = global media transition), effects ([{id, name, enabled, amount, color}]),
-//   markers ([{uuid, time, name, color}], sorted by time)
+//   markers ([{uuid, time, name, color, actions (Actions::toMap)}], sorted by time)
 namespace mediacue {
 
 rv::data::Action make(const QString &file, bool foreground = false);

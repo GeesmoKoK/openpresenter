@@ -1,5 +1,8 @@
 #include "docstore.h"
 #include "chords.h"
+#include "appcontroller.h"
+#include "mediathumbs.h"
+#include "slidemedia.h"
 #include "themedoc.h"
 #include <QFileInfo>
 #include <QImageReader>
@@ -87,6 +90,7 @@ const rv::data::PresentationSlide *DocStore::slide(const QString &path, int cue)
 QImage DocStore::image(const QString &file)
 {
     if (QImage *img = m_images.object(file)) return *img;
+    if (AppController::isVideoFile(file)) { const QString poster = MediaThumbs::instance()->thumb(file).toLocalFile(); return poster.isEmpty() ? QImage() : image(poster); }
     QImageReader r(file);
     r.setAutoTransform(true);
     QImage img = r.read();
@@ -101,5 +105,6 @@ render::Context DocStore::renderContext(const QString &path)
     if (const auto *p = get(path); p && p->has_music()) { c.key = chords::keyName(p->music(), false); c.userKey = chords::keyName(p->music(), true); }
     c.mediaDirs = m_mediaDirs;
     c.loadImage = [this](const QString &f) { return image(f); };
+    c.mediaImage = &SlideMedia::still;
     return c;
 }

@@ -63,7 +63,8 @@ public:
     QVariantList playlists() const;
     QString currentPlaylist() const { return m_playlist; }
     void setCurrentPlaylist(const QString &uuid);
-    QVariantList playlistItems() const;
+    QVariantList itemsOf(const QString &playlistUuid) const;
+    QVariantList playlistItems() const { return itemsOf(m_playlist); }
     Q_INVOKABLE QString createPlaylist(const QString &name, bool folder = false, const QString &parentUuid = {});
     Q_INVOKABLE void renamePlaylist(const QString &uuid, const QString &name);
     Q_INVOKABLE void setPlaylistHotKey(const QString &uuid, const QString &key);

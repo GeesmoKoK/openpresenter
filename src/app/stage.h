@@ -49,6 +49,13 @@ public:
     // Kind of a stage element, derived from its data links ("slideText", "clock", ..., "text", "shape").
     static QString kindOf(const rv::data::Slide::Element &e);
 
+    // Linked text, for slides as well as stage layouts.
+    struct Extra { int element; QRectF r; QString kind; int cue; };                      // objects painted by the caller
+    static bool linked(const rv::data::Slide &s);
+    static void resolve(rv::data::Slide *s, bool flash = false, bool sample = false, QVector<Extra> *extras = nullptr);
+    static void link(rv::data::Slide::Element *e, const QString &kind);      // replaces the data link; "" removes it
+    static bool setLinkOption(rv::data::Slide::Element *e, const QString &key, const QVariant &v); // timer, triggers, format
+
 signals:
     void changed();
 

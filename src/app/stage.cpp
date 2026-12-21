@@ -13,6 +13,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QPainter>
 #include <QTextCursor>
@@ -62,6 +63,7 @@ static const struct { const char *kind, *label; } kKinds[] = {
     {"playlistItem", "Playlist Item"}, {"nextPlaylistItem", "Next Playlist Item"}, {"arrangement", "Group / Arrangement Strip"},
     {"ccli", "CCLI"}, {"chordChart", "Chord Chart"}, {"autoAdvance", "Auto Advance Time Remaining"},
     {"captureStatus", "Capture Status"}, {"captureColor", "Capture Status Color"}, {"playbackMarker", "Next Playback Marker"}, {"timecode", "Timecode"}, {"screen", "Screen Preview"},
+    {"presentationNotes", "Presentation Notes"}, {"elementText", "Text of Another Object"}, {"fileFeed", "Text File"},
     {"text", "Text"}, {"shape", "Shape"},
 };
 
@@ -77,9 +79,19 @@ static Slide::Element makeObject(const QString &kind, QRectF r, double fontSize 
     if (kind == "shape") { e.clear_text(); e.mutable_fill()->set_enable(true); pro::setColor(e.mutable_fill()->mutable_color(), QColor("#303035")); }
     else styleText(&e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setFontPointSize(fontSize); cf.setForeground(color); });
     *se.mutable_element() = e;
-    auto *dl = se.add_data_links();
+    StageLayouts::link(&se, kind);
+    if (QStringList{"groupColor", "captureColor", "arrangement", "screen"}.contains(kind)) se.mutable_element()->clear_text();
+    if (kind == "groupColor") se.mutable_element()->mutable_fill()->set_enable(true);
+    return se;
+}
+
+void StageLayouts::link(Slide::Element *se, const QString &kind)
+{
+    for (int i = se->data_links_size() - 1; i >= 0; --i)
+        if (!se->data_links(i).has_visibility_link()) se->mutable_data_links()->DeleteSubrange(i, 1);
+    auto *dl = se->mutable_data_links()->Add();
     if (kind == "currentSlide" || kind == "nextSlide") dl->mutable_slide_image()->set_source_slide(kind == "nextSlide" ? DL::SLIDE_SOURCE_TYPE_NEXT_SLIDE : DL::SLIDE_SOURCE_TYPE_CURRENT_SLIDE);
-    else if (kind.endsWith("Text") && kind != "text" || kind.endsWith("Notes")) {
+    else if (QStringList{"currentText", "nextText", "currentNotes", "nextNotes"}.contains(kind)) {
         auto *t = dl->mutable_slide_text();
         t->set_source_slide(kind.startsWith("next") ? DL::SLIDE_SOURCE_TYPE_NEXT_SLIDE : DL::SLIDE_SOURCE_TYPE_CURRENT_SLIDE);
         t->set_source_option(kind.endsWith("Notes") ? DL::SlideText::TEXT_SOURCE_OPTION_NOTES : DL::SlideText::TEXT_SOURCE_OPTION_TEXT);
@@ -91,27 +103,29 @@ static Slide::Element makeObject(const QString &kind, QRectF r, double fontSize 
     else if (kind == "audioCountdown") dl->mutable_audio_countdown();
     else if (kind == "groupName") dl->mutable_group_name()->set_groupsource(DL::GROUP_SOURCE_TYPE_CURRENT_SLIDE);
     else if (kind == "nextGroupName") dl->mutable_group_name()->set_groupsource(DL::GROUP_SOURCE_TYPE_NEXT_GROUP);
-    else if (kind == "groupColor") { dl->mutable_group_color(); se.mutable_element()->clear_text(); se.mutable_element()->mutable_fill()->set_enable(true); }
+    else if (kind == "groupColor") dl->mutable_group_color();
     else if (kind == "slideLabel") dl->mutable_slide_label_text();
     else if (kind == "slideCount") dl->mutable_slide_count();
     else if (kind == "presentation") dl->mutable_presentation();
     else if (kind == "playlistItem") dl->mutable_playlist_item();
     else if (kind == "nextPlaylistItem") dl->mutable_playlist_item()->set_playlistitemsource(DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_NEXT);
-    else if (kind == "arrangement") { dl->mutable_key_value_text()->set_key("@arrangement"); se.mutable_element()->clear_text(); }
+    else if (kind == "arrangement") dl->mutable_key_value_text()->set_key("@arrangement");
     else if (kind == "ccli") dl->mutable_ccli_text();
     else if (kind == "chordChart") dl->mutable_chord_chart();
     else if (kind == "autoAdvance") dl->mutable_auto_advance_time_remaining();
     else if (kind == "captureStatus") dl->mutable_capture_status_text();
-    else if (kind == "captureColor") { dl->mutable_capture_status_color(); se.mutable_element()->clear_text(); }
+    else if (kind == "captureColor") dl->mutable_capture_status_color();
     else if (kind == "playbackMarker") {
         dl->mutable_playback_marker_text()->mutable_identifier()->set_type(DL::PlaybackMarkerIdentifier::PLAYBACK_MARKER_IDENTIFIER_NEXT);
         dl->mutable_playback_marker_text()->mutable_name();
         dl->mutable_playback_marker_text()->set_should_use_marker_color(true);
     }
     else if (kind == "timecode") dl->mutable_timecode_text();
-    else if (kind == "screen") { dl->mutable_output_screen(); se.mutable_element()->clear_text(); }
-    else se.clear_data_links();
-    return se;
+    else if (kind == "screen") dl->mutable_output_screen();
+    else if (kind == "presentationNotes") dl->mutable_presentation_notes();
+    else if (kind == "elementText") dl->mutable_alternate_text();
+    else if (kind == "fileFeed") dl->mutable_file_feed();
+    else se->mutable_data_links()->RemoveLast();
 }
 
 QString StageLayouts::kindOf(const Slide::Element &e)
@@ -145,6 +159,8 @@ QString StageLayouts::kindOf(const Slide::Element &e)
         case DL::kTimecodeText: return "timecode";
         case DL::kOutputScreen: return "screen";
         case DL::kPresentationNotes: return "presentationNotes";
+        case DL::kAlternateText: return "elementText";
+        case DL::kFileFeed: return "fileFeed";
         default: break;
         }
     }
@@ -386,7 +402,20 @@ void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &k
     else if (key == "fillEnabled") e->mutable_fill()->set_enable(v.toBool());
     else if (key == "flash") link(&DL::has_stage_message, &DL::mutable_stage_message)->set_should_flash(v.toBool());
     else if (key == "flashColor") pro::setColor(link(&DL::has_stage_message, &DL::mutable_stage_message)->mutable_flash_color(), v.value<QColor>());
-    else if (key == "timer") {
+    else if (setLinkOption(se, key, v)) {}
+    else if (key == "screen") {
+        auto *o = link(&DL::has_output_screen, &DL::mutable_output_screen);
+        o->mutable_screen_id()->set_string(v.toString().toUpper().toStdString());
+        o->set_screen_name(Screens::instance()->screen(v.toString()).value("name").toString().toStdString());
+    }
+    else return;
+    edited();
+}
+
+bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const QVariant &v)
+{
+    auto link = [&](auto has, auto mut) { for (auto &dl : *se->mutable_data_links()) if ((dl.*has)()) return (dl.*mut)(); return (se->add_data_links()->*mut)(); };
+    if (key == "timer") {
         auto *t = link(&DL::has_timer_text, &DL::mutable_timer_text);
         t->set_timer_name(v.toString().toStdString());
         const QString id = Timers::instance()->uuidByName(v.toString());
@@ -399,13 +428,8 @@ void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &k
             else if (dl.has_audio_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_audio_countdown()->mutable_color_triggers());
     }
     else if (key == "format") link(&DL::has_clock_text, &DL::mutable_clock_text)->set_clock_format_string(v.toString().toStdString());
-    else if (key == "screen") {
-        auto *o = link(&DL::has_output_screen, &DL::mutable_output_screen);
-        o->mutable_screen_id()->set_string(v.toString().toUpper().toStdString());
-        o->set_screen_name(Screens::instance()->screen(v.toString()).value("name").toString().toStdString());
-    }
-    else return;
-    edited();
+    else return false;
+    return true;
 }
 
 // ---------------------------------------------------------------- live data
@@ -457,13 +481,34 @@ QString timerText(const DL::TimerText &t, QColor *color)
     return t.has_timer_format() ? timers->text(id, t.timer_format()) : timers->text(id);
 }
 
-bool visible(const DL::VisibilityLink &v)
+// The element a link points to, by id, then by name.
+const Slide::Element *other(const Slide &s, const UUID &id, const std::string &name)
+{
+    for (const auto &e : s.elements()) if (!id.string().empty() && e.element().uuid().string() == id.string()) return &e;
+    for (const auto &e : s.elements()) if (!name.empty() && e.element().name() == name) return &e;
+    return nullptr;
+}
+QString plain(const Slide::Element *e) { return e && e->element().has_text() ? rtf::toPlainText(QByteArray::fromStdString(e->element().text().rtf_data())) : QString(); }
+
+QString transformed(QString t, int how)
+{
+    using A = DL::AlternateElementText;
+    if (how == A::TEXT_TRANSFORM_OPTION_REMOVE_LINE_RETURNS) return t.replace('\n', ' ');
+    if (how == A::TEXT_TRANSFORM_OPTION_ONE_WORD_PER_LINE) return t.simplified().replace(' ', '\n');
+    if (how == A::TEXT_TRANSFORM_OPTION_ONE_CHARACTER_PER_LINE) { QString o; for (QChar c : t) if (!c.isSpace()) o += c, o += '\n'; return o.trimmed(); }
+    return t;
+}
+
+bool visible(const DL::VisibilityLink &v, const Slide &s)
 {
     int pass = 0;
     auto *me = MediaEngine::instance();
     for (const auto &c : v.conditions()) {
         bool ok = true;
-        if (c.has_video_countdown_visibility()) {
+        if (c.has_element_visibility()) {
+            const auto &ev = c.element_visibility();
+            ok = plain(other(s, ev.other_element_uuid(), ev.other_element_name())).trimmed().isEmpty() == (ev.visibility_criterion() == DL::VisibilityLink::Condition::ElementVisibility::ELEMENT_VISIBILITY_CRITERION_HAS_NO_TEXT);
+        } else if (c.has_video_countdown_visibility()) {
             using C = DL::VisibilityLink::Condition::VideoCountdownVisibility;
             const bool running = me->playing(), remaining = me->duration() - me->position() > 0;
             switch (c.video_countdown_visibility().visibility_criterion()) {
@@ -503,65 +548,48 @@ bool visible(const DL::VisibilityLink &v)
 }
 } // namespace
 
-// ---------------------------------------------------------------- StageView
-
-StageView::StageView(QQuickItem *parent) : QQuickPaintedItem(parent)
+bool StageLayouts::linked(const Slide &s)
 {
-    setAntialiasing(true);
-    m_tick.setInterval(500);
-    connect(&m_tick, &QTimer::timeout, this, [this] { m_phase = !m_phase; update(); });
-    m_tick.start();
-    auto up = [this] { update(); };
-    connect(this, &StageView::layoutChanged, this, up);
-    connect(AppController::instance(), &AppController::liveChanged, this, up);
-    connect(AppController::instance(), &AppController::stageMessageChanged, this, up);
-    connect(StageLayouts::instance(), &StageLayouts::changed, this, up);
-    connect(DocStore::instance(), &DocStore::documentChanged, this, up);
-    connect(Capture::instance(), &Capture::stateChanged, this, up);
+    for (const auto &e : s.elements()) for (const auto &dl : e.data_links()) if (!dl.has_ticker()) return true;
+    return false;
 }
 
-QRectF StageView::contentRect() const
+// Puts live data into linked objects, then hides those whose visibility conditions fail.
+void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *extras)
 {
-    const auto *l = StageLayouts::instance()->layout(m_layout);
-    const QSizeF s = l ? render::slideSize(l->slide()) : QSizeF(1920, 1080);
-    const double k = std::min(width() / s.width(), height() / s.height());
-    return QRectF((width() - s.width() * k) / 2, (height() - s.height() * k) / 2, s.width() * k, s.height() * k);
-}
-
-void StageView::paint(QPainter *p)
-{
-    p->fillRect(QRectF(0, 0, width(), height()), Qt::black);
-    const auto *l = StageLayouts::instance()->layout(m_layout);
-    if (!l) return;
-    const QRectF target = contentRect();
-    const QSizeF size = render::slideSize(l->slide());
-    const double k = target.width() / size.width();
-    auto map = [&](const Graphics::Rect &r) { return QRectF(target.x() + r.origin().x() * k, target.y() + r.origin().y() * k, r.size().width() * k, r.size().height() * k); };
-
     const LiveInfo li = liveInfo();
     auto *app = AppController::instance();
     auto *me = MediaEngine::instance();
-    Slide s = l->slide();
-    struct Extra { QRectF r; QString kind; int cue; };
-    QVector<Extra> extras;
-    auto *els = s.mutable_elements();
-    for (int i = els->size() - 1; i >= 0; --i) {
-        auto &se = (*els)[i];
-        bool show = true;
-        for (const auto &dl : se.data_links()) if (dl.has_visibility_link()) show = show && visible(dl.visibility_link());
-        if (!show) { els->DeleteSubrange(i, 1); continue; }
-        const QString kind = StageLayouts::kindOf(se);
+    auto rect = [](const Graphics::Rect &r) { return QRectF(r.origin().x(), r.origin().y(), r.size().width(), r.size().height()); };
+    for (int i = s->elements_size() - 1; i >= 0; --i) {
+        auto &se = *s->mutable_elements(i);
+        const QString kind = kindOf(se);
         auto *e = se.mutable_element();
         QString text;
         QColor color;    // of a passed Color Trigger
         bool replace = true;
         const auto *dl = se.data_links_size() ? &se.data_links(0) : nullptr;
         for (const auto &d : se.data_links()) if (!d.has_visibility_link()) { dl = &d; break; }
-        if (kind == "currentText") text = slideTextOf(li.path, li.cue, false);
-        else if (kind == "nextText") text = slideTextOf(li.path, li.next, false);
+        if (kind == "currentText" || kind == "nextText") {
+            const int c = kind == "nextText" ? li.next : li.cue;
+            const auto &st = dl->slide_text();
+            const auto *src = DocStore::instance()->slide(li.path, c);
+            text = st.source_option() == DL::SlideText::TEXT_SOURCE_OPTION_ELEMENT_MATCHING_NAME ? (src ? plain(other(src->base_slide(), {}, st.name_to_match())) : QString()) : slideTextOf(li.path, c, false);
+            text = transformed(text, st.element_text_transform());
+        }
+        else if (kind == "elementText") {
+            const auto &a = dl->alternate_text();
+            const auto *o = other(*s, a.other_element_uuid(), a.other_element_name());
+            text = o == &se ? QString() : transformed(plain(o), a.text_transform());
+        }
+        else if (kind == "presentationNotes") { if (li.doc) text = QString::fromStdString(li.doc->notes()); }
+        else if (kind == "fileFeed") {
+            QFile f(pro::resolveUrl(dl->file_feed().url()));
+            if (QFileInfo(f).isFile() && f.open(QIODevice::ReadOnly)) text = QString::fromUtf8(f.read(64 * 1024)).trimmed();
+        }
         else if (kind == "currentNotes") text = slideTextOf(li.path, li.cue, true);
         else if (kind == "nextNotes") text = slideTextOf(li.path, li.next, true);
-        else if (kind == "currentSlide" || kind == "nextSlide") { extras.prepend({map(e->bounds()), kind, kind == "nextSlide" ? li.next : li.cue}); replace = false; }
+        else if (kind == "currentSlide" || kind == "nextSlide") { if (extras) extras->prepend({i, rect(e->bounds()), kind, kind == "nextSlide" ? li.next : li.cue}); replace = false; }
         else if (kind == "clock") {
             const QString f = QString::fromStdString(dl->clock_text().clock_format_string());
             text = f.isEmpty() ? Timers::instance()->clockText() : QTime::currentTime().toString(QString(f).replace("a", "AP"));
@@ -570,7 +598,7 @@ void StageView::paint(QPainter *p)
         else if (kind == "stageMessage") {
             text = app->property("stageMessage").toString();
             const auto &m = dl->stage_message();
-            if (m.should_flash() && !text.isEmpty() && m_phase) { e->mutable_fill()->set_enable(true); *e->mutable_fill()->mutable_color() = m.flash_color(); }
+            if (m.should_flash() && !text.isEmpty() && flash) { e->mutable_fill()->set_enable(true); *e->mutable_fill()->mutable_color() = m.flash_color(); }
         }
         else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? mmss((me->duration() - me->position()) / 1000.0) : QString();
         else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? mmss((me->audioDuration() - me->audioPosition()) / 1000.0) : QString();
@@ -624,13 +652,13 @@ void StageView::paint(QPainter *p)
                 break;
             }
             const QString file = li.doc ? pro::resolveUrl(li.doc->chord_chart(), DocStore::instance()->mediaDirs()) : QString();
-            if (!file.isEmpty() && !DocStore::instance()->image(file).isNull()) { extras.prepend({map(e->bounds()), kind, li.cue}); if (e->has_text()) e->clear_text(); replace = false; }
+            if (!file.isEmpty() && !DocStore::instance()->image(file).isNull()) { if (extras) extras->prepend({i, rect(e->bounds()), kind, li.cue}); if (e->has_text()) e->clear_text(); replace = false; }
         }
         else if (kind == "captureStatus") {
             const auto *cap = Capture::instance();
             bool elapsed = false;
             for (const auto &dl : se.data_links()) elapsed = elapsed || dl.capture_status_text().has_elapsed_time();
-            text = elapsed ? cap->elapsedText() : cap->active() ? tr("Capturing") : tr("Not Capturing");
+            text = elapsed ? cap->elapsedText() : cap->active() ? QObject::tr("Capturing") : QObject::tr("Not Capturing");
         }
         else if (kind == "autoAdvance") { const double left = Actions::instance()->autoAdvanceRemaining(); text = left >= 0 ? mmss(std::ceil(left)) : QString(); }
         else if (kind == "timecode") {
@@ -656,13 +684,61 @@ void StageView::paint(QPainter *p)
             if (!mk.isEmpty()) text = mt.has_time() ? mmss(std::abs(mk["time"].toDouble() - pos)) : mk["name"].toString();
             if (mt.should_use_marker_color() && !mk.isEmpty()) color = mk["color"].value<QColor>();
         }
-        else if (kind == "arrangement" || kind == "screen") { extras.prepend({map(e->bounds()), kind, -1}); replace = false; }
-        else if (kind == "keyValue") replace = false;
+        else if (kind == "arrangement" || kind == "screen") { if (extras) extras->prepend({i, rect(e->bounds()), kind, -1}); replace = false; }
+        else if (kind == "keyValue" ) replace = false;
         else if (kind == "text" || kind == "shape") replace = false;
-        if (replace && m_editing && text.isEmpty()) text = QString::fromStdString(e->name());
+        if (replace && sample && text.isEmpty()) text = QString::fromStdString(e->name());
         if (replace && e->has_text()) e->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(e->text().rtf_data()), text).toStdString());
         if (color.isValid() && e->has_text()) styleText(e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setForeground(color); });
     }
+    for (int i = 0; i < s->elements_size() && !sample; ++i)
+        for (const auto &dl : s->elements(i).data_links())
+            if (dl.has_visibility_link() && !visible(dl.visibility_link(), *s)) {
+                s->mutable_elements(i)->mutable_element()->set_hidden(true);
+                if (extras) extras->removeIf([i](const Extra &x) { return x.element == i; });
+            }
+}
+
+// ---------------------------------------------------------------- StageView
+
+StageView::StageView(QQuickItem *parent) : QQuickPaintedItem(parent)
+{
+    setAntialiasing(true);
+    m_tick.setInterval(500);
+    connect(&m_tick, &QTimer::timeout, this, [this] { m_phase = !m_phase; update(); });
+    m_tick.start();
+    auto up = [this] { update(); };
+    connect(this, &StageView::layoutChanged, this, up);
+    connect(AppController::instance(), &AppController::liveChanged, this, up);
+    connect(AppController::instance(), &AppController::stageMessageChanged, this, up);
+    connect(StageLayouts::instance(), &StageLayouts::changed, this, up);
+    connect(DocStore::instance(), &DocStore::documentChanged, this, up);
+    connect(Capture::instance(), &Capture::stateChanged, this, up);
+}
+
+QRectF StageView::contentRect() const
+{
+    const auto *l = StageLayouts::instance()->layout(m_layout);
+    const QSizeF s = l ? render::slideSize(l->slide()) : QSizeF(1920, 1080);
+    const double k = std::min(width() / s.width(), height() / s.height());
+    return QRectF((width() - s.width() * k) / 2, (height() - s.height() * k) / 2, s.width() * k, s.height() * k);
+}
+
+void StageView::paint(QPainter *p)
+{
+    p->fillRect(QRectF(0, 0, width(), height()), Qt::black);
+    const auto *l = StageLayouts::instance()->layout(m_layout);
+    if (!l) return;
+    const QRectF target = contentRect();
+    const QSizeF size = render::slideSize(l->slide());
+    const double k = target.width() / size.width();
+    auto map = [&](const Graphics::Rect &r) { return QRectF(target.x() + r.origin().x() * k, target.y() + r.origin().y() * k, r.size().width() * k, r.size().height() * k); };
+
+    const LiveInfo li = liveInfo();
+    Slide s = l->slide();
+    QVector<StageLayouts::Extra> extras;
+    StageLayouts::resolve(&s, m_phase, m_editing, &extras);
+    for (auto &x : extras) x.r = QRectF(target.x() + x.r.x() * k, target.y() + x.r.y() * k, x.r.width() * k, x.r.height() * k);
     render::Context ctx = DocStore::instance()->renderContext(li.path);
     render::paintSlide(p, target, s, ctx);
 

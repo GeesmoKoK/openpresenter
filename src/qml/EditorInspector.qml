@@ -15,6 +15,14 @@ Rectangle {
     property int objectTab: 0
     property int slideTab: 0
     signal openMediaFile()
+    readonly property var linkKinds: StageLayouts.objectKinds.filter(k => ["currentSlide", "nextSlide", "groupColor", "captureColor", "arrangement", "screen", "text", "shape"].indexOf(k.kind) < 0)
+    readonly property var conditionTypes: [
+        { type: 10, name: qsTr("Object has text") }, { type: 11, name: qsTr("Object has no text") },
+        { type: 20, name: qsTr("Timer has time remaining") }, { type: 21, name: qsTr("Timer has expired") }, { type: 22, name: qsTr("Timer is running") }, { type: 23, name: qsTr("Timer is not running") },
+        { type: 30, name: qsTr("Video has time remaining") }, { type: 31, name: qsTr("Video has ended") }, { type: 32, name: qsTr("Video is running") }, { type: 33, name: qsTr("Video is not running") },
+        { type: 34, name: qsTr("Video is looping") }, { type: 35, name: qsTr("Video is not looping") },
+        { type: 40, name: qsTr("Audio has time remaining") }, { type: 41, name: qsTr("Audio has ended") }, { type: 42, name: qsTr("Audio is running") }, { type: 43, name: qsTr("Audio is not running") },
+        { type: 50, name: qsTr("Capture is active") }, { type: 51, name: qsTr("Capture is inactive") }, { type: 60, name: qsTr("Video input is active") }, { type: 61, name: qsTr("Video input is inactive") }]
     readonly property var keyNames: { const k = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B", "Cb"]; return [""].concat(k, k.map(x => x + "m")) }
 
     // ---------------------------------------------------------------- field components
@@ -401,6 +409,15 @@ Rectangle {
                         Txt { label: qsTr("Text"); key: "ticker" }
                     }
                     Sec {
+                        title: qsTr("Linked Text"); open: !!EditorOps.props.link
+                        Combo { label: qsTr("Shows"); key: "link"; values: [""].concat(insp.linkKinds.map(k => k.kind)); options: [qsTr("Its own text")].concat(insp.linkKinds.map(k => k.name)) }
+                        Combo { label: qsTr("Timer"); key: "link.timer"; visible: EditorOps.props.link === "timer"; values: Timers.list.map(t => t.name); options: values }
+                        Txt { label: qsTr("Format"); key: "link.format"; visible: EditorOps.props.link === "clock"; placeholder: "h:mm a" }
+                        Combo { label: qsTr("Object"); key: "link.element"; visible: EditorOps.props.link === "elementText"; values: EditorOps.elements.map(e => e.name); options: values }
+                        Combo { label: qsTr("Text"); key: "link.transform"; visible: EditorOps.props.link === "elementText"; options: [qsTr("As it is"), qsTr("Without line returns"), qsTr("One word per line"), qsTr("One character per line")] }
+                        Txt { label: qsTr("File"); key: "link.file"; visible: EditorOps.props.link === "fileFeed"; placeholder: qsTr("Path of a text file") }
+                    }
+                    Sec {
                         title: qsTr("Chords"); open: false; checkable: true; checkKey: "chord.enable"
                         Txt { label: qsTr("Chord"); key: "chord"; enabled: EditorOps.editingIndex >= 0; placeholder: enabled ? qsTr("At the cursor, e.g. Am7") : qsTr("Double-click the text first") }
                         Combo { label: qsTr("Notation"); key: "chord.notation"; options: [qsTr("Chords"), qsTr("Numbers"), qsTr("Numerals"), qsTr("Do-Re-Mi")] }
@@ -415,6 +432,41 @@ Rectangle {
                         title: qsTr("Object")
                         Txt { label: qsTr("Name"); key: "name" }
                         RowLayout { Chk { text: qsTr("Locked"); key: "locked" } Chk { text: qsTr("Hidden"); key: "hidden" } }
+                    }
+                    Sec {
+                        id: visSec
+                        title: qsTr("Visibility"); open: conditions.length > 0
+                        readonly property var conditions: EditorOps.props.vis || []
+                        function change(i, key, v) { const l = conditions.map(c => Object.assign({}, c)); if (v === undefined) l.splice(i, 1); else l[i][key] = v; EditorOps.setProp("vis", l) }
+                        Combo { label: qsTr("Show when"); key: "vis.mode"; visible: visSec.conditions.length > 1; options: [qsTr("All are true"), qsTr("Any is true"), qsTr("None is true")] }
+                        Repeater {
+                            model: visSec.conditions.length
+                            ColumnLayout {
+                                id: condRow
+                                required property int index
+                                readonly property var c: visSec.conditions[index] || ({ type: 10, target: "" })
+                                readonly property var targets: c.type < 20 ? EditorOps.elements.map(e => e.name) : c.type < 30 ? Timers.list.map(t => t.name) : c.type >= 60 ? ["0", "1", "2", "3"] : []
+                                Layout.fillWidth: true
+                                RowLayout {
+                                    ComboBox {
+                                        Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small
+                                        model: insp.conditionTypes; textRole: "name"
+                                        currentIndex: insp.conditionTypes.findIndex(t => t.type === condRow.c.type)
+                                        onActivated: (i) => visSec.change(condRow.index, "type", insp.conditionTypes[i].type)
+                                    }
+                                    Button { text: "−"; implicitWidth: 24; implicitHeight: 24; onClicked: visSec.change(condRow.index) }
+                                }
+                                ComboBox {
+                                    visible: condRow.targets.length > 0
+                                    Layout.fillWidth: true; Layout.rightMargin: 29; implicitHeight: 24; font.pixelSize: Theme.small
+                                    model: condRow.targets
+                                    currentIndex: condRow.targets.indexOf(condRow.c.target)
+                                    onActivated: (i) => visSec.change(condRow.index, "target", condRow.targets[i])
+                                }
+                            }
+                        }
+                        Button { text: qsTr("Add Condition"); font.pixelSize: Theme.small; implicitHeight: 22
+                                 onClicked: EditorOps.setProp("vis", visSec.conditions.concat([{ type: 10, target: (EditorOps.elements[0] || {}).name || "" }])) }
                     }
                     Sec {
                         title: qsTr("Geometry")

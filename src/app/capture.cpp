@@ -1,7 +1,9 @@
 #include "capture.h"
 #include "actions.h"
+#include "mediaengine.h"
 #include "prodoc.h"
 #include "screens.h"
+#include <QAudioBuffer>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -180,12 +182,14 @@ bool Capture::start()
     if (codec != Stream::CODEC_AUTOMATIC && id == QMediaFormat::VideoCodec::Unspecified) { fail(tr("This codec is not available here")); return false; }
     QMediaFormat f(s["container"].toInt() == 1 ? QMediaFormat::QuickTime : QMediaFormat::MPEG4);
     f.setVideoCodec(id != QMediaFormat::VideoCodec::Unspecified || !f.supportedVideoCodecs(QMediaFormat::Encode).contains(QMediaFormat::VideoCodec::H264) ? id : QMediaFormat::VideoCodec::H264);
+    f.setAudioCodec(f.supportedAudioCodecs(QMediaFormat::Encode).contains(QMediaFormat::AudioCodec::AAC) ? QMediaFormat::AudioCodec::AAC : QMediaFormat::AudioCodec::Unspecified);
     f.resolveForEncoding(QMediaFormat::RequiresVideo);
 
     m_size = QSize(s["width"].toInt(), s["height"].toInt());
     m_fps = fps(s["fps"].toInt());
     m_input = std::make_unique<QVideoFrameInput>();
     m_session.setVideoFrameInput(m_input.get());
+    listen(true);
     m_recorder.setMediaFormat(f);
     m_recorder.setVideoResolution(m_size);
     m_recorder.setVideoFrameRate(m_fps);
@@ -214,8 +218,10 @@ void Capture::stop()
 {
     if (!m_active) return;
     m_tick.stop();
+    sendSound();
     m_active = false;
     m_recorder.stop();
+    listen(false);
     m_status = "off";
     emit stateChanged();
     emit elapsedChanged();
@@ -225,9 +231,78 @@ void Capture::fail(const QString &why)
 {
     m_error = why;
     m_tick.stop();
-    if (std::exchange(m_active, false)) m_recorder.stop();
+    if (std::exchange(m_active, false)) { m_recorder.stop(); listen(false); }
     m_status = "error";
     emit stateChanged();
+}
+
+static QAudioFormat soundFormat()
+{
+    QAudioFormat f;
+    f.setSampleRate(48000);
+    f.setChannelConfig(QAudioFormat::ChannelConfigStereo);
+    f.setSampleFormat(QAudioFormat::Float);
+    return f;
+}
+
+void Capture::listen(bool on)
+{
+    const auto players = MediaEngine::instance()->audioSources();
+    if (!on) {
+        for (const auto &p : players) p.first->setAudioBufferOutput(nullptr);
+        m_taps.clear();
+        return;     // the input stays until the next capture: the encoder is still finishing
+    }
+    m_soundInput = std::make_unique<QAudioBufferInput>(soundFormat());
+    m_session.setAudioBufferInput(m_soundInput.get());
+    m_recorder.setAudioSampleRate(48000);
+    m_recorder.setAudioChannelCount(2);
+    m_recorder.setAudioBitRate(192000);
+    m_queues = QList<QList<float>>(players.size());
+    m_chunk.clear();
+    m_soundFrames = 0;
+    for (int i = 0; i < players.size(); ++i) {
+        m_taps.push_back(std::make_unique<QAudioBufferOutput>(soundFormat()));
+        connect(m_taps.back().get(), &QAudioBufferOutput::audioBufferReceived, this, [this, i](const QAudioBuffer &b) {
+            if (!m_active || b.format() != soundFormat()) return;
+            auto &q = m_queues[i];
+            const float *d = b.constData<float>();
+            q.append(QList<float>(d, d + b.sampleCount()));
+            if (constexpr qsizetype most = 48000; q.size() > most) q.remove(0, q.size() - most);   // half a second: never drifts further from the picture
+        });
+        players[i].first->setAudioBufferOutput(m_taps.back().get());
+    }
+}
+
+QList<float> Capture::mixDown(QList<QList<float>> &queues, const QList<float> &gains, qsizetype samples)
+{
+    QList<float> out(samples, 0.f);
+    for (int i = 0; i < queues.size(); ++i) {
+        const qsizetype n = std::min(samples, queues[i].size());
+        for (qsizetype k = 0; k < n; ++k) out[k] += queues[i][k] * gains.value(i);
+        queues[i].remove(0, n);
+    }
+    for (float &v : out) v = std::clamp(v, -1.f, 1.f);
+    return out;
+}
+
+// Sound due by the clock since the last call; silence where nothing plays.
+void Capture::sendSound()
+{
+    constexpr qint64 kMost = 4800;     // 0.1 s per buffer
+    for (;;) {
+        if (m_chunk.isEmpty()) {
+            const qint64 due = m_clock.elapsed() * 48 - m_soundFrames;
+            if (due < 480) return;
+            QList<float> gains;
+            for (const auto &p : MediaEngine::instance()->audioSources()) gains << p.second->volume();
+            const auto mix = mixDown(m_queues, gains, std::min(due, kMost) * 2);
+            m_chunk = QByteArray(reinterpret_cast<const char *>(mix.constData()), mix.size() * qsizetype(sizeof(float)));
+        }
+        if (!m_soundInput->sendAudioBuffer(QAudioBuffer(m_chunk, soundFormat(), m_soundFrames * 1000000 / 48000))) return;   // queue full: again on the next tick
+        m_soundFrames += m_chunk.size() / 8;
+        m_chunk.clear();
+    }
 }
 
 void Capture::tick()
@@ -238,6 +313,7 @@ void Capture::tick()
         m_dropped = 0;
         emit elapsedChanged();
     }
+    sendSound();
     const qint64 slot = qint64(m_clock.elapsed() * m_fps / 1000);
     if (slot <= m_lastSlot || !m_source) return;
     if (m_waiting >= 2) return;  // rendering is behind; counted when the next frame gets through

@@ -1,4 +1,5 @@
 #include "mediacue.h"
+#include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
 #include "mediaeffects.h"
@@ -109,7 +110,11 @@ QVariantMap toMap(const Action &a)
     for (const auto &k : m.markers()) marks << &k;
     std::stable_sort(marks.begin(), marks.end(), [](auto *a, auto *b) { return a->time() < b->time(); });
     QVariantList ml;
-    for (const auto *k : marks) ml << QVariantMap{{"uuid", pro::uuid(k->uuid())}, {"time", k->time()}, {"name", QString::fromStdString(k->name())}, {"color", pro::color(k->color())}};
+    for (const auto *k : marks) {
+        QVariantList acts;
+        for (const auto &x : k->actions()) acts << Actions::toMap(x);
+        ml << QVariantMap{{"uuid", pro::uuid(k->uuid())}, {"time", k->time()}, {"name", QString::fromStdString(k->name())}, {"color", pro::color(k->color())}, {"actions", acts}};
+    }
     r["markers"] = ml;
     r["softLoop"] = own ? v.soft_loop() : vp.soft_loop();
     r["softLoopDuration"] = own ? v.soft_loop_duration() : vp.soft_loop_duration();
@@ -166,11 +171,15 @@ bool set(Action *a, const QString &key, const QVariant &val)
         for (const auto &v : val.toList()) {
             const QVariantMap k = v.toMap();
             auto *n = m->add_markers();
-            for (const auto &o : old) if (pro::uuid(o.uuid()) == k["uuid"].toString()) *n = o; // keeps its actions
+            for (const auto &o : old) if (pro::uuid(o.uuid()) == k["uuid"].toString()) *n = o; // keeps what is not shown
             if (!n->has_uuid()) pro::newUuid(n->mutable_uuid());
             n->set_time(std::max(0.0, k["time"].toDouble()));
             n->set_name(k["name"].toString().toStdString());
             pro::setColor(n->mutable_color(), k["color"].value<QColor>());
+            if (k.contains("actions")) {
+                n->clear_actions();
+                for (const auto &x : k["actions"].toList()) *n->add_actions() = Actions::fromMap(x.toMap());
+            }
         }
     }
     else if (key == "effects") mediafx::fromList(val.toList(), m->mutable_effects());

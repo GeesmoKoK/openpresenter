@@ -14,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QColor>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
@@ -125,7 +126,12 @@ static void put(Translation &t, int b, int c, int v, const QString &text)
 
 QString plain(const QString &marked) { return QString(marked).remove(RedOn).remove(RedOff); }
 
-static bool isRed(const QString &css) { return css.contains("red", Qt::CaseInsensitive) || css.contains("#f00", Qt::CaseInsensitive) || css.contains("#cc0000", Qt::CaseInsensitive); }
+static bool isRed(const QString &css)
+{
+    static const QRegularExpression color("(?:^|;)\\s*color\\s*:\\s*(#[0-9a-f]+|[a-z]+)", QRegularExpression::CaseInsensitiveOption);
+    const QColor c(color.match(css).captured(1));
+    return c.isValid() && c.red() > 120 && c.green() < 90 && c.blue() < 90;
+}
 
 // text of a VERS element without its notes
 static QString zefaniaVerse(QXmlStreamReader &x)
@@ -218,7 +224,7 @@ static bool loadUsfm(const QByteArray &data, Translation &t)
     static const QSet<QString> other = {"id", "ide", "h", "toc", "toca", "mt", "mte", "ms", "mr", "s", "sr", "r", "d", "sp", "sd", "rem", "sts", "usfm", "is", "ip", "ipi", "im", "imt", "imte",
                                         "io", "iot", "ie", "ib", "iq", "ili", "cl", "cp", "cd", "qa", "lit"};
     static const QSet<QString> note = {"f", "fe", "x", "rq", "fig", "ef", "ex"};
-    static const QRegularExpression token("\\\\(\\+?[a-z]+)(\\d*)(\\*?)[ \\t]?|[^\\\\]+");
+    static const QRegularExpression token("\\\\(\\+?[a-z]+)(\\d*)(\\*|[ \\t]?)|[^\\\\]+");
     static const QRegularExpression number("^\\s*(\\d+)[^\\s]*\\s*");
     const QString text = QString::fromUtf8(data);
     int b = -1, c = 0, v = 0;
@@ -228,7 +234,7 @@ static bool loadUsfm(const QByteArray &data, Translation &t)
     for (auto it = token.globalMatch(text); it.hasNext();) {
         const auto m = it.next();
         const QString marker = m.captured(1).remove('+');
-        const bool end = !m.captured(3).isEmpty();
+        const bool end = m.captured(3) == "*";
         if (!marker.isEmpty()) {
             if (note.contains(marker)) { inNote = end ? QString() : inNote.isEmpty() ? marker : inNote; continue; }
             if (body.contains(marker) || other.contains(marker)) inNote.clear();   // an unclosed note ends with its paragraph
@@ -250,7 +256,7 @@ static bool loadUsfm(const QByteArray &data, Translation &t)
             buf += rest.mid(num.capturedLength());
         } else if (v && scripture && inNote.isEmpty()) {
             QString s = m.captured(0);
-            if (it.hasNext() && !it.peekNext().captured(3).isEmpty()) s = s.section('|', 0, 0);   // \\w word|attributes\\w*
+            if (it.hasNext() && it.peekNext().captured(3) == "*") s = s.section('|', 0, 0);   // \\w word|attributes\\w*
             buf += s;
         }
     }

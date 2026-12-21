@@ -1,4 +1,5 @@
 #include "mediaengine.h"
+#include "actions.h"
 #include "appcontroller.h"
 #include "mediacue.h"
 #include "transitions.h"
@@ -159,6 +160,7 @@ void MediaEngine::begin(int ch)
     Channel &c = m_ch[ch];
     c.begun = true;
     c.ended = false;
+    c.seen = -1;
     c.pass = m_softRestart ? 1 : 0;
     if (!m_softRestart) { c.loopsLeft = c.cue["loopCount"].toInt() - 1; c.clock.start(); }
     configure(c);
@@ -261,11 +263,26 @@ void MediaEngine::tick()
             load(next, c.cue);
             continue;
         }
-        if (!c.native && end > 0 && pos >= end - 0.02) atEnd(i);
+        if (isLive) markers(c, pos);
+        if (!c.native && end > 0 && pos >= end - 0.02 && !c.ended) atEnd(i);
     }
     mix();
     if (levelled) emit levelsChanged();
     if (!busy) m_tick.stop();
+}
+
+void MediaEngine::markers(Channel &c, double pos)
+{
+    const double in = c.cue["in"].toDouble(), from = c.seen < 0 || (pos < c.seen && pos - in < 0.5) ? in - 1e-3 : c.seen; // start, or a new pass
+    if (pos == c.seen) return;
+    c.seen = pos;
+    if (pos < from || pos - from > 1) return;   // a jump runs nothing
+    QVariantList run;                           // collected first: an action may change the cue
+    for (const auto &v : c.cue["markers"].toList()) {
+        const QVariantMap m = v.toMap();
+        if (const double at = m["time"].toDouble(); at > from && at <= pos) run += m["actions"].toList();
+    }
+    if (!run.isEmpty()) QTimer::singleShot(0, this, [run] { Actions::instance()->runMaps(run); });
 }
 
 // end of one pass of a video that tick() loops

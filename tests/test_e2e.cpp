@@ -168,7 +168,7 @@ private slots:
         QTRY_COMPARE(grab().pixelColor(3, 3), QColor(Qt::red));
         key(Qt::Key_F2);
         QTRY_COMPARE(whites(), 0);
-        QCOMPARE(grab().pixelColor(3, 3), QColor(Qt::red));
+        QTRY_COMPARE(grab().pixelColor(3, 3), QColor(Qt::red));
         key(Qt::Key_F1);
         QTRY_COMPARE(grab().pixelColor(3, 3), QColor(Qt::black));
     }
@@ -243,6 +243,27 @@ private slots:
             if (!pro::loadPresentation(lib("Plain Song"), p)) return false;
             return pro::slideText(pro::slideOf(p.cues(pro::slidesInOrder(p)[0].cueIndex))->base_slide()).contains("Edited by the test");
         }()));
+    }
+
+    void textStyleIsCopied()
+    {
+        select("Amazing Grace");
+        win->setProperty("mode", "edit");
+        focusSlides();
+        QTRY_VERIFY(js("EditorOps.elements.length").toInt() > 0);
+        js("EditorOps.selection = [0]; EditorOps.setProp('font.size', 33); EditorOps.setProp('bold', true)");
+        QTRY_COMPARE(js("EditorOps.props['font.size']").toInt(), 33);
+        key(Qt::Key_C, Qt::ControlModifier | Qt::AltModifier);
+        js("EditorOps.setProp('font.size', 80); EditorOps.setProp('bold', false)");
+        QTRY_COMPARE(js("EditorOps.props['font.size']").toInt(), 80);
+        key(Qt::Key_V, Qt::ShiftModifier | Qt::AltModifier);
+        QTRY_COMPARE(js("EditorOps.props['font.size']").toInt(), 33);
+        QVERIFY(js("EditorOps.props['bold']").toBool());
+        key(Qt::Key_Z, Qt::ControlModifier);   // one step for the whole style
+        QTRY_COMPARE(js("EditorOps.props['font.size']").toInt(), 80);
+        QVERIFY(!js("EditorOps.props['bold']").toBool());
+        for (int i = 0; i < 4; ++i) js("EditorOps.undo()");
+        js("EditorOps.selection = []");
     }
 
     void playlistRunsAcrossItems()
@@ -578,6 +599,65 @@ private slots:
         QCOMPARE(Timeline::instance()->cues(path).size(), 1);
         QCOMPARE(Timeline::instance()->cues(path)[0].toMap()["cue"].toInt(), 1);
         click(item("timelineButton"));
+    }
+
+    void printsAPdf()
+    {
+        const QString pdf = tmp->filePath("out.pdf");
+        QVERIFY(js("LibraryOps.writePdf('" + lib("Amazing Grace") + "', '" + QUrl::fromLocalFile(pdf).toString() + "', 6)").toBool());
+        QFile f(pdf);
+        QVERIFY(f.open(QIODevice::ReadOnly) && f.read(5) == "%PDF-" && f.size() > 2000);
+        QVERIFY(!js("LibraryOps.writePdf('/no/such.pro', '" + pdf + "', 6)").toBool());
+        if (const QString dir = qEnvironmentVariable("AMBON_E2E_SHOTS"); !dir.isEmpty()) { QFile::remove(dir + "/print.pdf"); QFile::copy(pdf, dir + "/print.pdf"); }
+    }
+
+    void cleanUpFindsOnlyUnusedMedia()
+    {
+        const QString media = tmp->filePath("root/Media/");
+        QImage i(4, 4, QImage::Format_RGB32);
+        i.fill(Qt::red);
+        const QString used = media + "Used épico 1.png", unused = media + "Nobody.png", prop = media + "p.png";
+        for (const QString &f : {used, unused, prop}) QVERIFY(i.save(f));
+        QVariantMap a = Actions::newAction("media");
+        a["file"] = used;
+        const QString doc = lib("Amazing Grace");
+        Actions::instance()->setSlideActions(doc, 0, {a});
+        // a bare relative name, as other programs write it
+        rv::data::Presentation other;
+        QVERIFY(pro::loadPresentation(doc, other));
+        other.mutable_cues(1)->add_actions()->mutable_media()->mutable_element()->mutable_url()->mutable_local()->set_path("p.png");
+        QVERIFY(QDir().mkpath(tmp->filePath("root/Themes")));
+        QVERIFY(pro::savePresentation(tmp->filePath("root/Themes/x"), other));
+        QStringList found;
+        const QVariantMap r = js("LibraryOps.unusedMedia()").toMap();
+        QVERIFY(r["ok"].toBool());
+        for (const auto &v : r["files"].toList()) found << v.toMap()["path"].toString();
+        QVERIFY(found.contains(unused));
+        QVERIFY(!found.contains(used));
+        QVERIFY(!found.contains(prop));
+        // a file in use is refused even if asked for
+        QCOMPARE(js("LibraryOps.trashMedia(['" + used + "'])").toStringList(), QStringList{used});
+        QVERIFY(QFile::exists(used));
+        js("settingsWindow.openTab('library')");
+        QVERIFY(QMetaObject::invokeMethod(win->findChild<QObject *>("cleanUpDialog"), "ask"));
+        QVERIFY(QFile::exists(unused));   // only a list so far
+        QTest::qWait(200);
+        shot(win->findChild<QObject *>("cleanUpDialog")->property("parent").value<QQuickItem *>()->window(), "cleanup");
+        js("settingsWindow.close()");
+        Actions::instance()->setSlideActions(doc, 0, {});
+        QFile::remove(tmp->filePath("root/Themes/x"));
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    void sidebarFoldsIntoADropDown()
+    {
+        js("library.outlineCollapsed = true");
+        QTRY_VERIFY(item("outlineNavigator")->isVisible());
+        QVERIFY(item("outlineNavigator")->property("count").toInt() >= app->libraries().size());
+        shot(win, "folded");
+        js("library.outlineCollapsed = false");
+        QTRY_VERIFY(!item("outlineNavigator")->isVisible());
     }
 
     void realBinaryStartsAndPaints()

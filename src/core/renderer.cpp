@@ -2,6 +2,7 @@
 #include "prodoc.h"
 #include "rtf.h"
 #include "chords.h"
+#include "imagefx.h"
 #include <QAbstractTextDocumentLayout>
 #include <QEasingCurve>
 #include <QPainter>
@@ -98,6 +99,16 @@ static QBrush gradientBrush(const Graphics::Gradient &g, const QRectF &r)
 {
     QGradientStops stops;
     for (const auto &s : g.stops()) stops << QGradientStop(std::clamp(s.position(), 0.0, 1.0), pro::color(s.color()));
+    std::stable_sort(stops.begin(), stops.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    // blend point: where between two stops the colours are half mixed
+    if (g.stops_size() == stops.size())
+        for (int i = stops.size() - 2; i >= 0; --i) {
+            const double at = g.stops(i).blend_point();
+            if (at <= 0 || at >= 1 || std::abs(at - 0.5) < 0.01) continue;
+            const QColor a = stops[i].second, b = stops[i + 1].second;
+            stops.insert(i + 1, {stops[i].first + (stops[i + 1].first - stops[i].first) * at,
+                                 QColor::fromRgbF((a.redF() + b.redF()) / 2, (a.greenF() + b.greenF()) / 2, (a.blueF() + b.blueF()) / 2, (a.alphaF() + b.alphaF()) / 2)});
+        }
     if (stops.isEmpty()) return Qt::NoBrush;
     if (g.type() == Graphics::Gradient::TYPE_RADIAL) {
         QRadialGradient rg(r.center(), std::max(r.width(), r.height()) / 2 * (g.length() > 0 ? g.length() : 1));
@@ -110,7 +121,8 @@ static QBrush gradientBrush(const Graphics::Gradient &g, const QRectF &r)
         return cg;
     }
     double a = qDegreesToRadians(g.angle());
-    QPointF d(std::cos(a) * r.width() / 2, -std::sin(a) * r.height() / 2);
+    const double len = g.length() > 0 ? g.length() : 1;
+    QPointF d(std::cos(a) * r.width() / 2 * len, -std::sin(a) * r.height() / 2 * len);
     QLinearGradient lg(r.center() - d, r.center() + d);
     lg.setStops(stops);
     return lg;
@@ -133,7 +145,21 @@ static void paintMedia(QPainter *p, QImage img, const QRectF &r, const Media::Dr
     if (d.native_rotation()) img = img.transformed(QTransform().rotate(d.native_rotation()));
     if (d.flipped_horizontally() || d.flipped_vertically()) img = img.transformed(QTransform::fromScale(d.flipped_horizontally() ? -1 : 1, d.flipped_vertically() ? -1 : 1));
     if (img.isNull()) return;
-    // ponytail: "Scale + Blur" and custom bounds draw as Fit
+    if (d.alpha_inverted()) img = fx::alphaInverted(img);
+    if (d.scale_behavior() == Media::SCALE_BEHAVIOR_CUSTOM && d.custom_image_bounds().size().width() > 0 && d.custom_image_bounds().size().height() > 0) {
+        const QRectF b = rectOf(d.custom_image_bounds()).translated(r.topLeft());   // inside the object, slide units
+        p->save();
+        p->translate(b.center());
+        p->rotate(d.custom_image_rotation());
+        p->drawImage(QRectF(QPointF(-b.width() / 2, -b.height() / 2), b.size()), img);
+        p->restore();
+        return;
+    }
+    if (d.is_blurred()) {   // "Scale + Blur": the picture itself, blurred, fills what it leaves free
+        const QImage small = img.scaled(QSize(320, 320), Qt::KeepAspectRatio);
+        const QSizeF s = QSizeF(img.size()).scaled(r.size(), Qt::KeepAspectRatioByExpanding);
+        p->drawImage(QRectF(r.center() - QPointF(s.width() / 2, s.height() / 2), s), fx::blurred(small, 24));
+    }
     const auto sb = d.scale_behavior();
     const QSizeF s = sb == Media::SCALE_BEHAVIOR_STRETCH ? r.size()
                    : QSizeF(img.size()).scaled(r.size(), sb == Media::SCALE_BEHAVIOR_FILL ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
@@ -444,24 +470,91 @@ static void hideLines(QTextDocument *doc)
     });
 }
 
-static void paintText(QPainter *p, const Graphics::Element &e, const QRectF &r, const Context &ctx, const ElementAnim *anim)
+// Draws into a transparent image covering r at the resolution of p.
+template <class F> static QImage layer(const QPainter *p, const QRectF &r, F draw)
+{
+    if (!(r.width() > 0 && r.height() > 0 && r.width() < 1e7 && r.height() < 1e7)) return {};
+    const double k = std::min(std::sqrt(std::abs(p->deviceTransform().determinant())), 4096 / std::max(r.width(), r.height()));
+    QImage img(std::max(1, int(std::ceil(r.width() * k))), std::max(1, int(std::ceil(r.height() * k))), QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter q(&img);
+    q.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    q.scale(img.width() / r.width(), img.height() / r.height());
+    q.translate(-r.topLeft());
+    draw(&q);
+    return img;
+}
+
+static void compose(QImage *onto, const QImage &with, QPainter::CompositionMode mode)
+{
+    QPainter q(onto);
+    q.setCompositionMode(mode);
+    q.drawImage(onto->rect(), with);
+}
+
+// What is already painted under r, blurred or inverted.
+// ponytail: sees only this slide's own objects and background colour; media and live video are other layers of the
+// scene. Needs a scene graph effect (ShaderEffectSource of the layers below) to include them.
+static QImage behind(const QPainter *p, const Graphics::BackgroundEffect &fx, const QRectF &r)
+{
+    const auto *dev = dynamic_cast<const QImage *>(p->device());
+    bool ok = false;
+    const QTransform back = p->deviceTransform().inverted(&ok);
+    if (!dev || !ok) return {};
+    QImage under = dev->copy();
+    under.setDevicePixelRatio(1);
+    QImage img = layer(p, r, [&](QPainter *q) { q->setTransform(back * q->transform()); q->drawImage(0, 0, under); });
+    if (fx.has_backgroundinvert()) return fx::adjusted(img, 1, true);
+    const auto &b = fx.backgroundblur();
+    return fx::adjusted(fx::blurred(img, std::clamp(b.blur_amount(), 0.0, 1.0) * 100 * img.width() / r.width()), b.saturation(), false);
+}
+
+static void paintFill(QPainter *p, const Graphics::Fill &f, const QPainterPath &path, const QRectF &r, const Context &ctx, const QPainter *under)
+{
+    if (f.has_color()) { p->fillPath(path, pro::color(f.color())); return; }
+    if (f.has_gradient()) { p->fillPath(path, gradientBrush(f.gradient(), r)); return; }
+    p->save();
+    p->setClipPath(path, Qt::IntersectClip);
+    if (f.has_backgroundeffect()) { const QRectF b = path.boundingRect(); if (const QImage img = behind(under, f.backgroundeffect(), b); !img.isNull()) p->drawImage(b, img); }
+    if (f.has_media()) {
+        QImage img = ctx.mediaImage ? ctx.mediaImage(f.media()) : QImage();
+        if (img.isNull()) img = load(ctx, pro::resolveUrl(f.media().url(), ctx.mediaDirs));
+        if (!img.isNull()) paintMedia(p, img, r, f.media().has_video() ? f.media().video().drawing() : f.media().has_live_video() ? f.media().live_video().drawing() : f.media().image().drawing());
+    }
+    p->restore();
+}
+
+// A text laid out in its box.
+struct TextBox {
+    QTextDocument doc;
+    QRectF area;          // box without margins
+    QPointF at;           // of the document
+    double scale = 1;
+    bool chords = false, sideways = false;
+    QSizeF size() const { return QSizeF(sideways ? doc.textWidth() : area.width() / scale, doc.size().height()) * scale; }
+};
+
+static bool layoutBox(TextBox *box, const Graphics::Element &e, const QRectF &r, const Context &ctx, const ElementAnim *anim)
 {
     const auto &t = e.text();
-    QTextDocument doc;
+    QTextDocument &doc = box->doc;
+    using Scroll = Slide::Element::TextScroller;
+    box->sideways = ctx.scroll && (ctx.scroll->scrolling_direction() == Scroll::DIRECTION_LEFT || ctx.scroll->scrolling_direction() == Scroll::DIRECTION_RIGHT);
     rtf::load(t, &doc);
-    if (doc.isEmpty()) return;
-    if (t.transform() != Graphics::Text::TRANSFORM_NONE) {
+    if (doc.isEmpty()) return false;
+    if (t.transform() != Graphics::Text::TRANSFORM_NONE || box->sideways) {
         QString s = doc.toPlainText();
-        switch (t.transform()) {
+        const QString was = s;
+        switch (box->sideways ? Graphics::Text::TRANSFORM_SINGLE_LINE : t.transform()) {
         case Graphics::Text::TRANSFORM_SINGLE_LINE:
         case Graphics::Text::TRANSFORM_REPLACE_LINE_RETURNS:
-            s.replace(QRegularExpression("[\\n\\x2028]+"), t.transformdelimiter().empty() ? " " : QString::fromStdString(t.transformdelimiter()));
+            s.replace(QRegularExpression("[\\n\\x{2028}]+"), t.transformdelimiter().empty() ? " " : QString::fromStdString(t.transformdelimiter()));
             break;
         case Graphics::Text::TRANSFORM_ONE_WORD_PER_LINE: s = s.simplified().replace(' ', '\n'); break;
         case Graphics::Text::TRANSFORM_ONE_CHARACTER_PER_LINE: { QString o; for (QChar c : s.simplified()) if (!c.isSpace()) o += c, o += '\n'; s = o.trimmed(); break; }
         default: break;
         }
-        rtf::toDocument(rtf::replaceText(QByteArray::fromStdString(t.rtf_data()), s), &doc);
+        if (s != was) rtf::toDocument(rtf::replaceText(QByteArray::fromStdString(t.rtf_data()), s), &doc);
     }
     if (ctx.textOverride.isValid()) {
         QTextCursor c(&doc);
@@ -474,14 +567,17 @@ static void paintText(QPainter *p, const Graphics::Element &e, const QRectF &r, 
     }
     if (anim && !anim->reveal.isEmpty()) fadeUnits(&doc, *anim);
     const auto &m = t.margins();
-    QRectF area = r.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
-    if (area.width() <= 1 || area.height() <= 1) return;
+    const QRectF area = box->area = r.adjusted(m.left(), m.top(), -m.right(), -m.bottom());
+    if (area.width() <= 1 || area.height() <= 1) return false;
 
-    double scale = 1.0;
-    const bool withChords = t.chord_pro().enabled() && !ctx.textOnly;
-    prepareText(&doc, t, area.width(), withChords);
+    box->chords = t.chord_pro().enabled() && !ctx.textOnly;
+    if (box->sideways) {
+        prepareText(&doc, t, 1e6, box->chords);
+        doc.setTextWidth(std::ceil(doc.idealWidth()) + 1);
+    } else prepareText(&doc, t, area.width(), box->chords);
     hideLines(&doc);
-    const auto sb = t.scale_behavior();
+    double &scale = box->scale;
+    const auto sb = ctx.scroll ? Graphics::Text::SCALE_BEHAVIOR_NONE : t.scale_behavior();
     const bool down = sb == Graphics::Text::SCALE_BEHAVIOR_SCALE_FONT_DOWN || sb == Graphics::Text::SCALE_BEHAVIOR_SCALE_FONT_UP_DOWN;
     const bool up = sb == Graphics::Text::SCALE_BEHAVIOR_SCALE_FONT_UP || sb == Graphics::Text::SCALE_BEHAVIOR_SCALE_FONT_UP_DOWN;
     double h = doc.size().height();
@@ -495,41 +591,171 @@ static void paintText(QPainter *p, const Graphics::Element &e, const QRectF &r, 
             if (std::abs(h - area.height()) < 1 || (h <= area.height() && !up)) break;
         }
     }
-    double contentH = doc.size().height() * scale;
+    const double contentH = doc.size().height() * scale;
     double y = area.top();
     if (t.vertical_alignment() == Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE) y += (area.height() - contentH) / 2;
     else if (t.vertical_alignment() == Graphics::Text::VERTICAL_ALIGNMENT_BOTTOM) y += area.height() - contentH;
+    box->at = {area.left(), y};
+    return true;
+}
 
-    auto drawDoc = [&](QTextDocument &d, QPointF off, bool front) {
-        p->save();
-        p->translate(area.left() + off.x(), y + off.y());
-        p->scale(scale, scale);
-        QAbstractTextDocumentLayout::PaintContext pc;
-        d.documentLayout()->draw(p, pc);
-        paintLines(p, d);
-        if (front && withChords) paintChords(p, d, t.chord_pro(), ctx);
-        p->restore();
-    };
-    if (t.shadow().enable() && !ctx.textOnly) {
-        const auto &s = t.shadow();
-        QColor sc = pro::color(s.color(), true);
-        sc.setAlphaF(sc.alphaF() * (s.opacity() > 0 ? s.opacity() : 1));
-        QScopedPointer<QTextDocument> sd(doc.clone());
-        rtf::setSlideMetrics(sd.data());
-        sd->setTextWidth(doc.textWidth());
-        QTextCursor c(sd.data());
+static QVector<QRectF> lineRects(const TextBox &box)   // in element coordinates
+{
+    QVector<QRectF> out;
+    for (QTextBlock b = box.doc.begin(); b.isValid(); b = b.next()) {
+        const QPointF at = box.doc.documentLayout()->blockBoundingRect(b).topLeft();
+        for (int i = 0; i < b.layout()->lineCount(); ++i) {
+            const QRectF n = b.layout()->lineAt(i).naturalTextRect().translated(at);
+            out << QRectF(box.at + n.topLeft() * box.scale, n.size() * box.scale);
+        }
+    }
+    return out;
+}
+
+// Line background: the fill of the object shows only behind the lines of its text.
+static QPainterPath lineMask(const TextBox &box, const Graphics::Text::LineFillMask &m, const QRectF &r)
+{
+    using M = Graphics::Text::LineFillMask;
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    const auto lines = lineRects(box);
+    double left = 1e9, right = -1e9;
+    for (const QRectF &l : lines) if (l.width() > 0) { left = std::min(left, l.left()); right = std::max(right, l.right()); }
+    for (QRectF l : lines) {
+        if (l.width() <= 0) continue;
+        if (m.mask_style() == M::LINE_MASK_STYLE_FULL_WIDTH) { l.setLeft(r.left()); l.setRight(r.right()); }
+        else if (m.mask_style() == M::LINE_MASK_STYLE_MAX_LINE_WIDTH) { l.setLeft(left); l.setRight(right); }
+        l.adjust(-m.width_offset() / 2, -m.height_offset() / 2, m.width_offset() / 2, m.height_offset() / 2);
+        l.translate(m.horizontal_offset(), m.vertical_offset());
+        if (l.isValid()) path.addRect(l);
+    }
+    return path;
+}
+
+// Where copies of a scrolling text are now, relative to its box.
+static QVector<QPointF> scrollOffsets(const TextBox &box, const Slide::Element::TextScroller &s, double time)
+{
+    using Scroll = Slide::Element::TextScroller;
+    // ponytail: ProPresenter's unit for the rate is unknown; 1.0 = 500 slide units a second. Tune here.
+    const double v = std::clamp(s.scroll_rate(), 0.0, 100.0) * 500;
+    const double view = box.sideways ? box.area.width() : box.area.height(), len = box.sideways ? box.size().width() : box.size().height();
+    const double period = std::max(10.0, len + std::max(0.0, s.repeat_distance()));
+    const double first = (s.starts_off_screen() ? view : 0) - std::max(0.0, time) * v;
+    QVector<QPointF> out;
+    int n = s.should_repeat() ? int(std::max(0.0, std::floor((-len - first) / period))) : 0;
+    for (int copies = 0; copies < 200; ++copies, ++n) {
+        const double u = first + n * period;
+        if (u >= view && copies) break;
+        const double x = s.scrolling_direction() == Scroll::DIRECTION_RIGHT || s.scrolling_direction() == Scroll::DIRECTION_DOWN ? view - len - u : u;
+        out << (box.sideways ? QPointF(x, 0) : QPointF(0, x));
+        if (!s.should_repeat()) break;
+    }
+    return out;
+}
+
+static void drawDoc(QPainter *p, const TextBox &box, QTextDocument &d, QPointF off)
+{
+    p->save();
+    p->translate(box.at + off);
+    p->scale(box.scale, box.scale);
+    d.documentLayout()->draw(p, {});
+    paintLines(p, d);
+    p->restore();
+}
+
+static void paintText(QPainter *p, TextBox &box, const Graphics::Element &e, const Context &ctx)
+{
+    const auto &t = e.text();
+    auto variant = [&](QColor ink) {
+        QTextDocument *d = box.doc.clone();
+        rtf::setSlideMetrics(d);
+        d->setTextWidth(box.doc.textWidth());
+        QTextCursor c(d);
         c.select(QTextCursor::Document);
         QTextCharFormat f;
-        f.setForeground(sc);
+        f.setForeground(ink);
+        f.setBackground(Qt::NoBrush);
         f.setTextOutline(Qt::NoPen);
-        f.setUnderlineColor(sc);
-        f.setProperty(rtf::StrikeColor, sc);
+        f.setUnderlineColor(ink);
+        f.setProperty(rtf::StrikeColor, ink);
         c.mergeCharFormat(f);
-        double a = qDegreesToRadians(s.angle());
-        // ponytail: no blur on text shadows; add a blurred layer if it looks too hard
-        drawDoc(*sd, QPointF(std::cos(a) * s.offset(), -std::sin(a) * s.offset()), false);
+        return QSharedPointer<QTextDocument>(d);
+    };
+    const QRectF area = box.area;
+    auto paintAt = [&](QPainter *q, QPointF off) {
+        if (t.shadow().enable() && !ctx.textOnly) {
+            const auto &s = t.shadow();
+            QColor sc = pro::color(s.color(), true);
+            sc.setAlphaF(std::clamp(sc.alphaF() * (s.opacity() > 0 ? s.opacity() : 1), 0.0, 1.0));
+            const double a = qDegreesToRadians(s.angle()), blur = std::clamp(s.radius(), 0.0, 500.0);
+            const auto d = variant(sc);
+            const QPointF by = off + QPointF(std::cos(a), -std::sin(a)) * s.offset();
+            if (blur < 1) drawDoc(q, box, *d, by);
+            else {
+                const QRectF all = QRectF(box.at, box.size()).united(area).adjusted(-blur, -blur, blur, blur);
+                const QImage img = layer(q, all, [&](QPainter *l) { drawDoc(l, box, *d, {}); });
+                if (!img.isNull()) q->drawImage(all.translated(by), fx::blurred(img, blur * img.width() / all.width()));
+            }
+        }
+        const auto &at = t.attributes();
+        const bool special = !ctx.textOnly && !ctx.textOverride.isValid() && (at.has_text_gradient_fill() || at.has_media_fill() || at.has_background_effect());
+        if (special) {   // the glyphs cut the fill out of a picture; outline and highlight come from the document
+            const QRectF all = QRectF(box.at, box.size()).united(area);
+            QImage img;
+            if (at.has_background_effect()) img = behind(q, at.background_effect(), all.translated(off));
+            else img = layer(q, all, [&](QPainter *l) {
+                if (at.has_media_fill()) { Graphics::Fill f; *f.mutable_media() = at.media_fill().media(); QPainterPath path; path.addRect(area); paintFill(l, f, path, area, ctx, q); return; }
+                const auto &g = at.text_gradient_fill();
+                if (g.stretch_to_document_bounds()) { l->fillRect(all, gradientBrush(g.gradient(), area)); return; }
+                for (const QRectF &line : lineRects(box)) if (line.width() > 0) l->fillRect(line.adjusted(-line.height() / 4, 0, line.height() / 4, 0), gradientBrush(g.gradient(), line));
+            });
+            const auto ink = variant(Qt::black);
+            const QImage glyphs = layer(q, all, [&](QPainter *l) { drawDoc(l, box, *ink, {}); });
+            if (!img.isNull()) { compose(&img, glyphs, QPainter::CompositionMode_DestinationIn); q->drawImage(all.translated(off), img); }
+            QSharedPointer<QTextDocument> rest(box.doc.clone());
+            rtf::setSlideMetrics(rest.data());
+            rest->setTextWidth(box.doc.textWidth());
+            QTextCursor c(rest.data());
+            c.select(QTextCursor::Document);
+            QTextCharFormat f;
+            f.setForeground(Qt::transparent);
+            f.setBackground(Qt::NoBrush);
+            f.setUnderlineColor(Qt::transparent);
+            f.setProperty(rtf::StrikeColor, QColor(Qt::transparent));
+            c.mergeCharFormat(f);
+            drawDoc(q, box, *rest, off);
+        } else drawDoc(q, box, box.doc, off);
+        if (box.chords) {
+            q->save();
+            q->translate(box.at + off);
+            q->scale(box.scale, box.scale);
+            paintChords(q, box.doc, t.chord_pro(), ctx);
+            q->restore();
+        }
+    };
+    if (!ctx.scroll) { paintAt(p, {}); return; }
+    const auto offsets = scrollOffsets(box, *ctx.scroll, ctx.time);
+    auto all = [&](QPainter *q) { for (const QPointF &o : offsets) paintAt(q, o); };
+    const double l = std::clamp(ctx.scroll->fade_left(), 0.0, 1.0), rr = std::clamp(ctx.scroll->fade_right(), 0.0, 1.0);
+    if (l <= 0 && rr <= 0) {
+        p->save();
+        p->setClipRect(area, Qt::IntersectClip);
+        all(p);
+        p->restore();
+        return;
     }
-    drawDoc(doc, {}, true);
+    QImage img = layer(p, area, all);
+    if (img.isNull()) return;
+    QLinearGradient ramp(0, 0, img.width(), 0);
+    ramp.setColorAt(0, l > 0 ? Qt::transparent : Qt::black);
+    ramp.setColorAt(std::min(l, 1 - rr), Qt::black);
+    ramp.setColorAt(std::max(l, 1 - rr), Qt::black);
+    ramp.setColorAt(1, rr > 0 ? Qt::transparent : Qt::black);
+    QPainter q(&img);
+    q.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+    q.fillRect(img.rect(), ramp);
+    q.end();
+    p->drawImage(area, img);
 }
 
 // A build in progress: same looks as the slide transitions of TransitionHost.qml, applied to one object.
@@ -630,33 +856,16 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx, c
     if (e.flipmode() == Graphics::Element::FLIP_MODE_VERTICAL || e.flipmode() == Graphics::Element::FLIP_MODE_BOTH) p->scale(1, -1);
     QRectF local(-r.width() / 2, -r.height() / 2, r.width(), r.height());
     QPainterPath shape = shapePath(e.path(), local);
+    TextBox box;
+    const bool text = e.has_text() && !e.text().rtf_data().empty() && layoutBox(&box, e, local, ctx, anim);
+    const bool cutOut = text && e.text().attributes().has_cut_out_fill() && !ctx.textOnly && !ctx.textOverride.isValid();
+    if (e.has_text_line_mask() && e.text_line_mask().enabled()) shape = text ? lineMask(box, e.text_line_mask(), local) : QPainterPath();
 
-    if (!ctx.textOnly) {
-        if (e.shadow().enable() && e.fill().enable()) {
-            const auto &s = e.shadow();
-            QColor sc = pro::color(s.color(), true);
-            sc.setAlphaF(sc.alphaF() * (s.opacity() > 0 ? s.opacity() : 1));
-            double a = qDegreesToRadians(s.angle());
-            p->fillPath(shape.translated(std::cos(a) * s.offset(), -std::sin(a) * s.offset()), sc);
-        }
-        if (e.fill().enable()) {
-            const auto &f = e.fill();
-            if (f.has_color()) p->fillPath(shape, pro::color(f.color()));
-            else if (f.has_gradient()) p->fillPath(shape, gradientBrush(f.gradient(), local));
-            else if (f.has_media()) {
-                QImage img = load(ctx, pro::resolveUrl(f.media().url(), ctx.mediaDirs));
-                if (!img.isNull()) {
-                    p->save();
-                    p->setClipPath(shape);
-                    const auto &d = f.media().has_video() ? f.media().video().drawing() : f.media().image().drawing();
-                    paintMedia(p, img, local, d);
-                    p->restore();
-                }
-            }
-        }
-        if (e.stroke().enable() && e.stroke().width() > 0) {
+    if (!ctx.textOnly && (e.fill().enable() || e.stroke().enable())) {
+        auto stroke = [&](QPainter *q, QColor c) {
             const auto &s = e.stroke();
-            QPen pen(pro::color(s.color()), s.width());
+            if (!s.enable() || s.width() <= 0) return;
+            QPen pen(c, s.width());
             pen.setJoinStyle(Qt::MiterJoin);
             switch (s.style()) {
             case Graphics::Stroke::STYLE_SQUARE_DASH: pen.setDashPattern({1, 1}); break;
@@ -664,11 +873,73 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx, c
             case Graphics::Stroke::STYLE_LONG_DASH: pen.setDashPattern({4, 2}); break;
             default: break;
             }
-            p->strokePath(shape, pen);
+            q->strokePath(shape, pen);
+        };
+        const double edge = e.stroke().enable() ? std::clamp(e.stroke().width(), 0.0, 5000.0) : 0;
+        const QRectF bounds = shape.boundingRect().adjusted(-edge, -edge, edge, edge);
+        if (e.shadow().enable()) {
+            const auto &s = e.shadow();
+            QColor sc = pro::color(s.color(), true);
+            sc.setAlphaF(std::clamp(sc.alphaF() * (s.opacity() > 0 ? s.opacity() : 1), 0.0, 1.0));
+            const double a = qDegreesToRadians(s.angle()), blur = std::clamp(s.radius(), 0.0, 500.0);
+            const QPointF by = QPointF(std::cos(a), -std::sin(a)) * s.offset();
+            auto draw = [&](QPainter *q) { if (e.fill().enable()) q->fillPath(shape, sc); else stroke(q, sc); };
+            if (blur < 1) { p->translate(by); draw(p); p->translate(-by); }
+            else {
+                const QRectF all = bounds.adjusted(-blur, -blur, blur, blur);
+                if (const QImage img = layer(p, all, draw); !img.isNull()) p->drawImage(all.translated(by), fx::blurred(img, blur * img.width() / all.width()));
+            }
+        }
+        // stored as a fraction of the shorter side; larger numbers are taken as slide units
+        const double soft = !e.feather().enable() ? 0 : e.feather().radius() <= 1 ? e.feather().radius() * std::min(local.width(), local.height()) : std::min(e.feather().radius(), 2000.0);
+        if (soft <= 0 && !cutOut) {
+            if (e.fill().enable()) paintFill(p, e.fill(), shape, local, ctx, p);
+            stroke(p, pro::color(e.stroke().color()));
+        } else {
+            const QRectF all = bounds.adjusted(-soft, -soft, soft, soft);
+            QPainterPath whole;
+            whole.addRect(all);
+            QImage img = layer(p, all, [&](QPainter *q) {
+                if (e.fill().enable()) paintFill(q, e.fill(), soft > 0 ? whole : shape, local, ctx, p);
+                stroke(q, pro::color(e.stroke().color()));
+            });
+            if (soft > 0) {   // the edge fades over `soft`: inside the outline, across it or outside
+                const auto style = e.feather().style();
+                const QImage mask = layer(p, all, [&](QPainter *q) {
+                    q->fillPath(shape, Qt::black);
+                    if (style == Graphics::Feather::STYLE_CENTER) return;
+                    if (style == Graphics::Feather::STYLE_INSIDE) q->setCompositionMode(QPainter::CompositionMode_Clear);
+                    q->strokePath(shape, QPen(Qt::black, soft));
+                });
+                if (!img.isNull()) compose(&img, fx::blurred(mask, soft / 2 * mask.width() / all.width()), QPainter::CompositionMode_DestinationIn);
+            }
+            if (cutOut && !img.isNull()) compose(&img, layer(p, all, [&](QPainter *q) { drawDoc(q, box, box.doc, {}); }), QPainter::CompositionMode_DestinationOut);
+            if (!img.isNull()) p->drawImage(all, img);
         }
     }
-    if (e.has_text() && !e.text().rtf_data().empty()) paintText(p, e, local, ctx, anim);
+    if (text && !cutOut) paintText(p, box, e, ctx);
     p->restore();
+}
+
+// A ticker without a scroller of its own runs right to left.
+static Slide::Element::TextScroller tickerMotion(const Slide::Element::DataLink::Ticker &t)
+{
+    Slide::Element::TextScroller s;
+    s.set_should_scroll(true);
+    s.set_scroll_rate(t.play_rate() > 0 ? t.play_rate() : 0.5);
+    s.set_should_repeat(t.should_loop());
+    s.set_repeat_distance(200 + std::clamp(t.loop_delay(), 0.0, 3600.0) * s.scroll_rate() * 500);
+    s.set_starts_off_screen(true);
+    return s;
+}
+
+bool scrolls(const Slide &slide)
+{
+    for (const auto &e : slide.elements()) {
+        if (e.text_scroller().should_scroll()) return true;
+        for (const auto &l : e.data_links()) if (l.has_ticker()) return true;
+    }
+    return false;
 }
 
 void paintSlide(QPainter *p, const QRectF &target, const Slide &slide, const Context &ctx)
@@ -682,8 +953,16 @@ void paintSlide(QPainter *p, const QRectF &target, const Slide &slide, const Con
     if (ctx.drawSlideBackground && slide.draws_background_color() && !ctx.textOnly)
         p->fillRect(QRectF(QPointF(), size), pro::color(slide.background_color()));
     for (int i = 0; i < slide.elements_size(); ++i) {
+        Context own = ctx;
+        const auto &se = slide.elements(i);
+        Slide::Element::TextScroller ticker;
+        if (se.text_scroller().should_scroll()) own.scroll = &se.text_scroller();
+        else for (const auto &l : se.data_links()) if (l.has_ticker()) { ticker = tickerMotion(l.ticker()); own.scroll = &ticker; }
+        if (own.time < 0) {   // thumbnails and the editor show the text at rest
+            if (own.scroll && own.scroll->starts_off_screen()) { if (own.scroll != &ticker) ticker = *own.scroll; ticker.set_starts_off_screen(false); own.scroll = &ticker; }
+        }
         const auto it = ctx.anim ? ctx.anim->constFind(i) : QHash<int, ElementAnim>::const_iterator();
-        paintElement(p, slide.elements(i).element(), ctx, ctx.anim && it != ctx.anim->constEnd() ? &*it : nullptr, size);
+        paintElement(p, se.element(), own, ctx.anim && it != ctx.anim->constEnd() ? &*it : nullptr, size);
     }
     p->restore();
 }

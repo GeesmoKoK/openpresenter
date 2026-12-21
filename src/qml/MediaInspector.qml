@@ -196,6 +196,7 @@ ScreensToolWindow {
                                 Rectangle { width: 16; height: 16; radius: 3; color: mk.k.color || "white"; MouseArea { anchors.fill: parent; onClicked: { markColor.at = mk.index; markColor.selectedColor = mk.k.color; markColor.open() } } }
                                 TextField { Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small; color: Theme.text; text: mk.k.name || ""; onEditingFinished: if (text !== mk.k.name) mk.put("name", text) }
                                 ScreensNumber { Layout.fillWidth: false; decimals: 2; from: 0; suffix: "s"; value: mk.k.time || 0; onCommitted: (v) => mk.put("time", v) }
+                                Button { text: (mk.k.actions || []).length ? qsTr("Actions (%1)").arg(mk.k.actions.length) : qsTr("Actions…"); implicitHeight: 24; font.pixelSize: Theme.small; onClicked: { markActions.at = mk.index; markActions.open() } }
                                 ToolButtonPP { iconName: "play"; showLabel: false; implicitWidth: 22; implicitHeight: 20; enabled: win.onAir; ToolTip.text: qsTr("Jump there on air"); onClicked: MediaEngine.seek("media", mk.k.time * 1000) }
                                 ToolButtonPP { iconName: "x"; showLabel: false; implicitWidth: 22; implicitHeight: 20; onClicked: { const l = win.m.markers.slice(); l.splice(mk.index, 1); win.set("markers", l) } }
                             }
@@ -258,6 +259,21 @@ ScreensToolWindow {
                     }
                 }
             }
+        }
+    }
+    Popup {   // actions run when the video passes the marker
+        id: markActions
+        objectName: "markActions"
+        property int at: -1
+        readonly property var mark: (win.m.markers || [])[at] || ({})
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 20, 640); height: 320
+        modal: true; padding: 8
+        background: Rectangle { color: Theme.panel; border.color: Theme.divider; radius: 6 }
+        ActionListEditor {
+            anchors.fill: parent
+            actions: markActions.mark.actions || []
+            onEdited: (list) => { const l = win.m.markers.slice(); l[markActions.at] = Object.assign({}, l[markActions.at], { actions: list }); win.set("markers", l) }
         }
     }
     ColorDialog { id: markColor; property int at: -1; onAccepted: { const l = win.m.markers.slice(); l[at] = Object.assign({}, l[at], { color: selectedColor }); win.set("markers", l) } }

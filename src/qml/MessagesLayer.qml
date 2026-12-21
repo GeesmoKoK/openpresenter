@@ -10,6 +10,7 @@ Item {
             required property int index
             anchors.fill: parent
             transparent: true
+            live: visible   // videos inside play only while shown
             path: Messages.renderPath
             cue: index
             opacity: Messages.activeIndices.indexOf(index) >= 0 ? 1 : 0

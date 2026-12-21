@@ -61,11 +61,15 @@ public:
     qreal volume() const { return m_volume; }
     void setVolume(qreal v) { m_volume = std::clamp(v, 0.0, 1.0); mix(); emit stateChanged(); }
     qreal audioVolume() const { return m_audioOut.volume(); }
-    void setAudioDevice(const QAudioDevice &d) { m_ch[0].out.setDevice(d); m_ch[1].out.setDevice(d); m_audioOut.setDevice(d); }
+    void setAudioDevice(const QAudioDevice &d) { m_ch[0].out.setDevice(d); m_ch[1].out.setDevice(d); m_audioOut.setDevice(d); emit stateChanged(); }
+    QAudioDevice audioDevice() const { return m_audioOut.device(); }
     void setAudioVolume(qreal v) { m_audioOut.setVolume(v); emit stateChanged(); }
 
     // Fade level of a video at `pos` seconds (SPEC §3.6 Fade in/out, End Behavior). Pure, for the tests.
     static qreal fadeLevel(const QVariantMap &cue, double pos, double end, bool firstPass, bool lastPass);
+
+    // Everything audible now, for Capture. The volume of the output is the level it is heard at.
+    QList<QPair<QMediaPlayer *, QAudioOutput *>> audioSources() { return {{&m_ch[0].player, &m_ch[0].out}, {&m_ch[1].player, &m_ch[1].out}, {&m_audio, &m_audioOut}}; }
 
 signals:
     void currentChanged();
@@ -86,6 +90,7 @@ private:
         qreal level = 1;
         bool black = false, active = false, begun = false, ended = false, native = false;
         int loopsLeft = 0, pass = 0;
+        double seen = -1;                           // position up to which playback markers have fired
         QElapsedTimer clock;                        // since the cue started (Loop for Time)
     };
     explicit MediaEngine(QObject *parent = nullptr);
@@ -96,6 +101,7 @@ private:
     void release(int ch);
     void tick();
     void atEnd(int ch);
+    void markers(Channel &c, double pos);   // runs the actions of the markers just passed
     void finish(int ch);
     void configure(Channel &c);
     void mix();

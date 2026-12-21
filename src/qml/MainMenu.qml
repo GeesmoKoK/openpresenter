@@ -16,6 +16,7 @@ MenuBar {
     // Key Mappings: every menu command with its default; mapped ones get their own shortcut.
     property var commands: []
     signal keyMappingsRequested()
+    signal printRequested()
     signal actionPaletteRequested()
     function collect(menu, prefix, out) {
         for (let i = 0; i < menu.count; ++i) {
@@ -72,7 +73,7 @@ MenuBar {
             Action { text: qsTr("Text…"); enabled: App.selectedPath.length > 0; onTriggered: porter.exportText(App.selectedPath) }
         }
         MenuSeparator {}
-        Action { text: qsTr("Print…"); shortcut: "Ctrl+P" }
+        Action { text: qsTr("Print…"); shortcut: "Ctrl+P"; enabled: App.selectedPath.length > 0; onTriggered: mb.printRequested() }
         Action { text: qsTr("Close Window"); shortcut: "Ctrl+W"; onTriggered: Qt.quit() }
         MenuSeparator {}
         Action { text: qsTr("Quit"); shortcut: "Ctrl+Q"; onTriggered: Qt.quit() }
@@ -84,10 +85,10 @@ MenuBar {
         MenuSeparator {}
         Action { text: qsTr("Cut"); shortcut: "Ctrl+X"; onTriggered: mb.editCommand("cut") }
         Action { text: qsTr("Copy"); shortcut: "Ctrl+C"; onTriggered: mb.editCommand("copy") }
-        Action { text: qsTr("Copy Text Style"); shortcut: "Alt+Ctrl+C" }
+        Action { text: qsTr("Copy Text Style"); shortcut: "Alt+Ctrl+C"; enabled: mb.editMode; onTriggered: mb.editCommand("copyTextStyle") }
         Action { text: qsTr("Paste"); shortcut: "Ctrl+V"; onTriggered: mb.editCommand("paste") }
-        Action { text: qsTr("Paste Text Style"); shortcut: "Alt+Shift+V" }
-        Action { text: qsTr("Paste and Match Style"); shortcut: "Alt+V" }
+        Action { text: qsTr("Paste Text Style"); shortcut: "Alt+Shift+V"; enabled: mb.editMode; onTriggered: mb.editCommand("pasteTextStyle") }
+        Action { text: qsTr("Paste and Match Style"); shortcut: "Alt+V"; enabled: mb.editMode; onTriggered: mb.editCommand("pasteMatchStyle") }
         Action { text: qsTr("Duplicate"); shortcut: "Ctrl+D"; onTriggered: mb.editCommand("duplicate") }
         Action { text: qsTr("Delete"); onTriggered: mb.editCommand("delete") }
         MenuSeparator {}
@@ -193,7 +194,6 @@ MenuBar {
         Action { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; enabled: !mb.editMode; onTriggered: CalendarSchedule.openWindow() }
         Action { text: qsTr("Action Palette"); shortcut: "Alt+C"; onTriggered: mb.actionPaletteRequested() }
         Action { text: qsTr("Test Patterns"); onTriggered: Screens.openWindow("testPatterns") }
-        Action { text: qsTr("Web Control") }
     }
     EditorMenu { enabled: mb.editMode; onCommand: (c) => mb.editCommand(c) }
     Menu {
@@ -209,6 +209,5 @@ MenuBar {
         title: qsTr("&Help")
         Action { text: qsTr("Keyboard Shortcuts"); onTriggered: mb.keyMappingsRequested() }
         Action { text: qsTr("About Ambón"); onTriggered: mb.aboutRequested() }
-        Action { text: qsTr("API Documentation") }
     }
 }
