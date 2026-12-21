@@ -14,6 +14,8 @@ ScreensToolWindow {
     minimumWidth: 720; minimumHeight: 480
     color: Theme.window
     property int tab: 0
+    property int prefsRev: 0   // values set elsewhere (tests, the API, Reset) show at once
+    Connections { target: Prefs; function onChanged() { win.prefsRev++ } }
     function openTab(key) { tab = Math.max(0, tabs.findIndex(t => t.k === key)); show(); raise() }
     readonly property var tabs: [
         { k: "general", t: qsTr("General"), i: "gear" }, { k: "screens", t: qsTr("Screens"), i: "audience" },
@@ -27,7 +29,7 @@ ScreensToolWindow {
     component Section: Label { color: Theme.textDim; font.pixelSize: Theme.small; font.bold: true; topPadding: 10 }
     component Check: CheckBox {
         property string key; property bool def: false
-        checked: Prefs.value(key, def) === true || Prefs.value(key, def) === "true"
+        checked: { if (win.prefsRev < 0) return false; return Prefs.value(key, def) === true || Prefs.value(key, def) === "true" }
         onToggled: Prefs.setValue(key, checked)
     }
     component Choice: RowLayout {
@@ -55,7 +57,8 @@ ScreensToolWindow {
     component Number: RowLayout {
         property string key; property alias text: nl.text; property int def: 0; property int from: 0; property int to: 65535
         Label { id: nl; color: Theme.text; Layout.preferredWidth: 200 }
-        SpinBox { from: parent.from; to: parent.to; editable: true; value: Prefs.value(parent.key, parent.def); onValueModified: Prefs.setValue(parent.key, value) }
+        SpinBox { from: parent.from; to: parent.to; editable: true; textFromValue: (v) => String(v); valueFromText: (t) => parseInt(t) || 0; onValueModified: Prefs.setValue(parent.key, value)
+                  value: { if (win.prefsRev < 0) return 0; return Prefs.value(parent.key, parent.def) } }
     }
     component Page: ScrollView {
         default property alias content: col.data

@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Multimedia ShaderTools Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 Multimedia ShaderTools Test)
 find_package(Protobuf REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
@@ -52,7 +52,7 @@ qt_add_qml_module(ambon_app URI Ambon VERSION 1.0 QML_FILES ${QML_FILES} NO_PLUG
 qt_add_shaders(ambon_app "ambon_shaders" PREFIX "/ambon/shaders" BASE src/shaders FILES src/shaders/output.frag src/shaders/mediafx.frag src/shaders/transition.frag)
 find_package(ZLIB REQUIRED)
 target_include_directories(ambon_app PUBLIC src/app)
-target_link_libraries(ambon_app PUBLIC ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia ZLIB::ZLIB)
+target_link_libraries(ambon_app PUBLIC ambon_core Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia ZLIB::ZLIB)
 
 qt_add_executable(ambon src/main.cpp)
 target_link_libraries(ambon PRIVATE ambon_app)

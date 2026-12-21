@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QPainter>
 #include <QQuickTextDocument>
 #include <QQuickView>
 #include <QTextDocument>
@@ -157,6 +158,49 @@ private slots:
         ops->setProp("media.cropL", 100);
         QCOMPARE(px(350, 390), QColor(Qt::blue));
         ops->removeSelected();
+    }
+
+    void gradientStops()
+    {
+        const int i = ops->insert("shape", {});
+        ops->setGeometry(i, 0, 0, 1000, 100);
+        ops->setProp("fill.enable", true);
+        ops->setProp("fill.type", "gradient");
+        ops->setProp("grad.angle", 0);
+        ops->setProp("grad.add", true);
+        QCOMPARE(ops->props().value("grad.count").toInt(), 3);
+        QCOMPARE(ops->props().value("grad.p1").toDouble(), 0.5);
+        ops->setProp("grad.s0", QColor(Qt::red));
+        ops->setProp("grad.s1", QColor(Qt::green));
+        ops->setProp("grad.s2", QColor(Qt::blue));
+        rv::data::Slide only;
+        *only.add_elements() = slide().elements(i);
+        const QColor mid = render::slideImage(only, {1920, 1080}).pixelColor(500, 50);
+        QVERIFY2(mid.green() > 200 && mid.red() < 40 && mid.blue() < 40, qPrintable(mid.name()));
+        ops->setProp("grad.remove", 1);
+        QCOMPARE(ops->props().value("grad.count").toInt(), 2);
+        ops->setProp("grad.remove", 0);   // the end stops stay
+        QCOMPARE(ops->props().value("grad.count").toInt(), 2);
+        ops->removeSelected();
+    }
+
+    void gradientBackground()
+    {
+        const std::string before = bytes();
+        ops->setProp("pres.bg.color", QColor(Qt::red));
+        ops->setProp("pres.bg.type", 1);
+        ops->setProp("pres.bg.angle", 0);
+        ops->setProp("pres.bg.c1", QColor(Qt::blue));
+        const auto &b = DocStore::instance()->get(file)->background();
+        QVERIFY(b.is_enabled() && b.has_gradient());
+        QImage img(100, 10, QImage::Format_RGB32);
+        QPainter p(&img);
+        QVERIFY(render::paintBackground(&p, img.rect(), b));
+        p.end();
+        QVERIFY(img.pixelColor(2, 5).red() > 200 && img.pixelColor(97, 5).blue() > 200);
+        QCOMPARE(ops->props().value("pres.bg.type").toInt(), 1);
+        for (int i = 0; i < 4; ++i) ops->undo();
+        QVERIFY(bytes() == before);
     }
 
     // Our snapshots hold the whole document, so an edit made by another view must invalidate them.

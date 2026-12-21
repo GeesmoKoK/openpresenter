@@ -6,6 +6,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QEasingCurve>
 #include <QPainter>
+#include <QPixmap>
 #include <QRegularExpression>
 #include <QSet>
 #include <QTextBlock>
@@ -497,11 +498,12 @@ static void compose(QImage *onto, const QImage &with, QPainter::CompositionMode 
 // scene. Needs a scene graph effect (ShaderEffectSource of the layers below) to include them.
 static QImage behind(const QPainter *p, const Graphics::BackgroundEffect &fx, const QRectF &r)
 {
-    const auto *dev = dynamic_cast<const QImage *>(p->device());
     bool ok = false;
     const QTransform back = p->deviceTransform().inverted(&ok);
-    if (!dev || !ok) return {};
-    QImage under = dev->copy();
+    QImage under;   // QQuickPaintedItem paints into a QPixmap, renders and tests into a QImage
+    if (const auto *img = dynamic_cast<const QImage *>(p->device())) under = img->copy();
+    else if (const auto *pix = dynamic_cast<const QPixmap *>(p->device())) under = pix->toImage();
+    if (under.isNull() || !ok) return {};
     under.setDevicePixelRatio(1);
     QImage img = layer(p, r, [&](QPainter *q) { q->setTransform(back * q->transform()); q->drawImage(0, 0, under); });
     if (fx.has_backgroundinvert()) return fx::adjusted(img, 1, true);
@@ -704,7 +706,11 @@ static void paintText(QPainter *p, TextBox &box, const Graphics::Element &e, con
             QImage img;
             if (at.has_background_effect()) img = behind(q, at.background_effect(), all.translated(off));
             else img = layer(q, all, [&](QPainter *l) {
-                if (at.has_media_fill()) { Graphics::Fill f; *f.mutable_media() = at.media_fill().media(); QPainterPath path; path.addRect(area); paintFill(l, f, path, area, ctx, q); return; }
+                if (at.has_media_fill()) { Graphics::Fill f; *f.mutable_media() = at.media_fill().media();
+                    // ponytail: text always covers its box with the image (letters outside a fitted image would vanish)
+                    auto *m = f.mutable_media();
+                    if (auto *d = m->has_video() ? m->mutable_video()->mutable_drawing() : m->has_live_video() ? m->mutable_live_video()->mutable_drawing() : m->mutable_image()->mutable_drawing(); d->scale_behavior() == rv::data::Media::SCALE_BEHAVIOR_FIT) d->set_scale_behavior(rv::data::Media::SCALE_BEHAVIOR_FILL);
+                    QPainterPath path; path.addRect(area); paintFill(l, f, path, area, ctx, q); return; }
                 const auto &g = at.text_gradient_fill();
                 if (g.stretch_to_document_bounds()) { l->fillRect(all, gradientBrush(g.gradient(), area)); return; }
                 for (const QRectF &line : lineRects(box)) if (line.width() > 0) l->fillRect(line.adjusted(-line.height() / 4, 0, line.height() / 4, 0), gradientBrush(g.gradient(), line));
@@ -974,6 +980,13 @@ QImage slideImage(const Slide &slide, QSize size, const Context &ctx, QColor bac
     QPainter p(&img);
     paintSlide(&p, QRectF(QPointF(), size), slide, ctx);
     return img;
+}
+
+bool paintBackground(QPainter *p, const QRectF &r, const rv::data::Background &b)
+{
+    if (!b.is_enabled() || !(b.has_color() || b.has_gradient())) return false;
+    p->fillRect(r, b.has_color() ? QBrush(pro::color(b.color())) : gradientBrush(b.gradient(), r));
+    return true;
 }
 
 } // namespace render

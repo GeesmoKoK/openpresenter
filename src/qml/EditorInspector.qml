@@ -499,8 +499,17 @@ Rectangle {
                             visible: EditorOps.props["fill.type"] === "gradient"
                             Layout.fillWidth: true
                             Combo { label: qsTr("Gradient"); key: "grad.type"; options: [qsTr("Linear"), qsTr("Radial"), qsTr("Angle")] }
-                            Clr { label: qsTr("Start"); key: "grad.c0" }
-                            Clr { label: qsTr("End"); key: "grad.c1" }
+                            Repeater {
+                                model: EditorOps.props["grad.count"] || 2
+                                RowLayout {
+                                    required property int index
+                                    Layout.fillWidth: true
+                                    Clr { label: qsTr("Stop %1").arg(index + 1); key: "grad.s" + index; Layout.fillWidth: false }
+                                    Num { key: "grad.p" + index; decimals: 2; step: 0.05; from: 0; to: 1 }
+                                    ToolButton { text: "\u2212"; implicitWidth: 24; implicitHeight: 24; enabled: index > 0 && index < (EditorOps.props["grad.count"] || 2) - 1; onClicked: EditorOps.setProp("grad.remove", index) }
+                                }
+                            }
+                            Button { text: qsTr("Add Stop"); onClicked: EditorOps.setProp("grad.add", true) }
                             Num { label: qsTr("Angle"); key: "grad.angle"; suffix: "°" }
                             Num { label: qsTr("Length"); key: "grad.length"; decimals: 2; step: 0.05; from: 0 }
                         }
@@ -553,7 +562,7 @@ Rectangle {
                     Sec {
                         title: qsTr("Feather"); checkable: true; checkKey: "feather.enable"
                         Combo { label: qsTr("Style"); key: "feather.style"; options: [qsTr("Inside"), qsTr("Center"), qsTr("Outside")] }
-                        Num { label: qsTr("Radius"); key: "feather.radius"; from: 0; to: 500 }
+                        Num { label: qsTr("Radius"); key: "feather.radius"; decimals: 2; step: 0.05; from: 0; to: 500 }   // up to 1 = share of the shorter side
                     }
                     Item { Layout.preferredHeight: 20 }
                 }
@@ -651,7 +660,11 @@ Rectangle {
                     }
                     Sec {
                         title: qsTr("Background"); checkable: true; checkKey: "pres.bg.enable"
-                        Clr { label: qsTr("Color"); key: "pres.bg.color" }
+                        Combo { label: qsTr("Type"); key: "pres.bg.type"; options: [qsTr("Color"), qsTr("Gradient")] }
+                        Clr { label: qsTr("Color"); key: "pres.bg.color"; visible: EditorOps.props["pres.bg.type"] !== 1 }
+                        Clr { label: qsTr("Start"); key: "pres.bg.c0"; visible: EditorOps.props["pres.bg.type"] === 1 }
+                        Clr { label: qsTr("End"); key: "pres.bg.c1"; visible: EditorOps.props["pres.bg.type"] === 1 }
+                        Num { label: qsTr("Angle"); key: "pres.bg.angle"; suffix: "°"; visible: EditorOps.props["pres.bg.type"] === 1 }
                     }
                     TransSec { title: qsTr("Transition"); pre: "pres.trans." }
                     Sec {

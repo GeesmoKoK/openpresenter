@@ -17,6 +17,15 @@
 #include "livevideo.h"
 #include "macros.h"
 #include "mediaplaylists.h"
+#include "networkapi.h"
+#include "settings.h"
+#include "timers.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkInterface>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include "timeline.h"
 #include "prodoc.h"
 #include "screens.h"
@@ -643,9 +652,156 @@ private slots:
         QVERIFY(QFile::exists(unused));   // only a list so far
         QTest::qWait(200);
         shot(win->findChild<QObject *>("cleanUpDialog")->property("parent").value<QQuickItem *>()->window(), "cleanup");
+        QVERIFY(QMetaObject::invokeMethod(win->findChild<QObject *>("cleanUpDialog"), "close"));
         js("settingsWindow.close()");
         Actions::instance()->setSlideActions(doc, 0, {});
         QFile::remove(tmp->filePath("root/Themes/x"));
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    // sends raw bytes, returns the whole answer
+    QByteArray ask(const QByteArray &raw, const QString &host = "127.0.0.1")
+    {
+        QTcpSocket s;
+        s.connectToHost(host, quint16(Prefs::instance()->value("network/port").toInt()));
+        if (!QTest::qWaitFor([&] { return s.state() == QAbstractSocket::ConnectedState; }, 2000)) return "no connection";
+        s.write(raw);
+        (void)QTest::qWaitFor([&] { return s.state() == QAbstractSocket::UnconnectedState; }, 5000);
+        return s.readAll();
+    }
+    QByteArray get(const QByteArray &path, const QByteArray &extra = {}, const QByteArray &method = "GET", const QByteArray &body = {})
+    {
+        return ask(method + ' ' + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Ambon-Request: 1\r\n" + extra + (body.isEmpty() ? QByteArray() : "Content-Length: " + QByteArray::number(body.size()) + "\r\n") + "\r\n" + body);
+    }
+
+    void networkApiIsClosedByDefault()
+    {
+        auto *net = NetworkApi::instance();
+        auto *prefs = Prefs::instance();
+        QVERIFY(!net->running());
+        quint16 port;
+        { QTcpServer probe; QVERIFY(probe.listen(QHostAddress::LocalHost)); port = probe.serverPort(); }
+        prefs->setValue("network/port", port);
+        prefs->setValue("network/enabled", true);
+        QVERIFY2(net->running(), qPrintable(net->error()));
+        QVERIFY(!net->lan());
+        prefs->setValue("network/lan", true);      // no password: still this computer only
+        QVERIFY(net->running() && !net->lan());
+        QString other;
+        for (const QHostAddress &a : QNetworkInterface::allAddresses()) if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback()) other = a.toString();
+        if (!other.isEmpty()) QCOMPARE(ask("GET /version HTTP/1.1\r\n\r\n", other), QByteArray("no connection"));
+        QVERIFY(get("/version").startsWith("HTTP/1.1 200"));
+
+        net->setPassword("sesame");
+        QVERIFY(net->lan());
+        QVERIFY(!prefs->value("network/passwordHash").toString().contains("sesame"));
+        const QByteArray good = "Authorization: Basic " + QByteArray("x:sesame").toBase64() + "\r\n";
+        for (const char *path : {"/", "/version", "/v1/macros", "/v1/trigger/next"}) QVERIFY(get(path).startsWith("HTTP/1.1 401"));
+        QCOMPARE(app->liveCue(), -1);
+        QVERIFY(get("/v1/macros", "Authorization: Basic " + QByteArray("x:wrong").toBase64() + "\r\n").startsWith("HTTP/1.1 401"));
+        QTest::qWait(350);
+        QVERIFY(get("/v1/macros", good).startsWith("HTTP/1.1 200"));
+        net->setPassword({});
+        QVERIFY(!net->lan());
+        prefs->setValue("network/lan", false);
+    }
+
+    void networkApiControlsTheShow()
+    {
+        QVERIFY(NetworkApi::instance()->running());
+        auto value = [&](const QByteArray &path) { const QByteArray r = get(path); return QJsonDocument::fromJson("[" + r.mid(r.indexOf("\r\n\r\n") + 4) + "]").array().at(0); };
+        select("Amazing Grace");
+        QVERIFY(get("/v1/presentation/focused/0/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->liveRow(), 0);
+        QVERIFY(value("/v1/status/slide")["current"]["text"].toString().startsWith("Amazing grace"));
+        QCOMPARE(value("/v1/status/layers")["slide"].toBool(), true);
+        const QJsonObject active = value("/v1/presentation/active")["presentation"].toObject();
+        QCOMPARE(active["id"].toObject()["name"].toString(), QString("Amazing Grace"));
+        QCOMPARE(active["total_cues"].toInt(), int(pro::slidesInOrder(*DocStore::instance()->get(lib("Amazing Grace"))).size()));
+        const QByteArray id = active["id"].toObject()["uuid"].toString().toLatin1();
+        QVERIFY(get("/v1/presentation/" + id + "/3/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->liveRow(), 3);
+        QCOMPARE(value("/v1/presentation/slide_index")["presentation_index"]["index"].toInt(), 3);
+        for (const char *bad : {"/99/trigger", "/-1/trigger", "/x/trigger", "/99999999999999/trigger"}) QVERIFY(get("/v1/presentation/" + id + bad).startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/v1/library/Default/It%20Is%20Well/1/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        QCOMPARE(app->liveRow(), 1);
+        QVERIFY(get("/v1/clear/layer/slide").startsWith("HTTP/1.1 204"));
+        QVERIFY(!app->slideLayer());
+
+        QVERIFY(get("/v1/stage/message", {}, "PUT", "\"Wrap up\"").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->property("stageMessage").toString(), QString("Wrap up"));
+        QCOMPARE(value("/v1/stage/message").toString(), QString("Wrap up"));
+        QVERIFY(get("/v1/stage/message", {}, "DELETE").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->property("stageMessage").toString(), QString());
+
+        const QString timer = Timers::instance()->add("Api timer");
+        QVERIFY(get("/v1/timer/Api%20timer/start").startsWith("HTTP/1.1 204"));
+        QVERIFY(Timers::instance()->isRunning(timer));
+        const double before = Timers::instance()->seconds(timer);
+        QVERIFY(get("/v1/timer/" + timer.toLatin1() + "/increment/60").startsWith("HTTP/1.1 204"));
+        QVERIFY(std::abs(Timers::instance()->seconds(timer) - before) > 50);
+        QVERIFY(get("/v1/timer/" + timer.toLatin1() + "/increment/nan").startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/v1/timer/" + timer.toLatin1() + "/stop").startsWith("HTTP/1.1 204"));
+        Timers::instance()->remove(timer);
+
+        // no answer names a file or a folder
+        app->triggerMedia(tmp->filePath("root/Media/red.png"));
+        for (const char *path : {"/", "/version", "/v1/libraries", "/v1/library/0", "/v1/presentation/active", "/v1/presentation/focused", "/v1/presentation/slide_index", "/v1/playlists", "/v1/timers",
+                                 "/v1/timers/current", "/v1/messages", "/v1/props", "/v1/macros", "/v1/looks", "/v1/look/current", "/v1/clear/groups", "/v1/stage/layouts", "/v1/stage/screens", "/v1/stage/layout_map", "/v1/status/slide",
+                                 "/v1/status/layers", "/v1/status/screens", "/v1/status/audience_screens", "/v1/transport/presentation/current", "/v1/transport/audio/time"}) {
+            const QByteArray r = get(path);
+            QVERIFY2(r.startsWith("HTTP/1.1 200"), path);
+            QVERIFY2(!r.contains(tmp->path().toUtf8()) && !r.contains(".pro\"") && !r.contains(".png"), path);
+        }
+        for (const char *path : {"/etc/passwd", "/../../etc/passwd", "/v1/library/..%2f..", "/v1/library/Default/..%2F..%2Fx/trigger", "/v1/", "/v1/status/x", "/v1/look/none/trigger"}) QVERIFY2(get(path).startsWith("HTTP/1.1 404"), path);
+    }
+
+    void networkApiRefusesBadRequests()
+    {
+        // a web page of another site, as <img src> or a simple fetch: no custom header
+        select("Amazing Grace");
+        app->trigger(lib("Amazing Grace"), pro::slidesInOrder(*DocStore::instance()->get(lib("Amazing Grace"))).at(0).cueIndex, 0);
+        for (const QByteArray &extra : {QByteArray(), QByteArray("Sec-Fetch-Site: cross-site\r\n"), QByteArray("Origin: http://evil.example\r\n")})
+            for (const char *path : {"/v1/trigger/next", "/v1/clear/layer/slide", "/v1/macro/0/trigger", "/v1/timers/start"})
+                QVERIFY2(ask("GET " + QByteArray(path) + " HTTP/1.1\r\nHost: 127.0.0.1\r\n" + extra + "\r\n").startsWith("HTTP/1.1 403"), path);
+        QCOMPARE(app->liveRow(), 0);
+        QVERIFY(app->slideLayer());
+        QVERIFY(ask("GET /v1/status/slide HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").startsWith("HTTP/1.1 200"));   // reading needs nothing
+        // the same request with the header, and as the web page sends it
+        QVERIFY(ask("GET /v1/trigger/next HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Ambon-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->liveRow(), 1);
+        const QByteArray page = ask("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: none\r\n\r\n");
+        QVERIFY(page.startsWith("HTTP/1.1 200") && page.contains("'X-Ambon-Request':'1'"));
+        QVERIFY(ask("GET /v1/trigger/previous HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nX-Ambon-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->liveRow(), 0);
+        // with a password: a plain client may leave the header out, a browser may not (it may have the password cached)
+        NetworkApi::instance()->setPassword("sesame");
+        const QByteArray auth = "Authorization: Basic " + QByteArray("x:sesame").toBase64() + "\r\n";
+        QVERIFY(ask("GET /v1/trigger/next HTTP/1.1\r\nHost: 127.0.0.1\r\n" + auth + "\r\n").startsWith("HTTP/1.1 204"));
+        QVERIFY(ask("GET /v1/trigger/next HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: cross-site\r\n" + auth + "\r\n").startsWith("HTTP/1.1 403"));
+        QCOMPARE(app->liveRow(), 1);
+        NetworkApi::instance()->setPassword({});
+        QVERIFY(get("/v1/macros", "Origin: http://evil.example\r\n").startsWith("HTTP/1.1 403"));
+        QVERIFY(get("/v1/macros", "Origin: null\r\n").startsWith("HTTP/1.1 403"));
+        QVERIFY(get("/v1/macros", "Sec-Fetch-Site: cross-site\r\n").startsWith("HTTP/1.1 403"));
+        QVERIFY(get("/v1/macros", "Origin: http://127.0.0.1\r\n").startsWith("HTTP/1.1 200"));
+        QVERIFY(ask("GET /v1/macros HTTP/1.1\r\nHost: evil.example\r\n\r\n").startsWith("HTTP/1.1 403"));   // DNS rebinding
+        QVERIFY(ask("GET /v1/macros HTTP/1.1\r\n\r\n").startsWith("HTTP/1.1 403"));
+        QVERIFY(ask("POST /v1/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: 70000\r\n\r\n").startsWith("HTTP/1.1 413"));
+        for (const char *len : {"-1", "x", "99999999999999999999"}) QVERIFY(ask("POST /v1/x HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + QByteArray(len) + "\r\n\r\n").startsWith("HTTP/1.1 400"));
+        QVERIFY(ask("POST /v1/x HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n").startsWith("HTTP/1.1 400"));
+        QVERIFY(ask("GET / HTTP/1.1\r\nX: " + QByteArray(20000, 'a')).startsWith("HTTP/1.1 431"));
+        QVERIFY(ask("nonsense\r\n\r\n").startsWith("HTTP/1.1 400"));
+        QVERIFY(get("/v1/stage/message", {}, "PUT", "{broken").startsWith("HTTP/1.1 400"));
+        QVERIFY(get("/v1/macros", {}, "PATCH").startsWith("HTTP/1.1 405"));
+        js("settingsWindow.openTab('network')");
+        QTest::qWait(200);
+        shot(win->findChild<QObject *>("cleanUpDialog")->property("parent").value<QQuickItem *>()->window(), "network");
+        js("settingsWindow.close()");
+        Prefs::instance()->setValue("network/enabled", false);
+        QVERIFY(!NetworkApi::instance()->running());
         win->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(win));
     }

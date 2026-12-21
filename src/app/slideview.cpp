@@ -145,8 +145,7 @@ void SlideView::paint(QPainter *p)
     auto *doc = store->get(m_path);
     auto *s = store->slide(m_path, m_cue);
     if (!s) return;
-    if (m_showBackground && !m_textOnly && doc->background().is_enabled() && doc->background().has_color())
-        p->fillRect(r, pro::color(doc->background().color()));
+    if (m_showBackground && !m_textOnly) render::paintBackground(p, r, doc->background());
     render::Context ctx = store->renderContext(m_path);
     ctx.textOnly = m_textOnly;
     ctx.textOverride = m_textColor;

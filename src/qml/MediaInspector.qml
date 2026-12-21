@@ -269,7 +269,7 @@ ScreensToolWindow {
         anchors.centerIn: parent
         width: Math.min(parent.width - 20, 640); height: 320
         modal: true; padding: 8
-        background: Rectangle { color: Theme.panel; border.color: Theme.divider; radius: 6 }
+        background: Rectangle { color: Theme.panel; border.color: Theme.separator; radius: 6 }
         ActionListEditor {
             anchors.fill: parent
             actions: markActions.mark.actions || []

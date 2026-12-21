@@ -13,6 +13,8 @@
 #include "docstore.h"
 #include "livevideo.h"
 #include "slidemedia.h"
+#include "rtf.h"
+#include <QSettings>
 #include "mediacue.h"
 #include "mediaeffects.h"
 #include "mediaengine.h"
@@ -665,6 +667,40 @@ private slots:
         QVERIFY(s->editMask("none").isEmpty());
         s->removeMask(a);
         s->removeMask(b);
+    }
+
+    void stageFileFeed()
+    {
+        QDir().mkpath(g_tmp->filePath("secret"));
+        const QString key = g_tmp->filePath("secret/id_test.txt"), link = g_tmp->filePath("root/linked.txt");
+        QDir().mkpath(g_tmp->filePath("root"));
+        QFile k(key);
+        QVERIFY(k.open(QIODevice::WriteOnly));
+        k.write("PRIVATE");
+        k.close();
+        QFile::link(key, link);
+        bool ok = true;
+        QVERIFY(!StageLayouts::feedText(key, &ok).contains("PRIVATE") && !ok);
+        QVERIFY(!StageLayouts::feedText(link, &ok).contains("PRIVATE") && !ok);       // a link inside the library to a file outside
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", g_tmp->filePath("root/notes.pro"));
+        QVERIFY(!StageLayouts::feedText(g_tmp->filePath("root/notes.pro"), &ok).isEmpty() && !ok);   // not a text file
+        // a layout pointing outside shows the reason, not the file
+        auto *st = StageLayouts::instance();
+        const QString l = st->addLayout("blank", "feed");
+        st->addObject(l, "fileFeed");
+        rv::data::Slide::Element se;
+        StageLayouts::link(&se, "fileFeed");
+        pro::setFileUrl(se.mutable_data_links(0)->mutable_file_feed()->mutable_url(), key);
+        rv::data::Slide s;
+        *s.add_elements() = se;
+        s.mutable_elements(0)->mutable_element()->mutable_text()->set_rtf_data(rtf::replaceText({}, "x").toStdString());
+        StageLayouts::resolve(&s);
+        QVERIFY(!QString::fromStdString(s.elements(0).element().text().rtf_data()).contains("PRIVATE"));
+        // picked by the operator in the editor: readable
+        StageLayouts::setLinkOption(&se, "file", key);
+        QCOMPARE(StageLayouts::feedText(key, &ok), QString("PRIVATE"));
+        QVERIFY(ok);
+        QSettings().remove("stage/feedFolders");
     }
 
     void stageLiveObjects()

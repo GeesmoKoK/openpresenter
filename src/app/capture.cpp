@@ -253,7 +253,7 @@ void Capture::listen(bool on)
         m_taps.clear();
         return;     // the input stays until the next capture: the encoder is still finishing
     }
-    m_soundInput = std::make_unique<QAudioBufferInput>(soundFormat());
+    m_soundInput = std::make_unique<QAudioBufferInput>();   // no fixed format: with one, Qt 6.10 refused every buffer
     m_session.setAudioBufferInput(m_soundInput.get());
     m_recorder.setAudioSampleRate(48000);
     m_recorder.setAudioChannelCount(2);

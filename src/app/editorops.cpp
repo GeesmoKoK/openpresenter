@@ -586,6 +586,12 @@ void EditorOps::refresh()
     if (auto *d = doc()) {
         p["pres.bg.enable"] = d->background().is_enabled();
         p["pres.bg.color"] = d->background().has_color() ? pro::color(d->background().color()) : QColor(Qt::black);
+        if (const auto &g = d->background().gradient(); d->background().has_gradient()) {
+            p["pres.bg.type"] = 1;
+            p["pres.bg.angle"] = g.angle();
+            p["pres.bg.c0"] = g.stops_size() ? pro::color(g.stops(0).color()) : QColor(Qt::black);
+            p["pres.bg.c1"] = g.stops_size() > 1 ? pro::color(g.stops(g.stops_size() - 1).color()) : QColor(Qt::black);
+        } else p["pres.bg.type"] = 0;
         p["pres.category"] = QString::fromStdString(d->category());
         p["pres.notes"] = QString::fromStdString(d->notes());
         const auto &c = d->ccli();
@@ -636,6 +642,8 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se) const
     p["grad.length"] = g.length() > 0 ? g.length() : 1.0;
     p["grad.c0"] = g.stops_size() ? pro::color(g.stops(0).color()) : QColor(Qt::black);
     p["grad.c1"] = g.stops_size() > 1 ? pro::color(g.stops(g.stops_size() - 1).color()) : QColor(Qt::white);
+    p["grad.count"] = std::max(2, g.stops_size());
+    for (int i = 0; i < g.stops_size(); ++i) { p[QString("grad.s%1").arg(i)] = pro::color(g.stops(i).color()); p[QString("grad.p%1").arg(i)] = g.stops(i).position(); }
     p["blur.amount"] = f.backgroundeffect().backgroundblur().blur_amount();
     p["blur.saturation"] = f.backgroundeffect().backgroundblur().saturation();
     const auto &dr = drawingOf(f.media());
@@ -842,6 +850,18 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
         else if (k == "grad.c0" || k == "grad.c1") {
             while (g->stops_size() < 2) { auto *st = g->add_stops(); st->set_position(g->stops_size() - 1); st->set_blend_point(0.5); }
             pro::setColor(g->mutable_stops(k == "grad.c0" ? 0 : g->stops_size() - 1)->mutable_color(), v.value<QColor>());
+        }
+        else if (k == "grad.add") {   // a new stop halfway between the last two
+            while (g->stops_size() < 2) { auto *st = g->add_stops(); st->set_position(g->stops_size() - 1); st->set_blend_point(0.5); }
+            auto *st = g->mutable_stops()->Add();
+            *st = g->stops(g->stops_size() - 2);
+            st->set_position((g->stops(g->stops_size() - 3).position() + st->position()) / 2);
+            g->mutable_stops()->SwapElements(g->stops_size() - 1, g->stops_size() - 2);
+        }
+        else if (k == "grad.remove" && g->stops_size() > 2 && v.toInt() > 0 && v.toInt() < g->stops_size()) g->mutable_stops()->erase(g->mutable_stops()->begin() + v.toInt());
+        else if (const int i = k.mid(6).toInt(); k.size() > 6 && (k[5] == 's' || k[5] == 'p') && i >= 0 && i < g->stops_size()) {
+            if (k[5] == 's') pro::setColor(g->mutable_stops(i)->mutable_color(), v.value<QColor>());
+            else g->mutable_stops(i)->set_position(std::clamp(v.toDouble(), 0.0, 1.0));
         }
     }
     else if (k == "blur.amount") e.mutable_fill()->mutable_backgroundeffect()->mutable_backgroundblur()->set_blur_amount(v.toDouble());
@@ -1079,6 +1099,25 @@ void EditorOps::setPresProp(const QString &k, const QVariant &v)
     auto *d = doc();
     auto str = [&] { return v.toString().toStdString(); };
     if (k == "bg.enable") d->mutable_background()->set_is_enabled(v.toBool());
+    else if (k == "bg.type") {
+        auto *b = d->mutable_background();
+        if (v.toInt() == 1 && !b->has_gradient()) {   // colour to black
+            const auto c = b->has_color() ? b->color() : rv::data::Color();
+            auto *g = b->mutable_gradient();
+            g->set_type(Graphics::Gradient::TYPE_LINEAR);
+            g->set_angle(90);
+            g->set_length(1);
+            for (int i = 0; i < 2; ++i) { auto *st = g->add_stops(); st->set_position(i); st->set_blend_point(0.5); st->mutable_color()->set_alpha(1); }
+            *g->mutable_stops(0)->mutable_color() = c;
+            g->mutable_stops(0)->mutable_color()->set_alpha(1);
+        } else if (v.toInt() == 0 && !b->has_color()) pro::setColor(b->mutable_color(), b->gradient().stops_size() ? pro::color(b->gradient().stops(0).color()) : QColor(Qt::black));
+    }
+    else if (k == "bg.angle") d->mutable_background()->mutable_gradient()->set_angle(v.toDouble());
+    else if (k == "bg.c0" || k == "bg.c1") {
+        auto *g = d->mutable_background()->mutable_gradient();
+        while (g->stops_size() < 2) { auto *st = g->add_stops(); st->set_position(g->stops_size() - 1); st->set_blend_point(0.5); }
+        pro::setColor(g->mutable_stops(k == "bg.c0" ? 0 : g->stops_size() - 1)->mutable_color(), v.value<QColor>());
+    }
     else if (k == "bg.color") { d->mutable_background()->set_is_enabled(true); pro::setColor(d->mutable_background()->mutable_color(), v.value<QColor>()); }
     else if (k == "category") d->set_category(str());
     else if (k == "notes") d->set_notes(str());
@@ -1543,7 +1582,7 @@ void EditorSlideView::paint(QPainter *p)
     Slide shown = ps->base_slide();
     if (StageLayouts::linked(shown)) StageLayouts::resolve(&shown, false, true);
     const Slide &s = shown;
-    if (doc->background().is_enabled() && doc->background().has_color()) p->fillRect(r, pro::color(doc->background().color()));
+    render::paintBackground(p, r, doc->background());
     const QSizeF size = render::slideSize(s);
     render::Context ctx = store->renderContext(ops->path());
     p->save();

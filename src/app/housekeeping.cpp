@@ -54,7 +54,7 @@ bool LibraryOps::writePdf(const QString &path, const QString &dest, int perPage)
         p.setPen(Qt::black);
         if (!k) p.drawText(QRectF(0, 0, W, head), Qt::AlignLeft | Qt::AlignTop, DocStore::instance()->name(path));
         const QRectF r((k % cols) * (w + gap), head + (k / cols) * cell, w, h);
-        p.fillRect(r, doc->background().is_enabled() && doc->background().has_color() ? pro::color(doc->background().color()) : QColor(Qt::black));
+        if (!render::paintBackground(&p, r, doc->background())) p.fillRect(r, Qt::black);
         if (const auto *s = pro::slideOf(doc->cues(rows[i].cueIndex))) {
             p.save();
             p.setClipRect(r);

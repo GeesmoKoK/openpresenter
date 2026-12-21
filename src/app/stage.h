@@ -54,6 +54,9 @@ public:
     static bool linked(const rv::data::Slide &s);
     static void resolve(rv::data::Slide *s, bool flash = false, bool sample = false, QVector<Extra> *extras = nullptr);
     static void link(rv::data::Slide::Element *e, const QString &kind);      // replaces the data link; "" removes it
+    // Text of a "Text File" object, or why it is not shown. Layouts come from anywhere: only text files (.txt .csv .json .xml,
+    // 64 KiB) under the library, the media folders or a folder the operator picked in the editor on this computer are read.
+    static QString feedText(const QString &file, bool *ok = nullptr);
     static bool setLinkOption(rv::data::Slide::Element *e, const QString &key, const QVariant &v); // timer, triggers, format
 
 signals:

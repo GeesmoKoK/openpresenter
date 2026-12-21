@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QSettings>
 #include <QPainter>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -428,8 +429,36 @@ bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const Q
             else if (dl.has_audio_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_audio_countdown()->mutable_color_triggers());
     }
     else if (key == "format") link(&DL::has_clock_text, &DL::mutable_clock_text)->set_clock_format_string(v.toString().toStdString());
+    else if (key == "file") {   // picked by the operator: its folder may be read from now on, on this computer only
+        const QUrl u(v.toString());
+        const QString f = u.isLocalFile() ? u.toLocalFile() : v.toString();
+        pro::setFileUrl(link(&DL::has_file_feed, &DL::mutable_file_feed)->mutable_url(), f);
+        const QString dir = QFileInfo(QFileInfo(f).canonicalFilePath()).path();
+        QSettings s;
+        QStringList l = s.value("stage/feedFolders").toStringList();
+        if (!QFileInfo(f).canonicalFilePath().isEmpty() && !l.contains(dir)) s.setValue("stage/feedFolders", l << dir);
+    }
     else return false;
     return true;
+}
+
+QString StageLayouts::feedText(const QString &file, bool *ok)
+{
+    if (ok) *ok = false;
+    const QString real = QFileInfo(file).canonicalFilePath();   // symlinks resolved
+    if (real.isEmpty() || !QFileInfo(real).isFile()) return tr("Text file not found");
+    if (!QStringList{"txt", "csv", "json", "xml"}.contains(QFileInfo(real).suffix().toLower())) return tr("Only .txt, .csv, .json and .xml files are shown");
+    QStringList roots = DocStore::instance()->mediaDirs() + QSettings().value("stage/feedFolders").toStringList();
+    roots << AppController::instance()->proRoot();
+    const bool inside = std::any_of(roots.cbegin(), roots.cend(), [&](const QString &r) {
+        const QString c = QFileInfo(r).canonicalFilePath();
+        return !c.isEmpty() && real.startsWith(c.endsWith('/') ? c : c + '/');
+    });
+    if (!inside) return tr("Text file refused: pick it in the editor, or put it in the library or a media folder");
+    QFile f(real);
+    if (!f.open(QIODevice::ReadOnly)) return tr("Text file cannot be read");
+    if (ok) *ok = true;
+    return QString::fromUtf8(f.read(64 * 1024)).trimmed();
 }
 
 // ---------------------------------------------------------------- live data
@@ -584,8 +613,7 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
         }
         else if (kind == "presentationNotes") { if (li.doc) text = QString::fromStdString(li.doc->notes()); }
         else if (kind == "fileFeed") {
-            QFile f(pro::resolveUrl(dl->file_feed().url()));
-            if (QFileInfo(f).isFile() && f.open(QIODevice::ReadOnly)) text = QString::fromUtf8(f.read(64 * 1024)).trimmed();
+            text = feedText(pro::resolveUrl(dl->file_feed().url()));
         }
         else if (kind == "currentNotes") text = slideTextOf(li.path, li.cue, true);
         else if (kind == "nextNotes") text = slideTextOf(li.path, li.next, true);
@@ -751,7 +779,7 @@ void StageView::paint(QPainter *p)
                 const QSizeF ss = render::slideSize(sl->base_slide());
                 const double f = std::min(x.r.width() / ss.width(), x.r.height() / ss.height());
                 const QRectF r(x.r.center().x() - ss.width() * f / 2, x.r.center().y() - ss.height() * f / 2, ss.width() * f, ss.height() * f);
-                if (li.doc && li.doc->background().is_enabled() && li.doc->background().has_color()) p->fillRect(r, pro::color(li.doc->background().color()));
+                if (li.doc) render::paintBackground(p, r, li.doc->background());
                 render::paintSlide(p, r, sl->base_slide(), ctx);
             }
             p->setPen(QPen(x.kind == "currentSlide" ? QColor("#F5A623") : QColor("#555"), 2));

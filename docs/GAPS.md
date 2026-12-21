@@ -4,16 +4,16 @@ Remove a line only when the feature works in the running app and has a check. Do
 
 ## A. Slide rendering and editor
 - [x] Text drawn: line spacing (multiple/exact/min/max), before/after, lists, tab stops, superscript/subscript, underline styles, small/title/start caps
-- [ ] Text fills: gradient, cut-out, media; line background; text shadow blur
-- [ ] Shapes: gradients with >2 stops, feather, shadow blur, background blur/invert, custom media scaling
+- [x] Text fills: gradient, cut-out, media; line background; text shadow blur (one fill per text box, not per range; the inspector edits two gradient stops for text)
+- [x] Shapes: gradients with >2 stops (stop list in the inspector), feather, shadow blur, background blur/invert, custom media scaling (background blur/invert sees only the slide's own objects, not the media layers under it)
 - [x] Builds and reveal-by-line play in Show mode (preview + outputs), in/out, order, delays (3D effects such as cube and flip are approximated by scaling)
 - [ ] Text animated by character, word or line (falls back to the build's own effect)
-- [ ] Scrolling text and ticker motion
+- [x] Scrolling text and ticker motion (speed unit guessed: rate 1.0 = 500 slide units/s)
 - [x] Chords drawn above text, transposed to the user key, as names, numbers, numerals or do-re-mi; set at the cursor in the editor; chord chart on stage (slide chords or an image)
 - [ ] PDF chord charts (needs the Qt PDF module)
-- [ ] Linked Text (timer, clock, slide text, group name...), object visibility conditions
+- [x] Linked Text (timer, clock, slide text, group name...), object visibility conditions (RSS feeds and message text links are not filled)
 - [x] Theme Editor, applying a theme to a presentation or slide (toolbar picker, slide menu), theme for new slides and presentations
-- [ ] Copy/Paste Text Style, Paste and Match Style, presentation gradient background
+- [x] Copy/Paste Text Style, Paste and Match Style, presentation gradient background
 
 ## B. Media, live video and outputs
 - [x] Live video inputs (Qt camera capture): bin list, layer, slide action, Clear Live Video (checked with the built-in test signal, never with a real camera)
@@ -24,9 +24,10 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Video-to-video crossfade; missing transitions (page curl, ripple, mosaic, blur...), fade colour; UI for per-slide transition
 - [x] Video fill in slide elements (poster in thumbnails and editor, plays on air; also in props and messages)
 - [x] Look alternate theme; free-form mask editor; stage objects (capture status and colour, playback markers, auto-advance, timeline timecode)
-- [ ] Playback markers of audio and announcements on stage; actions attached to a marker (kept, not run)
-- [x] Capture to disk (QMediaRecorder), picture only
-- [ ] Capture: sound, RTMP, ProRes/HAP, and capturing while the main window is minimized
+- [x] Actions attached to a playback marker run when the video passes it (marker Actions… in the media inspector)
+- [ ] Playback markers of audio and announcements on stage (no audio cue has markers to edit yet)
+- [x] Capture to disk (QMediaRecorder), with the sound of the Media and Audio layers (AAC; checked by recording a tone in the tests, not by listening)
+- [ ] Capture: RTMP, ProRes/HAP, sound of videos inside slides, and capturing while the main window is minimized
 - [x] Presentation timeline (record and play back), also for announcements
 - [ ] Timeline chasing an incoming timecode (LTC/MTC)
 - [ ] NDI/SDI/Syphon: need proprietary SDKs or hardware. Out of reach here; listed disabled, with the reason
@@ -34,15 +35,15 @@ Remove a line only when the feature works in the running app and has a check. Do
 ## C. Workflow
 - [x] Hot keys for slides, groups, playlists; Key Mappings window (menu commands, macros, props, timers, groups, clear groups)
 - [x] Settings that are saved but have no effect (the ones without an engine behind them were removed)
-- [ ] Action types with no handler (background, mediaBinPlaylist, multiScreen, communication/MIDI...), Action Palette
+- [x] Action types with no handler (background, mediaBinPlaylist, multiScreen, communication/MIDI...), Action Palette. Audio Input, Background, Multi Screen and External Presentation actions are kept in files but marked "(not supported)"; MIDI out is Linux only and never tried on hardware
 - [x] Timers colour triggers; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
 - [x] Playlists: media items, hot keys, folder reload without restart
 - [x] Bible: several translations per slide, theme, red-letter text, USFM
-- [ ] Import: pptx images and backgrounds, .pro6 images/shapes/hot keys
+- [x] Import: pptx images and backgrounds, .pro6 images/shapes/hot keys (checked by test_library only)
 - [x] Reflow keeps slides without text (a line "---")
-- [ ] Print, Clean Up Media, collapsed sidebar, menu items without action (Help, Reveal in Library, Clear Announcements...)
-- [ ] Network API (/v1 REST) and remote control
-- [ ] README with Linux/macOS/Windows build steps; `file://` + path concatenation breaks on Windows (use QUrl::fromLocalFile)
+- [x] Print (PDF, printed from the system viewer), Clean Up Media (lists, asks, moves to trash), collapsed sidebar, menu items without action; Copy/Paste Text Style, Paste and Match Style
+- [x] Network API (/v1 REST) and a web control page; off by default, 127.0.0.1 unless LAN access + password, commands need X-Ambon-Request. Not done: TCP/IP API, chunked streams, thumbnails, Remote/Stage App protocols, Network Link
+- [x] README with Linux/macOS/Windows build steps (macOS/Windows not tried); no `"file://" + path` left
 - [x] End-to-end tests driving the real app on the fixtures (tests/test_e2e.cpp, ctest "e2e")
 
 ## Never verified

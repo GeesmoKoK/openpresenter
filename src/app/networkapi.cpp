@@ -43,7 +43,7 @@ button{background:#3a3a3c;color:#eee;border:0;border-radius:8px;padding:12px 16p
 <div id="clear"></div><h2>Presentation</h2><div id="slides"></div><h2>Macros</h2><div id="macros"></div><h2>Props</h2><div id="props"></div><h2>Messages</h2><div id="messages"></div><h2>Timers</h2><div id="timers"></div><h2>Looks</h2><div id="looks"></div>
 <script>
 const $=i=>document.getElementById(i),err=t=>$('err').textContent=t||'';
-const api=async(u,o)=>{const r=await fetch('/v1/'+u,o);if(!r.ok)throw new Error(r.status);return r.status==204?null:r.json()};
+const api=async(u,o)=>{const r=await fetch('/v1/'+u,{...o,headers:{'X-Ambon-Request':'1'}});if(!r.ok)throw new Error(r.status);return r.status==204?null:r.json()};
 const go=u=>api(u).then(load).catch(e=>err('Not done ('+e.message+')'));
 const btn=(p,t,u,on)=>{const b=document.createElement('button');b.textContent=t;b.className=on?'on':'';b.onclick=()=>go(u);p.append(b)};
 document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>go(b.dataset.u));
@@ -218,6 +218,15 @@ Reply NetworkApi::handle(const QByteArray &head, const QByteArray &body)
     if (path.isEmpty()) return line[0] == "GET" ? Reply{200, kPage, "text/html"} : fail(405, "GET only");
     if (path == QStringList{"version"}) return {200, QJsonDocument(QJsonObject{{"name", Prefs::instance()->value("network/name", "Ambón").toString()}, {"platform", QSysInfo::productType()}, {"host_description", "Ambón " + Prefs::instance()->version()}, {"api_version", "v1"}}).toJson(QJsonDocument::Compact)};
     if (path.takeFirst() != "v1" || path.isEmpty()) return fail(404, "not found");
+    // Commands need a header that a page of another site cannot add without a CORS preflight, which is never answered:
+    // otherwise <img src="http://127.0.0.1:50001/v1/trigger/next"> on any web page would run them. With a password, a client
+    // that is clearly not a browser (no Origin, no Sec-Fetch-Site) may leave it out. Read-only GETs need nothing more.
+    static const QSet<QString> verbs{"trigger", "clear", "next", "previous", "start", "stop", "reset", "play", "pause", "go_to_end",
+                                     "skip_backward", "skip_forward", "increment", "find_my_mouse", "layout"};
+    bool changes = line[0] != "GET";
+    for (const QString &s : path) changes = changes || verbs.contains(s);
+    const bool browser = header(head, "origin") || header(head, "sec-fetch-site");
+    if (changes && header(head, "x-ambon-request") != QByteArray("1") && (!hasPassword() || browser)) return fail(403, "commands need the header X-Ambon-Request: 1");
     return route(line[0], path, body);
 }
 

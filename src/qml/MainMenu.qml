@@ -17,6 +17,7 @@ MenuBar {
     property var commands: []
     signal keyMappingsRequested()
     signal printRequested()
+    signal networkSettingsRequested()
     signal actionPaletteRequested()
     function collect(menu, prefix, out) {
         for (let i = 0; i < menu.count; ++i) {
@@ -194,6 +195,7 @@ MenuBar {
         Action { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; enabled: !mb.editMode; onTriggered: CalendarSchedule.openWindow() }
         Action { text: qsTr("Action Palette"); shortcut: "Alt+C"; onTriggered: mb.actionPaletteRequested() }
         Action { text: qsTr("Test Patterns"); onTriggered: Screens.openWindow("testPatterns") }
+        Action { text: qsTr("Web Control"); onTriggered: NetworkApi.running ? Qt.openUrlExternally(NetworkApi.url) : mb.networkSettingsRequested() }
     }
     EditorMenu { enabled: mb.editMode; onCommand: (c) => mb.editCommand(c) }
     Menu {

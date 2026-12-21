@@ -7,6 +7,7 @@
 #include <QVector>
 #include <functional>
 #include "slide.pb.h"
+#include "background.pb.h"
 
 class QPainter;
 class QTextDocument;
@@ -53,5 +54,7 @@ QPainterPath shapePath(const rv::data::Graphics::Path &path, const QRectF &r);
 // Loads and lays out a text as it is drawn (list markers, line heights, tab stops), in slide units.
 void layoutText(const rv::data::Graphics::Text &t, QTextDocument *doc, double width);
 QSizeF slideSize(const rv::data::Slide &slide);
+// A presentation background (colour or gradient) when enabled; returns false when nothing was painted.
+bool paintBackground(QPainter *p, const QRectF &r, const rv::data::Background &b);
 
 } // namespace render

@@ -48,6 +48,7 @@ ApplicationWindow {
         onAboutRequested: about.open()
         showKeys: win.showKeys
         onKeyMappingsRequested: keyMappings.show()
+        onNetworkSettingsRequested: settingsWindow.openTab("network")
         onPrintRequested: printer.ask(App.selectedPath)
         onActionPaletteRequested: palette.show()
     }
