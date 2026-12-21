@@ -1,36 +1,39 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
-import Qt.labs.folderlistmodel
 import Ambon
 
-// Media Bin (SPEC §1.8): outline (media folders) + grid of media cues + footer.
+// Media Bin (SPEC §1.8): outline (video inputs, playlists, folders, smart playlists) + grid or list of cues + footer.
 Rectangle {
     id: root
     color: Theme.window
     property real thumb: 150
-    property string folder: "file://" + App.proRoot + "/Media"
     property string filter: ""
+    property bool outlineOpen: true
+    property bool listView: false
+    property bool inputs: false                 // the Video Inputs playlist is selected
+    property int selected: -1
+    readonly property var playlist: MediaPlaylists.playlists.find(p => p.uuid === MediaPlaylists.current) || null
+    readonly property var shown: MediaPlaylists.items.filter(i => !root.filter || i.name.toLowerCase().indexOf(root.filter.toLowerCase()) >= 0)
+    Settings { category: "mediaBin"; property alias thumb: root.thumb; property alias list: root.listView; property alias outline: root.outlineOpen }
 
-    FolderListModel {
-        id: files
-        folder: root.folder
-        nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.bmp", "*.webp", "*.tif", "*.tiff", "*.heic",
-                      "*.mp4", "*.mov", "*.m4v", "*.avi", "*.mkv", "*.webm", "*.mpg", "*.wmv"]
-        showDirs: false
-        caseSensitive: false
-    }
-    FolderListModel {
-        id: dirs
-        folder: "file://" + App.proRoot + "/Media"
-        showFiles: false
-    }
+    function time(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
+    function poster(c) { if (MediaThumbs.revision < 0 || !c.file) return ""; return MediaThumbs.thumb(c.file) }
+    function duration(c) { if (MediaThumbs.revision < 0 || !c.video || !c.file) return ""; const d = MediaThumbs.info(c.file).duration; return d > 0 ? time(d) : "" }
+    function isLive(c) { return !!c.uuid && MediaEngine.current.uuid === c.uuid }
+    function inspect(index) { inspector.path = ""; inspector.index = index; inspector.show(); inspector.raise() }
+    function rename(target, name) { renameDialog.target = target; renameField.text = name; renameDialog.open(); renameField.forceActiveFocus(); renameField.selectAll() }
 
     SplitView {
         anchors.fill: parent
         handle: Rectangle { implicitWidth: 1; color: Theme.separator }
+
+        // outline
         Rectangle {
-            SplitView.preferredWidth: 180
+            SplitView.preferredWidth: 180; SplitView.minimumWidth: 120
+            visible: root.outlineOpen
             color: Theme.panel
             ColumnLayout {
                 anchors.fill: parent
@@ -40,81 +43,251 @@ Rectangle {
                     Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Media"); color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold }
                 }
                 ListView {
+                    id: outline
+                    objectName: "mediaOutline"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
-                    model: [{ name: qsTr("Video Inputs"), url: "", iconName: "livevideo" }, { name: qsTr("Media"), url: "file://" + App.proRoot + "/Media", iconName: "folder" }]
-                        .concat(Array.from({ length: dirs.count }, (_, i) => ({ name: dirs.get(i, "fileName"), url: dirs.get(i, "fileUrl").toString(), iconName: "playlist" })))
+                    model: [{ uuid: "inputs", name: qsTr("Video Inputs"), depth: 0, count: LiveVideo.inputs.length }].concat(MediaPlaylists.playlists)
                     delegate: Rectangle {
-                        width: ListView.view.width; height: Theme.rowHeight
-                        color: root.folder === modelData.url ? Theme.select : "transparent"
-                        Icon { id: fi; name: modelData.iconName; size: 14; x: 10; anchors.verticalCenter: parent.verticalCenter; color: Theme.textDim }
-                        Text { anchors.left: fi.right; anchors.leftMargin: 6; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body }
-                        MouseArea { anchors.fill: parent; onClicked: if (modelData.url) root.folder = modelData.url }
+                        id: prow
+                        required property var modelData
+                        readonly property bool isInputs: modelData.uuid === "inputs"
+                        width: outline.width; height: Theme.rowHeight
+                        color: isInputs ? (root.inputs ? Theme.select : "transparent") : !root.inputs && MediaPlaylists.current === modelData.uuid ? Theme.select : "transparent"
+                        Row {
+                            x: 8 + prow.modelData.depth * 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                            Icon { visible: prow.modelData.folder === true; name: "chevron"; size: 11; rotation: prow.modelData.expanded ? 0 : -90; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+                            Icon { name: prow.isInputs ? "livevideo" : prow.modelData.folder || prow.modelData.smart ? "folder" : "playlist"; size: 14; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: prow.modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: Math.min(implicitWidth, outline.width - 70 - prow.modelData.depth * 12) }
+                        }
+                        Text { visible: !prow.modelData.folder; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: prow.modelData.count; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: (e) => {
+                                if (prow.isInputs) { root.inputs = true; return }
+                                if (e.button === Qt.RightButton) { plMenu.item = prow.modelData; plMenu.popup(); return }
+                                if (prow.modelData.folder) MediaPlaylists.toggleExpanded(prow.modelData.uuid)
+                                else { root.inputs = false; root.selected = -1; MediaPlaylists.current = prow.modelData.uuid }
+                            }
+                        }
+                        DropArea {   // a cue dragged from the grid moves to this playlist; files are imported into it
+                            anchors.fill: parent
+                            enabled: !prow.isInputs && !prow.modelData.folder
+                            onDropped: (d) => {
+                                if (d.formats.indexOf("application/x-ambon-media") >= 0) MediaPlaylists.moveToPlaylist(Number(d.getDataAsString("application/x-ambon-media")), prow.modelData.uuid)
+                                else if (d.hasUrls) { MediaPlaylists.current = prow.modelData.uuid; root.inputs = false; MediaPlaylists.addFiles(d.urls) }
+                            }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.select; border.width: parent.containsDrag ? 2 : 0 }
+                        }
                     }
                 }
             }
         }
+
         ColumnLayout {
             spacing: 0
-            GridView {
-                id: grid
-                objectName: "mediaGrid"
+            LiveVideoGrid { visible: root.inputs; Layout.fillWidth: true; Layout.fillHeight: true; thumb: root.thumb }
+
+            Item {
+                visible: !root.inputs
                 Layout.fillWidth: true; Layout.fillHeight: true
-                clip: true
-                leftMargin: 8; topMargin: 8
-                cellWidth: root.thumb + 8
-                cellHeight: root.thumb * 9 / 16 + 26
-                model: files
-                ScrollBar.vertical: ScrollBar {}
-                delegate: Item {
-                    width: grid.cellWidth; height: grid.cellHeight
-                    visible: !root.filter || fileName.toLowerCase().indexOf(root.filter.toLowerCase()) >= 0
-                    readonly property bool isVideo: App.isVideoFile(fileUrl.toString())
-                    readonly property bool live: App.mediaSource === fileUrl.toString()
-                    Rectangle {
-                        id: th
-                        width: root.thumb; height: root.thumb * 9 / 16
-                        color: "black"
-                        border.width: live ? 3 : 0
-                        border.color: Theme.live
-                        Image {
-                            anchors.fill: parent; anchors.margins: th.border.width
-                            source: isVideo ? "" : fileUrl
-                            sourceSize.width: 320
-                            asynchronous: true
-                            fillMode: Image.PreserveAspectFit
-                        }
-                        Icon { visible: isVideo; anchors.centerIn: parent; name: "video"; size: 28; color: Theme.textDim }
-                    }
-                    Text { anchors.top: th.bottom; anchors.topMargin: 3; width: root.thumb; text: fileBaseName; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
-                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                onClicked: (e) => { if (e.button === Qt.RightButton) { scalingMenu.file = fileUrl.toString(); scalingMenu.popup() } else App.triggerMedia(fileUrl.toString(), isVideo) } }
+                DropArea {
+                    id: drop
+                    anchors.fill: parent
+                    onDropped: (d) => { if (d.hasUrls && d.formats.indexOf("application/x-ambon-media") < 0) MediaPlaylists.addFiles(d.urls) }
                 }
-                Text { anchors.centerIn: parent; visible: files.count === 0; text: qsTr("Drag images and videos here\n(%1)").arg(App.proRoot + "/Media"); color: Theme.textDisabled; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Theme.body }
+                GridView {
+                    id: grid
+                    objectName: "mediaGrid"
+                    anchors.fill: parent
+                    clip: true
+                    leftMargin: 8; topMargin: 8
+                    readonly property bool rows: root.listView
+                    cellWidth: rows ? width - 16 : root.thumb + 8
+                    cellHeight: rows ? 40 : root.thumb * 9 / 16 + 26
+                    model: root.shown
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: Item {
+                        id: cell
+                        required property var modelData
+                        readonly property bool live: root.isLive(modelData)
+                        width: grid.cellWidth; height: grid.cellHeight
+                        Drag.dragType: Drag.Automatic
+                        Drag.active: dragger.active
+                        Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+                        Drag.mimeData: ({ "application/x-ambon-media": String(modelData.index) })
+                        Rectangle {
+                            id: th
+                            width: grid.rows ? 64 : root.thumb; height: grid.rows ? 36 : root.thumb * 9 / 16
+                            color: cell.modelData.missing ? Theme.control : "black"
+                            border.width: cell.live ? 3 : root.selected === cell.modelData.index ? 1 : 0
+                            border.color: cell.live ? Theme.live : Theme.select
+                            Image {
+                                id: pic
+                                anchors.fill: parent; anchors.margins: th.border.width
+                                source: cell.modelData.missing ? "" : root.poster(cell.modelData)
+                                sourceSize.width: 480
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectFit
+                            }
+                            Icon { visible: cell.modelData.video === true && pic.status !== Image.Ready; anchors.centerIn: parent; name: "video"; size: 24; color: Theme.textDim }
+                            Text { visible: cell.modelData.missing === true; anchors.centerIn: parent; text: "?"; color: Theme.textDim; font.pixelSize: 26; font.bold: true }
+                            Rectangle {
+                                visible: !grid.rows && durText.text.length > 0
+                                anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                                width: durText.implicitWidth + 6; height: 14; radius: 2; color: "#B0000000"
+                                Text { id: durText; anchors.centerIn: parent; text: root.duration(cell.modelData); color: "white"; font.pixelSize: 9 }
+                            }
+                            Rectangle {   // foreground cues carry a tag
+                                visible: !grid.rows && cell.modelData.foreground === true
+                                anchors { left: parent.left; top: parent.top; margins: 4 }
+                                width: 16; height: 14; radius: 2; color: Theme.media
+                                Text { anchors.centerIn: parent; text: "F"; color: "white"; font.pixelSize: 9; font.bold: true }
+                            }
+                        }
+                        Text {
+                            x: grid.rows ? th.width + 10 : 0; y: grid.rows ? (36 - height) / 2 : th.height + 3
+                            width: grid.rows ? parent.width - 330 : root.thumb
+                            text: cell.modelData.name; color: Theme.text; font.pixelSize: grid.rows ? Theme.body : Theme.small; elide: Text.ElideMiddle
+                            horizontalAlignment: grid.rows ? Text.AlignLeft : Text.AlignHCenter
+                        }
+                        Row {   // list view columns
+                            visible: grid.rows
+                            anchors { right: parent.right; rightMargin: 12; verticalCenter: th.verticalCenter }
+                            Text { width: 90; text: cell.modelData.foreground ? qsTr("Foreground") : qsTr("Background"); color: Theme.textDim; font.pixelSize: Theme.small }
+                            Text { width: 90; text: { if (MediaThumbs.revision < 0 || !cell.modelData.file) return ""; const i = MediaThumbs.info(cell.modelData.file); return i.width > 0 ? i.width + " × " + i.height : "" } color: Theme.textDim; font.pixelSize: Theme.small }
+                            Text { width: 50; text: root.duration(cell.modelData); color: Theme.textDim; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
+                        }
+                        DragHandler { id: dragger; target: null; onActiveChanged: if (active) root.selected = cell.modelData.index }
+                        TapHandler {
+                            acceptedButtons: Qt.LeftButton
+                            onTapped: { root.selected = cell.modelData.index; if (!cell.modelData.missing) MediaPlaylists.trigger(cell.modelData.index) }
+                        }
+                        TapHandler { acceptedButtons: Qt.RightButton; onTapped: { root.selected = cell.modelData.index; cueMenu.cue = cell.modelData; cueMenu.popup() } }
+                        DropArea {   // reorder
+                            anchors.fill: parent
+                            enabled: root.filter === ""
+                            keys: []
+                            onDropped: (d) => {
+                                if (d.formats.indexOf("application/x-ambon-media") >= 0) MediaPlaylists.moveItem(Number(d.getDataAsString("application/x-ambon-media")), cell.modelData.index)
+                                else if (d.hasUrls) MediaPlaylists.addFiles(d.urls, cell.modelData.index)
+                            }
+                            Rectangle { visible: parent.containsDrag; width: 2; height: th.height; color: Theme.select }
+                        }
+                    }
+                    Text {
+                        anchors.centerIn: parent; visible: grid.count === 0
+                        text: root.filter ? qsTr("No media matches “%1”").arg(root.filter) : qsTr("Drag images and videos here")
+                        color: Theme.textDisabled; font.pixelSize: Theme.body
+                    }
+                    Keys.onDeletePressed: if (root.selected >= 0) MediaPlaylists.removeItem(root.selected)
+                }
+                Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.select; border.width: drop.containsDrag ? 2 : 0 }
             }
+
+            // footer
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: Theme.footerHeight; color: Theme.toolbar
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8
-                    ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24 }
+                    ToolButtonPP { iconName: "playlist"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.outlineOpen; onClicked: root.outlineOpen = !root.outlineOpen; ToolTip.text: qsTr("Playlists") }
+                    ToolButtonPP {
+                        objectName: "mediaAdd"
+                        iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; ToolTip.text: qsTr("Add")
+                        onClicked: root.inputs ? inputDialog.edit("") : addMenu.popup()
+                        Menu {
+                            id: addMenu
+                            MenuItem { text: qsTr("Import Media…"); onTriggered: fileDialog.open() }
+                            MenuSeparator {}
+                            MenuItem { text: qsTr("New Playlist"); onTriggered: { root.inputs = false; const u = MediaPlaylists.createPlaylist(""); root.rename(u, qsTr("New Playlist")) } }
+                            MenuItem { text: qsTr("New Playlist Folder"); onTriggered: { const u = MediaPlaylists.createPlaylist("", "folder"); root.rename(u, qsTr("New Folder")) } }
+                            MenuItem { text: qsTr("New Smart Playlist…"); onTriggered: folderDialog.open() }
+                            MenuSeparator {}
+                            MenuItem { text: qsTr("Add Video Input…"); onTriggered: { root.inputs = true; inputDialog.edit("") } }
+                        }
+                    }
                     TransitionButton { objectName: "mediaTransition"; which: "media" }
-                    Text { text: qsTr("Dissolve  1.0s"); color: Theme.textDim; font.pixelSize: Theme.small }
+                    Text { text: Transitions.media.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
+                    Text { visible: MediaPlaylists.importing > 0; text: qsTr("Importing %1…").arg(MediaPlaylists.importing); color: Theme.live; font.pixelSize: Theme.small }
                     Item { Layout.fillWidth: true }
-                    TextField { implicitWidth: 140; implicitHeight: 22; placeholderText: qsTr("Filter"); font.pixelSize: Theme.small; color: Theme.text; background: Rectangle { radius: 4; color: Theme.control }
+                    TextField { objectName: "mediaFilter"; implicitWidth: 140; implicitHeight: 22; placeholderText: qsTr("Filter"); font.pixelSize: Theme.small; color: Theme.text; background: Rectangle { radius: 4; color: Theme.control }
                         onTextChanged: root.filter = text }
-                    Slider { implicitWidth: 100; from: 90; to: 300; value: root.thumb; onMoved: root.thumb = value }
+                    ToolButtonPP { iconName: "grid"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: !root.listView; onClicked: root.listView = false; ToolTip.text: qsTr("Grid") }
+                    ToolButtonPP { iconName: "list"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.listView; onClicked: root.listView = true; ToolTip.text: qsTr("List") }
+                    Slider { implicitWidth: 100; from: 90; to: 300; value: root.thumb; enabled: !root.listView; onMoved: root.thumb = value }
                 }
             }
         }
     }
 
-    Menu {   // Scaling (SPEC §1.8)
-        id: scalingMenu
-        property string file
-        title: qsTr("Scaling")
-        Repeater {
-            model: [["fit", qsTr("Scale to Fit")], ["fill", qsTr("Scale to Fill")], ["stretch", qsTr("Stretch to Fill")], ["blur", qsTr("Scale + Blur")]]
-            MenuItem { text: modelData[1]; checkable: true; checked: { if (Screens.revision < 0) return undefined; return Screens.mediaScaling(scalingMenu.file) === modelData[0] } onTriggered: Screens.setMediaScaling(scalingMenu.file, modelData[0]) }
+    Menu {
+        id: cueMenu
+        property var cue: ({})
+        readonly property bool smart: !!root.playlist && root.playlist.smart
+        function set(k, v) { MediaPlaylists.setItem(cue.index, k, v) }
+        MenuItem { text: qsTr("Inspector…"); onTriggered: root.inspect(cueMenu.cue.index) }
+        Menu {
+            title: qsTr("Scaling")
+            Repeater {
+                model: [["fit", qsTr("Scale to Fit")], ["fill", qsTr("Scale to Fill")], ["stretch", qsTr("Stretch to Fill")]]
+                MenuItem { text: modelData[1]; checkable: true; checked: cueMenu.cue.scaling === modelData[0] && !cueMenu.cue.blur; onTriggered: { cueMenu.set("blur", false); cueMenu.set("scaling", modelData[0]) } }
+            }
+            MenuItem { text: qsTr("Scale + Blur"); checkable: true; checked: cueMenu.cue.blur === true; onTriggered: { cueMenu.set("scaling", "fit"); cueMenu.set("blur", true) } }
         }
+        Menu {
+            title: qsTr("Layer")
+            MenuItem { text: qsTr("Background"); checkable: true; checked: !cueMenu.cue.foreground; onTriggered: cueMenu.set("foreground", false) }
+            MenuItem { text: qsTr("Foreground"); checkable: true; checked: cueMenu.cue.foreground === true; onTriggered: cueMenu.set("foreground", true) }
+        }
+        MenuItem { text: qsTr("Rename…"); onTriggered: root.rename("cue:" + cueMenu.cue.index, cueMenu.cue.name) }
+        Menu {
+            title: qsTr("Move to Playlist")
+            Repeater {
+                model: MediaPlaylists.playlists.filter(p => !p.folder && !p.smart && p.uuid !== MediaPlaylists.current)
+                MenuItem { text: modelData.name; onTriggered: MediaPlaylists.moveToPlaylist(cueMenu.cue.index, modelData.uuid) }
+            }
+        }
+        MenuItem { text: qsTr("Duplicate"); enabled: !cueMenu.smart; onTriggered: MediaPlaylists.duplicateItem(cueMenu.cue.index) }
+        MenuItem { text: qsTr("Reveal in File Manager"); enabled: !cueMenu.cue.missing; onTriggered: Qt.openUrlExternally(cueMenu.cue.url.replace(/[^/]*$/, "")) }
+        MenuItem { text: qsTr("Locate File…"); visible: cueMenu.cue.missing === true; height: visible ? implicitHeight : 0; onTriggered: { relinkDialog.index = cueMenu.cue.index; relinkDialog.open() } }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Delete"); enabled: !cueMenu.smart; onTriggered: MediaPlaylists.removeItem(cueMenu.cue.index) }
     }
+    Menu {
+        id: plMenu
+        property var item: ({})
+        MenuItem { text: qsTr("Rename…"); onTriggered: root.rename(plMenu.item.uuid, plMenu.item.name) }
+        MenuItem { text: qsTr("New Playlist in Folder"); enabled: plMenu.item.folder === true; onTriggered: MediaPlaylists.createPlaylist("", "playlist", plMenu.item.uuid) }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Delete"); onTriggered: deleteDialog.open() }
+    }
+
+    Dialog {
+        id: deleteDialog
+        title: qsTr("Delete “%1”?").arg(plMenu.item.name || "")
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        Text { text: qsTr("The media files stay on disk."); color: Theme.text }
+        onAccepted: MediaPlaylists.deletePlaylist(plMenu.item.uuid)
+    }
+    Dialog {
+        id: renameDialog
+        property string target
+        title: qsTr("Rename")
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        TextField { id: renameField; width: 240; color: Theme.text; selectByMouse: true; onAccepted: renameDialog.accept() }
+        onAccepted: target.startsWith("cue:") ? MediaPlaylists.setItem(Number(target.slice(4)), "name", renameField.text) : MediaPlaylists.renamePlaylist(target, renameField.text)
+    }
+    readonly property var kinds: [qsTr("Media files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.svg *.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg *.wmv *.mts *.m2ts)")]
+    FileDialog { id: fileDialog; title: qsTr("Import Media"); fileMode: FileDialog.OpenFiles; nameFilters: root.kinds; onAccepted: MediaPlaylists.addFiles(selectedFiles) }
+    FileDialog { id: relinkDialog; property int index: -1; title: qsTr("Locate File"); nameFilters: root.kinds; onAccepted: MediaPlaylists.setItem(index, "file", selectedFile.toString()) }
+    FolderDialog { id: folderDialog; title: qsTr("Folder for the Smart Playlist"); onAccepted: { root.inputs = false; MediaPlaylists.createPlaylist("", "smart", "", selectedFolder) } }
+
+    LiveVideoInputDialog { id: inputDialog }
+    MediaInspector { id: inspector }
+    Connections { target: Screens; function onWindowRequested(name) { if (name.startsWith("mediaInspector:bin:")) { const a = name.split(":"); root.inspect(Number(a[2])); inspector.tab = Number(a[3] || 0) } else if (name.startsWith("mediaInspector:")) inspector.open(App.selectedPath, Number(name.slice(15))) } }
 }

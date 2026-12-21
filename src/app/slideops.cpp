@@ -1,6 +1,8 @@
 #include "slideops.h"
 #include "docstore.h"
+#include "keymap.h"
 #include "rtf.h"
+#include "themedoc.h"
 #include <QClipboard>
 #include <QGuiApplication>
 
@@ -41,17 +43,22 @@ int SlideOps::addSlide(const QString &path, const QString &text, int afterCue)
 {
     auto *p = DocStore::instance()->get(path);
     if (!p) return -1;
+    // a new slide looks like the one before it
+    const int model = afterCue >= 0 ? afterCue : p->cues_size() - 1;
     int c = pro::addTextSlide(*p, text);
+    const auto *like = model >= 0 && model < c ? pro::slideOf(p->cues(model)) : nullptr;
+    auto *s = pro::mutableSlideOf(p->mutable_cues(c))->mutable_base_slide();
+    const auto look = like ? theme::lookOf(like->base_slide()) : rv::data::Slide();
+    if (look.elements_size()) theme::apply(look, s);
     placeAfter(*p, c, afterCue);
     commit(path);
     return c;
 }
 
-int SlideOps::duplicateSlide(const QString &path, int cue)
+static int insertCopy(const QString &path, rv::data::Cue copy, int afterCue)
 {
     auto *p = DocStore::instance()->get(path);
-    if (!p || cue < 0 || cue >= p->cues_size()) return -1;
-    rv::data::Cue copy = p->cues(cue);
+    if (!p || afterCue >= p->cues_size()) return -1;
     pro::newUuid(copy.mutable_uuid());
     for (auto &a : *copy.mutable_actions()) {
         pro::newUuid(a.mutable_uuid());
@@ -61,10 +68,65 @@ int SlideOps::duplicateSlide(const QString &path, int cue)
         }
     }
     *p->add_cues() = copy;
-    int c = p->cues_size() - 1;
-    placeAfter(*p, c, cue);
+    const int c = p->cues_size() - 1;
+    placeAfter(*p, c, afterCue);
     commit(path);
     return c;
+}
+
+int SlideOps::duplicateSlide(const QString &path, int cue)
+{
+    auto *p = DocStore::instance()->get(path);
+    return p && cue >= 0 && cue < p->cues_size() ? insertCopy(path, p->cues(cue), cue) : -1;
+}
+
+static rv::data::Cue s_clip;
+
+void SlideOps::copySlide(const QString &path, int cue)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p || cue < 0 || cue >= p->cues_size()) return;
+    s_clip = p->cues(cue);
+    s_clip.clear_hot_key(); // two slides must not answer to one key
+    copyText(path, cue);
+}
+
+bool SlideOps::canPaste() const { return s_clip.has_uuid(); }
+int SlideOps::pasteSlide(const QString &path, int afterCue) { return canPaste() ? insertCopy(path, s_clip, afterCue) : -1; }
+
+void SlideOps::setHotKey(const QString &path, int cue, const QString &key)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p || cue < 0 || cue >= p->cues_size()) return;
+    const auto code = hotkey::code(key);
+    // one slide per key
+    if (code) for (auto &c : *p->mutable_cues()) if (c.hot_key().code() == code) c.clear_hot_key();
+    if (code) p->mutable_cues(cue)->mutable_hot_key()->set_code(code);
+    else p->mutable_cues(cue)->clear_hot_key();
+    commit(path);
+}
+
+QVariantMap SlideOps::ccli(const QString &path) const
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return {};
+    const auto &c = p->ccli();
+    auto q = [](const std::string &s) { return QString::fromStdString(s); };
+    return {{"title", q(c.song_title())}, {"author", q(c.author())}, {"artist", q(c.artist_credits())}, {"publisher", q(c.publisher())},
+            {"album", q(c.album())}, {"year", c.copyright_year()}, {"song", c.song_number()}, {"display", c.display()}};
+}
+
+void SlideOps::setCcli(const QString &path, const QVariantMap &m)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return;
+    auto *c = p->mutable_ccli();
+    auto s = [&](const char *k) { return m.value(k).toString().trimmed().toStdString(); };
+    c->set_song_title(s("title")); c->set_author(s("author")); c->set_artist_credits(s("artist"));
+    c->set_publisher(s("publisher")); c->set_album(s("album"));
+    c->set_copyright_year(m.value("year").toUInt()); c->set_song_number(m.value("song").toUInt());
+    c->set_display(m.value("display").toBool());
+    commit(path);
 }
 
 void SlideOps::deleteSlide(const QString &path, int cue)
@@ -136,7 +198,7 @@ void SlideOps::setText(const QString &path, int cue, const QString &text)
     for (auto &e : *s->mutable_base_slide()->mutable_elements())
         if (e.element().has_text()) {
             auto *t = e.mutable_element()->mutable_text();
-            t->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(t->rtf_data()), text).toStdString());
+            rtf::setPlainText(t, text);
             break;
         }
     commit(path);
@@ -148,6 +210,7 @@ void SlideOps::setLabel(const QString &path, int cue, const QString &label, cons
     if (!p || cue < 0 || cue >= p->cues_size()) return;
     for (auto &a : *p->mutable_cues(cue)->mutable_actions())
         if (a.has_slide()) {
+            if (label.isEmpty()) { a.clear_label(); continue; }
             a.mutable_label()->set_text(label.toStdString());
             if (color.isValid()) pro::setColor(a.mutable_label()->mutable_color(), color);
         }

@@ -1,7 +1,13 @@
 #include "appcontroller.h"
 #include "docstore.h"
+#include "mediacue.h"
+#include "actions.h"
+#include "keymap.h"
 #include "rtf.h"
 #include "screens.h"
+#include "settings.h"
+#include "slideview.h"
+#include "themes.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -22,25 +28,59 @@ AppController::AppController(QObject *parent) : QObject(parent)
     QString def = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath("ProPresenter");
     m_root = qEnvironmentVariableIsSet("AMBON_ROOT") ? qEnvironmentVariable("AMBON_ROOT") : s.value("library/root", def).toString();
     m_library = s.value("library/current", "Default").toString();
-    QDir().mkpath(libraryDir());
-    QDir().mkpath(QDir(proRoot()).filePath("Media"));   // MediaBin lists the cwd if this is missing
-    DocStore::instance()->setMediaDirs({QDir(m_root).filePath("Media"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
-                                        QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)});
-    refreshLibrary();
-    loadPlaylists();
+    setupRoot();
+    m_rescan.setSingleShot(true);
+    m_rescan.setInterval(300);
+    connect(&m_rescan, &QTimer::timeout, this, &AppController::foldersChanged);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_rescan, qOverload<>(&QTimer::start));
+    connect(Prefs::instance(), &Prefs::changed, this, [this](const QString &k) { if (k.isEmpty() || k.startsWith("ccli/")) emit liveChanged(); });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_livePath) emit liveChanged(); });
 }
 
 // ---------------------------------------------------------------- library
 
+void AppController::setupRoot()
+{
+    QDir().mkpath(libraryDir());
+    QDir().mkpath(QDir(m_root).filePath("Playlists"));
+    QDir().mkpath(QDir(m_root).filePath("Media"));   // MediaBin lists the cwd if this is missing
+    const QStringList own = Prefs::instance()->value("media/searchPaths").toStringList();
+    DocStore::instance()->setMediaDirs(!own.isEmpty() ? own : QStringList{QDir(m_root).filePath("Media"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+                                        QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)});
+    refreshLibrary();
+    loadPlaylists();
+    watchFolders();
+}
+
 void AppController::setProRoot(const QString &r)
 {
     m_root = toLocalFile(r);
     QSettings().setValue("library/root", m_root);
-    QDir().mkpath(libraryDir());
-    QDir().mkpath(QDir(proRoot()).filePath("Media"));   // MediaBin lists the cwd if this is missing
+    m_playlist.clear();
+    m_selectedItem = -1;
+    setupRoot();
     emit librariesChanged();
+}
+
+void AppController::watchFolders()
+{
+    if (const QStringList old = m_watcher.directories(); !old.isEmpty()) m_watcher.removePaths(old);
+    m_watcher.addPaths({libraryDir(), QDir(m_root).filePath("Libraries"), QDir(m_root).filePath("Playlists")});
+}
+
+void AppController::foldersChanged()
+{
+    const QStringList reloaded = DocStore::instance()->reloadChanged();
+    auto paths = [this] { QStringList l; for (const auto &d : m_documents) l << d.toMap()["path"].toString(); return l; };
+    const QStringList before = paths();
+    const QVariantList old = m_documents;
+    QSignalBlocker quiet(this);
     refreshLibrary();
+    quiet.unblock();
+    if (paths() != before || !reloaded.isEmpty()) emit documentsChanged();
+    else m_documents = old;      // our own save: leave the list (and its scroll position) alone
+    emit librariesChanged();
+    if (const QFileInfo f(playlistFile()); f.exists() && f.lastModified() != m_playlistTime) loadPlaylists();
 }
 
 QStringList AppController::libraries() const
@@ -55,6 +95,7 @@ void AppController::setCurrentLibrary(const QString &l)
     QSettings().setValue("library/current", l);
     emit librariesChanged();
     refreshLibrary();
+    watchFolders();
 }
 
 QString AppController::libraryDir(const QString &library) const
@@ -91,7 +132,7 @@ QString AppController::newPresentation(const QString &name)
 {
     QString path = uniquePath(libraryDir(), name.isEmpty() ? tr("Untitled") : name);
     auto p = pro::newPresentation(QFileInfo(path).completeBaseName());
-    pro::addTextSlide(p, QString());
+    Themes::instance()->styleNew(pro::mutableSlideOf(p.mutable_cues(pro::addTextSlide(p, QString())))->mutable_base_slide());
     if (!pro::savePresentation(path, p)) return {};
     refreshLibrary();
     return path;
@@ -149,15 +190,13 @@ QString AppController::duplicatePresentation(const QString &path)
 
 // ---------------------------------------------------------------- playlists
 
-QString AppController::playlistFile() const
-{
-    return QDir(m_root).filePath("Playlists/" + m_library);
-}
-
 void AppController::loadPlaylists()
 {
     m_playlists.Clear();
-    if (!pro::loadPlaylist(playlistFile(), m_playlists) || !m_playlists.has_root_node()) {
+    m_playlistTime = QFileInfo(playlistFile()).lastModified();
+    // earlier Ambón versions named the file after the library
+    const QString file = QFileInfo::exists(playlistFile()) ? playlistFile() : QDir(m_root).filePath("Playlists/" + m_library);
+    if (!pro::loadPlaylist(file, m_playlists) || !m_playlists.has_root_node()) {
         m_playlists.Clear();
         m_playlists.set_type(rv::data::PlaylistDocument::TYPE_PRESENTATION);
         auto *root = m_playlists.mutable_root_node();
@@ -172,7 +211,9 @@ void AppController::loadPlaylists()
 bool AppController::savePlaylists()
 {
     QDir().mkpath(QFileInfo(playlistFile()).absolutePath());
-    return pro::savePlaylist(playlistFile(), m_playlists);
+    const bool ok = pro::savePlaylist(playlistFile(), m_playlists);
+    m_playlistTime = QFileInfo(playlistFile()).lastModified();
+    return ok;
 }
 
 void AppController::playlistEdited()
@@ -198,7 +239,7 @@ QVariantList AppController::playlists() const
         for (const auto &c : n.playlists().playlists()) {
             bool folder = c.type() == rv::data::Playlist::TYPE_GROUP;
             out << QVariantMap{{"uuid", pro::uuid(c.uuid())}, {"name", QString::fromStdString(c.name())}, {"depth", depth},
-                               {"folder", folder}, {"count", c.items().items_size()}};
+                               {"folder", folder}, {"count", c.items().items_size()}, {"hotKey", hotkey::name(c.hot_key().code())}};
             if (folder) walk(c, depth + 1);
         }
     };
@@ -230,7 +271,11 @@ QVariantList AppController::playlistItems() const
             m["arrangement"] = pro::uuid(it.presentation().arrangement());
             m["arrangementName"] = QString::fromStdString(it.presentation().arrangement_name());
             m["announcements"] = it.presentation().content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS;
-        } else if (it.has_cue()) m["kind"] = "cue";
+        } else if (it.has_cue()) {
+            m["kind"] = "cue";
+            for (const auto &a : it.cue().actions())
+                if (a.has_media()) { m["file"] = pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs()); m["missing"] = m["file"].toString().isEmpty(); break; }
+        }
         else if (it.has_placeholder()) m["kind"] = "placeholder";
         else if (it.has_planning_center()) m["kind"] = "planningCenter";
         out << m;
@@ -255,6 +300,15 @@ QString AppController::createPlaylist(const QString &name, bool folder, const QS
 void AppController::renamePlaylist(const QString &uuid, const QString &name)
 {
     if (auto *pl = findPlaylist(uuid)) { pl->set_name(name.toStdString()); playlistEdited(); }
+}
+
+void AppController::setPlaylistHotKey(const QString &uuid, const QString &key)
+{
+    auto *pl = findPlaylist(uuid);
+    if (!pl) return;
+    if (const auto code = hotkey::code(key)) pl->mutable_hot_key()->set_code(code);
+    else pl->clear_hot_key();
+    playlistEdited();
 }
 
 void AppController::deletePlaylist(const QString &uuid)
@@ -294,6 +348,38 @@ void AppController::addToPlaylist(const QString &docPath, int index, const QStri
     if (auto *p = DocStore::instance()->get(docPath); p && p->has_selected_arrangement())
         *it->mutable_presentation()->mutable_arrangement() = p->selected_arrangement();
     playlistEdited();
+}
+
+void AppController::addMediaToPlaylist(const QVariantList &files, int index, const QString &playlistUuid)
+{
+    auto *pl = findPlaylist(playlistUuid.isEmpty() ? m_playlist : playlistUuid);
+    if (!pl || pl->type() == rv::data::Playlist::TYPE_GROUP) return;
+    bool any = false;
+    for (const auto &u : files) {
+        const QString f = toLocalFile(u.toString());
+        const bool audio = isAudioFile(f);
+        if (!audio && !isVideoFile(f) && !isImageFile(f)) continue;
+        auto *it = insertItem(pl, index);
+        if (index >= 0) ++index;
+        it->set_name(QFileInfo(f).completeBaseName().toStdString());
+        auto *c = it->mutable_cue();
+        pro::newUuid(c->mutable_uuid());
+        c->set_name(it->name());
+        c->set_isenabled(true);
+        *c->add_actions() = audio ? Actions::fromMap({{"type", "audio"}, {"name", QFileInfo(f).completeBaseName()}, {"file", f}}) : mediacue::make(f);
+        any = true;
+    }
+    if (any) playlistEdited();
+}
+
+void AppController::triggerItem(int index)
+{
+    auto *pl = findPlaylist(m_playlist);
+    if (!pl || index < 0 || index >= pl->items().items_size() || !pl->items().items(index).has_cue()) return;
+    const auto actions = pl->items().items(index).cue().actions();
+    setSelectedItem(index);
+    m_cueNext = false;
+    Actions::instance()->runList(actions);
 }
 
 void AppController::addHeader(const QString &name, const QColor &color, int index)
@@ -371,9 +457,11 @@ void AppController::setSelectedItem(int i)
 {
     QVariantList items = playlistItems();
     m_selectedItem = i;
+    m_cueNext = false;
     if (i >= 0 && i < items.size()) {
         QVariantMap m = items[i].toMap();
         if (m["kind"] == "presentation") m_selectedPath = m["path"].toString();
+        m_cueNext = m["kind"] == "cue";
     }
     emit selectionChanged();
 }
@@ -388,26 +476,33 @@ QVector<int> AppController::liveOrder() const
     return out;
 }
 
-void AppController::runCueActions(const rv::data::Cue &cue)
+int AppController::step(int dir) const
 {
-    // Non-slide actions (media, audio, clear, timers, props, ...) run in the Actions engine
-    // (src/app/actions.cpp), which listens to cueTriggered and honours each action's delay.
-    Q_UNUSED(cue)
+    auto *doc = DocStore::instance()->get(m_livePath);
+    const QVector<int> order = liveOrder();
+    if (!doc || (m_liveRow < 0 && dir < 0)) return -1;
+    for (int i = m_liveRow + dir; i >= 0 && i < order.size(); i += dir)
+        if (const auto &c = doc->cues(order[i]); c.isenabled() || !c.actions_size()) return i;
+    return -1;
 }
 
-void AppController::trigger(const QString &path, int cue)
+// Non-slide actions (media, audio, clear, timers, props...) run in the Actions engine, which listens to cueTriggered.
+void AppController::trigger(const QString &path, int cue, int row)
 {
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
+    Builds::instance()->start(path, cue);
     if (doc->content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS) { // own layer (SPEC §4.6)
         Screens::instance()->triggerAnnouncement(path, cue);
         emit cueTriggered(path, cue);
         return;
     }
+    m_cueNext = false;
     m_livePath = path;
     m_liveCue = cue;
+    const QVector<int> order = liveOrder();
+    m_liveRow = order.value(row, -1) == cue ? row : int(order.indexOf(cue));
     doc->mutable_last_date_used()->set_seconds(QDateTime::currentSecsSinceEpoch());
-    runCueActions(doc->cues(cue));
     emit liveChanged();
     emit layersChanged();
     emit cueTriggered(path, cue);
@@ -415,13 +510,12 @@ void AppController::trigger(const QString &path, int cue)
 
 int AppController::nextCue() const
 {
-    QVector<int> order = liveOrder();
-    int i = order.indexOf(m_liveCue);
-    return (i >= 0 && i + 1 < order.size()) ? order[i + 1] : -1;
+    return liveOrder().value(step(1), -1);
 }
 
 void AppController::next()
 {
+    if (m_cueNext) { triggerItem(m_selectedItem); return; }
     if (auto *scr = Screens::instance(); scr->isAnnouncement(m_selectedPath) && m_livePath != m_selectedPath) {
         if (scr->announcementPath() == m_selectedPath && scr->announcementCue() >= 0) scr->nextAnnouncement();
         else if (auto order = pro::slidesInOrder(*DocStore::instance()->get(m_selectedPath)); !order.isEmpty()) trigger(m_selectedPath, order.first().cueIndex);
@@ -433,12 +527,13 @@ void AppController::next()
         if (!order.isEmpty()) trigger(m_selectedPath, order.first());
         return;
     }
-    int n = nextCue();
-    if (n >= 0) { trigger(m_livePath, n); return; }
+    if (m_liveCue >= 0 && Builds::instance()->next(m_livePath, m_liveCue)) return; // On Click builds come before the next slide
+    if (int row = step(1); row >= 0) { trigger(m_livePath, liveOrder().at(row), row); return; }
     // end of presentation: continue with the next presentation of the playlist
     QVariantList items = playlistItems();
     for (int i = m_selectedItem + 1; i < items.size(); ++i) {
         QVariantMap m = items[i].toMap();
+        if (m["kind"] == "cue" && !m["missing"].toBool()) { triggerItem(i); return; }
         if (m["kind"] != "presentation" || m["path"].toString().isEmpty()) continue;
         setSelectedItem(i);
         m_livePath = m["path"].toString();
@@ -450,9 +545,8 @@ void AppController::next()
 
 void AppController::previous()
 {
-    QVector<int> order = liveOrder();
-    int i = order.indexOf(m_liveCue);
-    if (i > 0) trigger(m_livePath, order[i - 1]);
+    if (m_liveCue >= 0 && Builds::instance()->previous(m_livePath, m_liveCue)) return;
+    if (int row = step(-1); row >= 0) trigger(m_livePath, liveOrder().at(row), row);
 }
 
 QString AppController::liveText() const
@@ -471,6 +565,26 @@ QString AppController::liveNotes() const
 {
     auto *s = DocStore::instance()->slide(m_livePath, m_liveCue);
     return s ? rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) : QString();
+}
+
+QString AppController::copyrightText() const
+{
+    auto *prefs = Prefs::instance();
+    auto *doc = DocStore::instance()->get(m_livePath);
+    if (m_liveCue < 0 || !doc || !doc->has_ccli() || !doc->ccli().display() || !prefs->value("ccli/display").toBool()) return {};
+    const QString when = prefs->value("ccli/when", "First Slide").toString();
+    const bool first = m_liveRow == 0, last = m_liveRow == liveOrder().size() - 1;
+    if (!(when == "All Slides" || (when.contains("First") && first) || (when.contains("Last") && last))) return {};
+    const auto &c = doc->ccli();
+    auto q = [](const std::string &s) { return QString::fromStdString(s); };
+    QString t = prefs->value("ccli/template", Prefs::copyrightTemplate()).toString();
+    const std::pair<const char *, QString> tokens[] = {
+        {"{title}", c.song_title().empty() ? DocStore::instance()->name(m_livePath) : q(c.song_title())}, {"{author}", q(c.author())},
+        {"{artist}", q(c.artist_credits().empty() ? c.author() : c.artist_credits())}, {"{publisher}", q(c.publisher())},
+        {"{year}", c.copyright_year() ? QString::number(c.copyright_year()) : QString()},
+        {"{song}", c.song_number() ? QString::number(c.song_number()) : QString()}, {"{license}", prefs->value("ccli/license").toString()}};
+    for (const auto &[k, v] : tokens) t.replace(k, v);
+    return t.simplified();
 }
 
 void AppController::triggerMedia(const QString &file, bool loop)
@@ -523,6 +637,12 @@ void AppController::clearAll()
 bool AppController::isVideoFile(const QString &f)
 {
     static const QStringList ext = {"mp4", "mov", "m4v", "avi", "mkv", "webm", "mpg", "mpeg", "wmv", "mts", "m2ts"};
+    return ext.contains(QFileInfo(toLocalFile(f)).suffix().toLower());
+}
+
+bool AppController::isImageFile(const QString &f)
+{
+    static const QStringList ext = {"png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg", "heic"};
     return ext.contains(QFileInfo(toLocalFile(f)).suffix().toLower());
 }
 

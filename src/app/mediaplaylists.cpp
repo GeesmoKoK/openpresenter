@@ -1,0 +1,482 @@
+#include "mediaplaylists.h"
+#include "actions.h"
+#include "ctlconfig.h"
+#include "docstore.h"
+#include "mediacue.h"
+#include "mediaeffects.h"
+#include "mediaengine.h"
+#include "mediathumbs.h"
+#include "prodoc.h"
+#include "settings.h"
+#include <QCollator>
+#include <QFileInfo>
+#include <QThreadPool>
+#include <QTimer>
+#include <QUrl>
+
+using rv::data::Playlist;
+
+MediaPlaylists *MediaPlaylists::instance()
+{
+    static MediaPlaylists *s = new MediaPlaylists;
+    return s;
+}
+
+static bool isMediaFile(const QString &f)
+{
+    static const QStringList img = {"jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "heic", "svg"};
+    return AppController::isVideoFile(f) || img.contains(QFileInfo(f).suffix().toLower());
+}
+
+static bool sameContent(const QString &a, const QString &b)
+{
+    QFile fa(a), fb(b);
+    if (fa.size() != fb.size() || !fa.open(QIODevice::ReadOnly) || !fb.open(QIODevice::ReadOnly)) return false;
+    while (!fa.atEnd()) if (fa.read(1 << 20) != fb.read(1 << 20)) return false;
+    return true;
+}
+
+static QStringList mediaIn(const QString &dir)
+{
+    QStringList out;
+    for (const auto &fi : QDir(dir).entryInfoList(QDir::Files | QDir::Readable)) if (isMediaFile(fi.fileName())) out << fi.absoluteFilePath();
+    QCollator c;
+    c.setNumericMode(true);
+    std::sort(out.begin(), out.end(), [&](const QString &a, const QString &b) { return c.compare(a, b) < 0; });
+    return out;
+}
+
+MediaPlaylists::MediaPlaylists(QObject *parent) : QObject(parent)
+{
+    load();
+    connect(AppController::instance(), &AppController::librariesChanged, this, [this] { if (AppController::instance()->proRoot() != m_root) load(); });
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &dir) {
+        bool any = false;
+        std::function<void(Playlist *)> walk = [&](Playlist *n) {
+            if (n->type() == Playlist::TYPE_SMART && QDir(pro::resolveUrl(n->smart_directory().smart_directory())) == QDir(dir)) any |= rescan(n);
+            if (n->has_playlists()) for (auto &c : *n->mutable_playlists()->mutable_playlists()) walk(&c);
+        };
+        walk(m_doc.mutable_root_node());
+        if (any) save();
+    });
+    // crop insets are pixels of the file: store its size as soon as it is known
+    connect(MediaThumbs::instance(), &MediaThumbs::probed, this, [this](const QString &file) {
+        const QVariantMap info = MediaThumbs::instance()->info(file);
+        bool any = false;
+        if (auto *pl = find(m_current))
+            for (auto &it : *pl->mutable_items()->mutable_items())
+                if (auto *a = mediaAction(&it); a && info["width"].toInt() > 0) {
+                    const QVariantMap m = mediacue::toMap(*a);
+                    if (m["naturalW"].toDouble() > 0 || m["file"] != file) continue;
+                    mediacue::setNaturalSize(a, info["width"].toInt(), info["height"].toInt());
+                    any = true;
+                }
+        if (any) save();
+    });
+    QTimer::singleShot(0, this, [this] {
+        connect(Actions::instance(), &Actions::externalAction, this, [this](const QString &t, const QVariantMap &m) {
+            if (t != "mediaBinPlaylist") return;
+            QString pl = m["playlist"].toString();
+            if (!find(pl))
+                for (const auto &p : playlists()) if (p.toMap()["name"] == m["playlistName"]) pl = p.toMap()["uuid"].toString();
+            if (m["selectPlaylist"].toBool()) setCurrent(pl);
+            playPlaylist(pl, m["item"].toString());
+        });
+    });
+}
+
+void MediaPlaylists::load()
+{
+    m_root = AppController::instance()->proRoot();
+    m_doc.Clear();
+    m_current.clear();
+    if (!ctl::load("Media", m_doc) || !m_doc.has_root_node()) {
+        m_doc.Clear();
+        m_doc.set_type(rv::data::PlaylistDocument::TYPE_MEDIA);
+        auto *root = m_doc.mutable_root_node();
+        pro::newUuid(root->mutable_uuid());
+        root->set_name("Media");
+        root->set_type(Playlist::TYPE_ROOT);
+        // the workspace's own media folder, as a smart playlist
+        auto *pl = root->mutable_playlists()->add_playlists();
+        pro::newUuid(pl->mutable_uuid());
+        pl->set_name(tr("All Media").toStdString());
+        pl->set_type(Playlist::TYPE_SMART);
+        pro::setFileUrl(pl->mutable_smart_directory()->mutable_smart_directory(), QDir(m_root).filePath("Media"));
+        pl->mutable_items();
+    }
+    bool any = false;
+    std::function<void(Playlist *)> walk = [&](Playlist *n) {
+        if (n->type() == Playlist::TYPE_SMART) any |= rescan(n);
+        if (n->type() != Playlist::TYPE_GROUP && n->type() != Playlist::TYPE_ROOT && m_current.isEmpty()) m_current = pro::uuid(n->uuid());
+        if (n->has_playlists()) for (auto &c : *n->mutable_playlists()->mutable_playlists()) walk(&c);
+    };
+    walk(m_doc.mutable_root_node());
+    if (any) save(); else { watch(); emit changed(); }
+}
+
+void MediaPlaylists::save()
+{
+    ctl::save("Media", m_doc);
+    watch();
+    emit changed();
+}
+
+void MediaPlaylists::watch()
+{
+    QStringList want;
+    std::function<void(const Playlist &)> walk = [&](const Playlist &n) {
+        if (n.type() == Playlist::TYPE_SMART)
+            if (const QString d = pro::resolveUrl(n.smart_directory().smart_directory()); QFileInfo(d).isDir()) want << QDir(d).absolutePath();
+        for (const auto &c : n.playlists().playlists()) walk(c);
+    };
+    walk(m_doc.root_node());
+    for (const QString &d : m_watcher.directories()) if (!want.contains(d)) m_watcher.removePath(d);
+    for (const QString &d : std::as_const(want)) if (!m_watcher.directories().contains(d)) m_watcher.addPath(d);
+}
+
+Playlist *MediaPlaylists::find(const QString &uuid, Playlist *node)
+{
+    if (uuid.isEmpty()) return nullptr;
+    if (!node) node = m_doc.mutable_root_node();
+    if (pro::uuid(node->uuid()) == uuid.toUpper()) return node;
+    if (node->has_playlists())
+        for (auto &c : *node->mutable_playlists()->mutable_playlists())
+            if (auto *f = find(uuid, &c)) return f;
+    return nullptr;
+}
+
+rv::data::Action *MediaPlaylists::mediaAction(rv::data::PlaylistItem *it)
+{
+    if (it && it->has_cue()) for (auto &a : *it->mutable_cue()->mutable_actions()) if (a.has_media()) return &a;
+    return nullptr;
+}
+
+void MediaPlaylists::fillItem(rv::data::PlaylistItem *it, const rv::data::Action &a)
+{
+    pro::newUuid(it->mutable_uuid());
+    it->set_name(a.name());
+    auto *c = it->mutable_cue();
+    pro::newUuid(c->mutable_uuid());
+    c->set_name(a.name());
+    c->set_isenabled(true);
+    *c->add_actions() = a;
+}
+
+rv::data::PlaylistItem *MediaPlaylists::item(int index)
+{
+    auto *pl = find(m_current);
+    return pl && index >= 0 && index < pl->items().items_size() ? pl->mutable_items()->mutable_items(index) : nullptr;
+}
+
+bool MediaPlaylists::rescan(Playlist *pl)
+{
+    const auto &sd = pl->smart_directory();
+    const QString dir = pro::resolveUrl(sd.smart_directory());
+    if (dir.isEmpty()) return false; // unplugged drive: keep what is known
+    const QStringList files = mediaIn(dir);
+    QHash<QString, rv::data::PlaylistItem> old;
+    QStringList before;
+    for (const auto &it : pl->items().items()) {
+        auto copy = it;
+        const auto *a = mediaAction(&copy);
+        const QString f = a ? pro::resolveUrl(a->media().element().url()) : QString();
+        before << f;
+        old.insert(f, it);
+    }
+    if (before == files) return false;
+    rv::data::Playlist::PlaylistItems items;
+    for (const QString &f : files) {
+        auto *it = items.add_items();
+        if (old.contains(f)) *it = old[f];
+        else fillItem(it, mediacue::make(f, sd.import_behavior() == Playlist::FolderDirectory::IMPORT_BEHAVIOR_FOREGROUND));
+    }
+    pl->mutable_items()->Swap(&items);
+    return true;
+}
+
+QVariantList MediaPlaylists::playlists() const
+{
+    QVariantList out;
+    std::function<void(const Playlist &, int)> walk = [&](const Playlist &n, int depth) {
+        for (const auto &c : n.playlists().playlists()) {
+            const bool folder = c.type() == Playlist::TYPE_GROUP;
+            out << QVariantMap{{"uuid", pro::uuid(c.uuid())}, {"name", QString::fromStdString(c.name())}, {"depth", depth}, {"folder", folder},
+                               {"smart", c.type() == Playlist::TYPE_SMART}, {"expanded", c.expanded()}, {"count", c.items().items_size()}};
+            if (folder && c.expanded()) walk(c, depth + 1);
+        }
+    };
+    walk(m_doc.root_node(), 0);
+    return out;
+}
+
+QVariantList MediaPlaylists::effectTypes() const { return mediafx::types(); }
+
+void MediaPlaylists::setCurrent(const QString &uuid)
+{
+    if (const auto *pl = find(uuid); !pl || pl->type() == Playlist::TYPE_GROUP) return;
+    m_current = uuid.toUpper();
+    emit changed();
+}
+
+QVariantList MediaPlaylists::items() const
+{
+    QVariantList out;
+    auto *pl = const_cast<MediaPlaylists *>(this)->find(m_current);
+    if (!pl) return out;
+    for (int i = 0; i < pl->items().items_size(); ++i) {
+        auto *a = mediaAction(pl->mutable_items()->mutable_items(i));
+        QVariantMap m = a ? mediacue::toMap(*a) : QVariantMap{{"missing", true}};
+        m["name"] = QString::fromStdString(pl->items().items(i).name());
+        m["index"] = i;
+        out << m;
+    }
+    return out;
+}
+
+QString MediaPlaylists::createPlaylist(const QString &name, const QString &kind, const QString &parentUuid, const QUrl &dir)
+{
+    if (kind == "smart" && !QFileInfo(dir.toLocalFile()).isDir()) return {};
+    auto *parent = find(parentUuid);
+    if (!parent || parent->type() != Playlist::TYPE_GROUP) parent = m_doc.mutable_root_node();
+    else parent->set_expanded(true);
+    auto *pl = parent->mutable_playlists()->add_playlists();
+    pro::newUuid(pl->mutable_uuid());
+    const QString id = pro::uuid(pl->uuid());
+    if (kind == "folder") { pl->set_type(Playlist::TYPE_GROUP); pl->set_expanded(true); pl->mutable_playlists(); }
+    else { pl->set_type(kind == "smart" ? Playlist::TYPE_SMART : Playlist::TYPE_PLAYLIST); pl->mutable_items(); m_current = id; }
+    QString n = name;
+    if (kind == "smart") {
+        pro::setFileUrl(pl->mutable_smart_directory()->mutable_smart_directory(), dir.toLocalFile());
+        if (n.isEmpty()) n = QFileInfo(dir.toLocalFile()).fileName();
+        rescan(pl);
+    }
+    pl->set_name((n.isEmpty() ? kind == "folder" ? tr("New Folder") : tr("New Playlist") : n).toStdString());
+    save();
+    return id;
+}
+
+void MediaPlaylists::renamePlaylist(const QString &uuid, const QString &name)
+{
+    if (auto *pl = find(uuid); pl && !name.trimmed().isEmpty()) { pl->set_name(name.trimmed().toStdString()); save(); }
+}
+
+void MediaPlaylists::deletePlaylist(const QString &uuid)
+{
+    std::function<bool(Playlist *)> rm = [&](Playlist *n) {
+        if (!n->has_playlists()) return false;
+        auto *arr = n->mutable_playlists()->mutable_playlists();
+        for (int i = 0; i < arr->size(); ++i) {
+            if (pro::uuid(arr->Get(i).uuid()) == uuid.toUpper()) { arr->DeleteSubrange(i, 1); return true; }
+            if (rm(arr->Mutable(i))) return true;
+        }
+        return false;
+    };
+    if (!rm(m_doc.mutable_root_node())) return;
+    if (!find(m_current)) {
+        m_current.clear();
+        for (const auto &p : playlists()) if (!p.toMap()["folder"].toBool()) { m_current = p.toMap()["uuid"].toString(); break; }
+    }
+    save();
+}
+
+void MediaPlaylists::toggleExpanded(const QString &uuid)
+{
+    if (auto *pl = find(uuid)) { pl->set_expanded(!pl->expanded()); save(); }
+}
+
+void MediaPlaylists::addFiles(const QVariantList &urls, int index, bool foreground)
+{
+    QStringList files;
+    for (const auto &u : urls) {
+        const QString f = AppController::toLocalFile(u.toString());
+        if (f.startsWith("//")) continue;
+        if (QFileInfo(f).isDir()) files << mediaIn(f);
+        else if (isMediaFile(f) && QFileInfo(f).isFile()) files << QFileInfo(f).absoluteFilePath();
+    }
+    if (files.isEmpty()) return;
+    auto *pl = find(m_current);
+    const bool smart = pl && pl->type() == Playlist::TYPE_SMART;
+    if (!pl) createPlaylist({});
+    const QString target = m_current;
+    // files dropped on a smart playlist go into its folder and show up through the watcher
+    const QString dir = smart ? pro::resolveUrl(pl->smart_directory().smart_directory()) : QDir(m_root).filePath("Media");
+    if (dir.isEmpty() || (!smart && !Prefs::instance()->value("media/manage", true).toBool())) { if (!smart) insert(files, target, index, foreground); return; }
+    m_importing += int(files.size());
+    emit importingChanged();
+    QThreadPool::globalInstance()->start([this, files, dir, target, index, foreground, smart] {
+        QStringList placed;
+        const QDir d(dir);
+        d.mkpath(".");
+        for (const QString &f : files) {
+            const QFileInfo fi(f);
+            if (fi.absoluteFilePath().startsWith(d.absolutePath() + '/')) { placed << f; continue; }
+            QString to = d.filePath(fi.fileName());
+            for (int n = 2; QFileInfo::exists(to); ++n) {
+                if (sameContent(f, to)) break; // imported before
+                to = d.filePath(QStringLiteral("%1 %2.%3").arg(fi.completeBaseName()).arg(n).arg(fi.suffix()));
+            }
+            if (!QFileInfo::exists(to)) {
+                const QString part = to + ".part"; // the watcher must not list half a video
+                QFile::remove(part);
+                if (!QFile::copy(f, part) || !QFile::rename(part, to)) { QFile::remove(part); qWarning("Ambon: could not copy %s", qPrintable(f)); continue; }
+            }
+            placed << to;
+        }
+        QMetaObject::invokeMethod(this, [this, placed, n = int(files.size()), target, index, foreground, smart] {
+            m_importing -= n;
+            emit importingChanged();
+            if (!smart) insert(placed, target, index, foreground);
+        });
+    });
+}
+
+void MediaPlaylists::insert(const QStringList &files, const QString &playlist, int index, bool foreground)
+{
+    auto *pl = find(playlist);
+    if (!pl || files.isEmpty()) return;
+    auto *items = pl->mutable_items()->mutable_items();
+    for (const QString &f : files) {
+        const char *layerPref = AppController::isVideoFile(f) ? "import/videoLayer" : "import/imageLayer";
+        auto a = mediacue::make(f, foreground || Prefs::instance()->value(layerPref) == "Foreground");
+        const QVariantMap info = MediaThumbs::instance()->info(f); // starts the probe for videos
+        if (info["width"].toInt() > 0) mediacue::setNaturalSize(&a, info["width"].toInt(), info["height"].toInt());
+        fillItem(items->Add(), a);
+        if (index >= 0 && index < items->size()) {
+            for (int k = items->size() - 1; k > index; --k) items->SwapElements(k, k - 1);
+            ++index;
+        }
+    }
+    save();
+}
+
+void MediaPlaylists::removeItem(int index)
+{
+    if (!item(index)) return;
+    auto *pl = find(m_current);
+    if (pl->type() == Playlist::TYPE_SMART) return; // it follows the folder
+    pl->mutable_items()->mutable_items()->DeleteSubrange(index, 1);
+    save();
+}
+
+void MediaPlaylists::moveItem(int from, int to)
+{
+    if (!item(from) || !item(to) || from == to) return;
+    auto *pl = find(m_current);
+    if (pl->type() == Playlist::TYPE_SMART) return;
+    auto *items = pl->mutable_items()->mutable_items();
+    for (int i = from; i != to; i += to > from ? 1 : -1) items->SwapElements(i, i + (to > from ? 1 : -1));
+    save();
+}
+
+void MediaPlaylists::duplicateItem(int index)
+{
+    auto *it = item(index);
+    auto *a = mediaAction(it);
+    auto *pl = find(m_current);
+    if (!a || pl->type() == Playlist::TYPE_SMART) return;
+    rv::data::Action copy = *a;
+    pro::newUuid(copy.mutable_uuid());
+    auto *items = pl->mutable_items()->mutable_items();
+    fillItem(items->Add(), copy);
+    for (int k = items->size() - 1; k > index + 1; --k) items->SwapElements(k, k - 1);
+    save();
+}
+
+void MediaPlaylists::moveToPlaylist(int index, const QString &playlist)
+{
+    auto *it = item(index);
+    auto *to = find(playlist);
+    if (!it || !to || to->type() != Playlist::TYPE_PLAYLIST || to == find(m_current)) return;
+    rv::data::PlaylistItem copy = *it;
+    if (find(m_current)->type() == Playlist::TYPE_PLAYLIST) find(m_current)->mutable_items()->mutable_items()->DeleteSubrange(index, 1);
+    else if (auto *a = mediaAction(&copy)) { pro::newUuid(copy.mutable_uuid()); pro::newUuid(a->mutable_uuid()); }
+    *to->mutable_items()->add_items() = copy;
+    save();
+}
+
+void MediaPlaylists::setItem(int index, const QString &key, const QVariant &value)
+{
+    auto *it = item(index);
+    auto *a = mediaAction(it);
+    if (!a) return;
+    if (key == "file") {
+        const QString f = AppController::toLocalFile(value.toString());
+        if (!isMediaFile(f) || !QFileInfo(f).isFile()) return;
+        pro::setFileUrl(a->mutable_media()->mutable_element()->mutable_url(), f);
+        mediacue::setNaturalSize(a, 0, 0);
+    } else if (!mediacue::set(a, key, value)) return;
+    if (key == "name") { it->set_name(a->name()); it->mutable_cue()->set_name(a->name()); }
+    MediaEngine::instance()->refreshCue(*a);
+    save();
+}
+
+void MediaPlaylists::trigger(int index)
+{
+    const auto *a = mediaAction(item(index));
+    if (!a) return;
+    const rv::data::Action copy = *a;
+    emit triggered(copy);
+    Actions::instance()->run(copy);
+}
+
+void MediaPlaylists::playPlaylist(const QString &playlist, const QString &uuid)
+{
+    auto *pl = find(playlist);
+    if (!pl) return;
+    for (auto &it : *pl->mutable_items()->mutable_items())
+        if (uuid.isEmpty() || pro::uuid(it.uuid()) == uuid.toUpper())
+            if (const auto *a = mediaAction(&it)) { const rv::data::Action copy = *a; Actions::instance()->run(copy); return; }
+}
+
+void MediaPlaylists::step(int delta)
+{
+    auto *pl = find(m_current);
+    const int n = pl ? pl->items().items_size() : 0;
+    if (!n) return;
+    const QString live = MediaEngine::instance()->current().value("uuid").toString();
+    int at = -1;
+    for (int i = 0; i < n; ++i) if (const auto *a = mediaAction(item(i)); a && !live.isEmpty() && pro::uuid(a->uuid()) == live) at = i;
+    trigger(at < 0 ? (delta > 0 ? 0 : n - 1) : (at + delta + n) % n);
+}
+
+void MediaPlaylists::addToSlide(const QString &path, int cue, int index)
+{
+    const auto *a = mediaAction(item(index));
+    auto *doc = DocStore::instance()->get(path);
+    if (!a || !doc || cue < 0 || cue >= doc->cues_size()) return;
+    auto *acts = doc->mutable_cues(cue)->mutable_actions();
+    for (int i = acts->size() - 1; i >= 0; --i) {
+        const auto &o = acts->Get(i);
+        if (o.has_media() && !o.media().has_audio() && !o.media().has_live_video() && o.media().layer_type() == a->media().layer_type()) acts->DeleteSubrange(i, 1);
+    }
+    auto *added = acts->Add();
+    *added = *a;
+    pro::newUuid(added->mutable_uuid());
+    DocStore::instance()->touch(path);
+    DocStore::instance()->save(path);
+}
+
+static rv::data::Action *slideMediaAction(const QString &path, int cue)
+{
+    auto *doc = DocStore::instance()->get(path);
+    if (!doc || cue < 0 || cue >= doc->cues_size()) return nullptr;
+    for (auto &a : *doc->mutable_cues(cue)->mutable_actions())
+        if (a.has_media() && !a.media().has_audio() && !a.media().has_live_video()) return &a;
+    return nullptr;
+}
+
+QVariantMap MediaPlaylists::slideMedia(const QString &path, int cue) const
+{
+    const auto *a = slideMediaAction(path, cue);
+    return a ? mediacue::toMap(*a) : QVariantMap();
+}
+
+void MediaPlaylists::setSlideMedia(const QString &path, int cue, const QString &key, const QVariant &value)
+{
+    auto *a = slideMediaAction(path, cue);
+    if (!a || !mediacue::set(a, key, value)) return;
+    MediaEngine::instance()->refreshCue(*a);
+    DocStore::instance()->touch(path);
+    DocStore::instance()->save(path);
+}

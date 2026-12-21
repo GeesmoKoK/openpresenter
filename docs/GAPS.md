@@ -3,40 +3,46 @@
 Remove a line only when the feature works in the running app and has a check. Do not mark things done that are only stored.
 
 ## A. Slide rendering and editor
-- [ ] Text drawn: line spacing (multiple/exact/min/max), before/after, lists, tab stops, superscript/subscript, underline styles, small/title/start caps
+- [x] Text drawn: line spacing (multiple/exact/min/max), before/after, lists, tab stops, superscript/subscript, underline styles, small/title/start caps
 - [ ] Text fills: gradient, cut-out, media; line background; text shadow blur
 - [ ] Shapes: gradients with >2 stops, feather, shadow blur, background blur/invert, custom media scaling
-- [ ] Builds and reveal-by-line play in Show mode (preview + outputs), in/out, order, delays
+- [x] Builds and reveal-by-line play in Show mode (preview + outputs), in/out, order, delays (3D effects such as cube and flip are approximated by scaling)
+- [ ] Text animated by character, word or line (falls back to the build's own effect)
 - [ ] Scrolling text and ticker motion
 - [ ] Chords drawn above text; chord chart on stage; transpose/key/Nashville
 - [ ] Linked Text (timer, clock, slide text, group name...), object visibility conditions
-- [ ] Theme Editor and applying a theme to slides (toolbar Theme button), theme for new slides
+- [x] Theme Editor, applying a theme to a presentation or slide (toolbar picker, slide menu), theme for new slides and presentations
 - [ ] Copy/Paste Text Style, Paste and Match Style, presentation gradient background
 
 ## B. Media, live video and outputs
-- [ ] Live video inputs (Qt camera capture): bin list, layer, slide element, Clear Live Video
-- [ ] Media inspector: in/out points, playback behaviour, rate, scaling, flip, effects, volume, end behaviour, cue transition
-- [ ] Media bin: playlists, drag and drop import, foreground/background, video thumbnails
-- [ ] Video-to-video crossfade; missing transitions (page curl, ripple, mosaic, blur...), fade colour; UI for per-slide transition
+- [x] Live video inputs (Qt camera capture): bin list, layer, slide action, Clear Live Video (checked with the built-in test signal, never with a real camera)
+- [ ] Live video as a slide element (fill of a shape)
+- [x] Media inspector: in/out points, playback behaviour, rate, scaling, flip, effects, volume, end behaviour, cue transition
+- [ ] Media inspector: per-channel audio routing (the backend plays the file's own mix)
+- [x] Media bin: playlists, drag and drop import, foreground/background, video thumbnails
+- [x] Video-to-video crossfade; missing transitions (page curl, ripple, mosaic, blur...), fade colour; UI for per-slide transition
 - [ ] Video fill in slide elements
-- [ ] Look alternate theme; free-form mask editor; stage objects now placeholders (capture, playback markers, auto-advance)
-- [ ] Capture to disk (QMediaRecorder); RTMP only if Qt/FFmpeg allow it without new dependencies
-- [ ] Presentation timeline (record and play back); announcements timeline and transport
-- [ ] NDI/SDI/Syphon: need proprietary SDKs or hardware. Out of reach here; keep the UI honest (disabled, with reason)
+- [x] Look alternate theme; free-form mask editor; stage objects (capture status and colour, playback markers, auto-advance, timeline timecode)
+- [ ] Playback markers of audio and announcements on stage; actions attached to a marker (kept, not run)
+- [x] Capture to disk (QMediaRecorder), picture only
+- [ ] Capture: sound, RTMP, ProRes/HAP, and capturing while the main window is minimized
+- [x] Presentation timeline (record and play back), also for announcements
+- [ ] Timeline chasing an incoming timecode (LTC/MTC)
+- [ ] NDI/SDI/Syphon: need proprietary SDKs or hardware. Out of reach here; listed disabled, with the reason
 
 ## C. Workflow
-- [ ] Hot keys for slides, groups, macros, props, clear groups; Key Mappings window
-- [ ] Settings that are saved but have no effect
+- [x] Hot keys for slides, groups, playlists; Key Mappings window (menu commands, macros, props, timers, groups, clear groups)
+- [x] Settings that are saved but have no effect (the ones without an engine behind them were removed)
 - [ ] Action types with no handler (background, mediaBinPlaylist, multiScreen, communication/MIDI...), Action Palette
-- [ ] Timers colour triggers; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
-- [ ] Playlists: media items, hot keys, folder reload without restart
+- [x] Timers colour triggers; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
+- [x] Playlists: media items, hot keys, folder reload without restart
 - [ ] Bible: several translations per slide, theme, red-letter text, USFM
 - [ ] Import: pptx images and backgrounds, .pro6 images/shapes/hot keys
-- [ ] Reflow keeps empty slides inside a group
+- [x] Reflow keeps slides without text (a line "---")
 - [ ] Print, Clean Up Media, collapsed sidebar, menu items without action (Help, Reveal in Library, Clear Announcements...)
 - [ ] Network API (/v1 REST) and remote control
 - [ ] README with Linux/macOS/Windows build steps; `file://` + path concatenation breaks on Windows (use QUrl::fromLocalFile)
-- [ ] End-to-end tests driving the real app on the fixtures
+- [x] End-to-end tests driving the real app on the fixtures (tests/test_e2e.cpp, ctest "e2e")
 
 ## Never verified
 - Files written by Ambón opened in real ProPresenter

@@ -11,6 +11,33 @@ MenuBar {
     signal toggleStage()
     signal editCommand(string c)    // Edit/Editor menu items routed to the Presentation Editor
     property bool editMode: false
+    property bool showKeys: true       // Show mode and focus not in a text field: live keys apply
+
+    // Key Mappings: every menu command with its default; mapped ones get their own shortcut.
+    property var commands: []
+    signal keyMappingsRequested()
+    signal actionPaletteRequested()
+    function collect(menu, prefix, out) {
+        for (let i = 0; i < menu.count; ++i) {
+            const it = menu.itemAt(i)
+            if (!it) continue
+            if (it.subMenu) { if (it.subMenu.fixed !== false) collect(it.subMenu, prefix + it.subMenu.title.replace("&", "") + "/", out) }
+            else if (it.action) out.push({ id: prefix + it.action.text, def: it.action.shortcut ? KeyMap.normalized(String(it.action.shortcut)) : "", action: it.action })
+        }
+    }
+    function applyKeys() {
+        for (const c of commands) { const own = KeyMap.sequence("menu", c.id); c.action.shortcut = own !== undefined ? own : c.def }
+    }
+    Component.onCompleted: {
+        const out = []
+        for (let i = 0; i < mb.count; ++i) collect(mb.menuAt(i), mb.menuAt(i).title.replace("&", "") + "/", out)
+        commands = out
+        applyKeys()
+    }
+    Connections { target: KeyMap; function onChanged() { mb.applyKeys() } }
+    signal revealRequested()
+    signal viewModeRequested(string mode)
+    signal aboutRequested()
 
     Menu {
         title: qsTr("&File")
@@ -68,24 +95,25 @@ MenuBar {
         Action { text: qsTr("Deselect"); shortcut: "Ctrl+Shift+D"; onTriggered: mb.editCommand("deselect") }
         Action { text: qsTr("Search"); shortcut: "Ctrl+F"; onTriggered: quickSearch.open() }
         MenuSeparator {}
-        Action { text: qsTr("Key Mappings…") }
+        Action { text: qsTr("Key Mappings…"); onTriggered: mb.keyMappingsRequested() }
         Action { text: qsTr("Settings…"); shortcut: "Ctrl+,"; onTriggered: { settingsWindow.show(); settingsWindow.raise() } }
     }
     Menu {
         title: qsTr("&Presentation")
         Action { text: qsTr("New Slide"); shortcut: "Ctrl+Shift+N"; enabled: App.selectedPath.length > 0; onTriggered: SlideOps.addSlide(App.selectedPath, "") }
-        Action { text: qsTr("Next Slide"); onTriggered: App.next() }
-        Action { text: qsTr("Previous Slide"); onTriggered: App.previous() }
-        Action { text: qsTr("Next Background"); shortcut: "Alt+Right" }
-        Action { text: qsTr("Previous Background"); shortcut: "Alt+Left" }
+        Action { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.showKeys; onTriggered: App.next() }
+        Action { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.showKeys; onTriggered: App.previous() }
+        Action { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: MediaPlaylists.step(1) }
+        Action { text: qsTr("Previous Background"); shortcut: "Alt+Left"; onTriggered: MediaPlaylists.step(-1) }
         MenuSeparator {}
-        Action { text: qsTr("Clear All"); onTriggered: App.clearAll() }
-        Action { text: qsTr("Clear Slide"); onTriggered: App.clearSlide() }
-        Action { text: qsTr("Clear Media"); onTriggered: App.clearMedia() }
-        Action { text: qsTr("Clear Props"); onTriggered: App.clearRequested("props") }
-        Action { text: qsTr("Clear Audio"); onTriggered: App.clearAudio() }
-        Action { text: qsTr("Clear Messages"); onTriggered: App.clearRequested("messages") }
-        Action { text: qsTr("Clear Announcements"); onTriggered: App.clearRequested("announcements") }
+        Action { text: qsTr("Clear All"); shortcut: "F1"; onTriggered: App.clearAll() }
+        Action { text: qsTr("Clear Slide"); shortcut: "F2"; onTriggered: App.clearSlide() }
+        Action { text: qsTr("Clear Media"); shortcut: "F3"; onTriggered: App.clearMedia() }
+        Action { text: qsTr("Clear Props"); shortcut: "F4"; onTriggered: App.clearRequested("props") }
+        Action { text: qsTr("Clear Audio"); shortcut: "F5"; onTriggered: App.clearAudio() }
+        Action { text: qsTr("Clear Live Video"); onTriggered: App.clearRequested("livevideo") }
+        Action { text: qsTr("Clear Messages"); shortcut: "F6"; onTriggered: App.clearRequested("messages") }
+        Action { text: qsTr("Clear Announcements"); shortcut: "F7"; onTriggered: App.clearRequested("announcements") }
         Menu {
             title: qsTr("Clear Groups")
             Repeater { model: ClearGroups.list; MenuItem { text: modelData.name; onTriggered: ClearGroups.trigger(modelData.uuid) } }
@@ -94,14 +122,27 @@ MenuBar {
         MenuSeparator {}
         Action { text: qsTr("Show Triggered Presentation"); shortcut: "Ctrl+L"; onTriggered: if (App.livePath) App.selectedPath = App.livePath }
         Action { text: qsTr("Show Triggered Announcements"); shortcut: "Ctrl+Shift+L"; onTriggered: if (Screens.announcementPath) App.selectedPath = Screens.announcementPath }
-        Action { text: qsTr("Reveal in Library"); shortcut: "Ctrl+Alt+L" }
+        Action { text: qsTr("Reveal in Library"); shortcut: "Ctrl+Alt+L"; enabled: App.selectedPath.length > 0; onTriggered: mb.revealRequested() }
+        Menu {
+            title: qsTr("Destination")
+            enabled: App.selectedPath.length > 0
+            Action { text: qsTr("Presentation"); onTriggered: Screens.setDestination(App.selectedPath, false) }
+            Action { text: qsTr("Announcements"); onTriggered: Screens.setDestination(App.selectedPath, true) }
+        }
+        Menu {
+            title: qsTr("Timeline")
+            enabled: App.selectedPath.length > 0
+            Action { text: qsTr("Play / Pause"); onTriggered: Timeline.toggle(App.selectedPath) }
+            Action { text: qsTr("Record"); onTriggered: Timeline.setRecording(App.selectedPath, !Timeline.state(App.selectedPath).recording) }
+            Action { text: qsTr("Go to Beginning"); onTriggered: Timeline.seek(App.selectedPath, 0) }
+        }
         Action { text: qsTr("Show Slide on Stage Screens Only"); shortcut: "Ctrl+0"; checkable: true; enabled: !mb.editMode; checked: Screens.stageOnly; onTriggered: { Screens.stageOnly = checked; checked = Qt.binding(() => Screens.stageOnly) } }
     }
     Menu {
         id: screensMenu
         title: qsTr("&Screens")
-        Action { text: qsTr("Show Audience Screens"); checkable: true; checked: Screens.audienceEnabled; onTriggered: { mb.toggleAudience(); checked = Qt.binding(() => Screens.audienceEnabled) } }
-        Action { text: qsTr("Show Stage Screens"); checkable: true; checked: Screens.stageEnabled; onTriggered: { mb.toggleStage(); checked = Qt.binding(() => Screens.stageEnabled) } }
+        Action { text: qsTr("Show Audience Screens"); shortcut: "Ctrl+1"; checkable: true; checked: Screens.audienceEnabled; onTriggered: { mb.toggleAudience(); checked = Qt.binding(() => Screens.audienceEnabled) } }
+        Action { text: qsTr("Show Stage Screens"); shortcut: "Ctrl+2"; checkable: true; checked: Screens.stageEnabled; onTriggered: { mb.toggleStage(); checked = Qt.binding(() => Screens.stageEnabled) } }
         MenuSeparator {}
         Menu {
             title: qsTr("Live: %1").arg(Screens.liveLookName)
@@ -124,8 +165,8 @@ MenuBar {
         MenuSeparator {}
         Action { text: qsTr("Configure Screens…"); shortcut: "Ctrl+Alt+1"; onTriggered: Screens.openWindow("screens") }
         MenuSeparator {}
-        Action { text: qsTr("Start Capture") }
-        Action { text: qsTr("Capture Settings…") }
+        Action { text: Capture.active ? qsTr("Stop Capture") : qsTr("Start Capture"); onTriggered: Capture.active ? Capture.stop() : Capture.start() }
+        Action { text: qsTr("Capture Settings…"); onTriggered: Screens.openWindow("capture") }
         Action { text: qsTr("Test Patterns…"); onTriggered: Screens.openWindow("testPatterns") }
     }
     Menu {
@@ -142,11 +183,15 @@ MenuBar {
         Action { onTriggered: Actions.showTab("audio"); text: qsTr("Audio Bin") }
         Action { onTriggered: Actions.showTab("macros"); text: qsTr("Macros") }
         MenuSeparator {}
-        Action { text: qsTr("Content"); shortcut: "Ctrl+Shift+R" }
+        Menu {
+            title: qsTr("Slide View")
+            Action { text: qsTr("Grid"); onTriggered: mb.viewModeRequested("grid") }
+            Action { text: qsTr("Table"); onTriggered: mb.viewModeRequested("table") }
+            Action { text: qsTr("Easy"); onTriggered: mb.viewModeRequested("easy") }
+        }
         Action { text: qsTr("Media Bin"); shortcut: "Ctrl+Shift+V"; onTriggered: mb.mediaBinToggled() }
-        Action { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; onTriggered: CalendarSchedule.openWindow() }
-        Action { text: qsTr("Action Palette"); shortcut: "Alt+C" }
-        Action { text: qsTr("Timecode") }
+        Action { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; enabled: !mb.editMode; onTriggered: CalendarSchedule.openWindow() }
+        Action { text: qsTr("Action Palette"); shortcut: "Alt+C"; onTriggered: mb.actionPaletteRequested() }
         Action { text: qsTr("Test Patterns"); onTriggered: Screens.openWindow("testPatterns") }
         Action { text: qsTr("Web Control") }
     }
@@ -162,10 +207,8 @@ MenuBar {
     }
     Menu {
         title: qsTr("&Help")
-        Action { text: qsTr("Ambón Help") }
-        Action { text: qsTr("Keyboard Shortcuts") }
-        Action { text: qsTr("Release Notes") }
-        Action { text: qsTr("Report an Issue…") }
+        Action { text: qsTr("Keyboard Shortcuts"); onTriggered: mb.keyMappingsRequested() }
+        Action { text: qsTr("About Ambón"); onTriggered: mb.aboutRequested() }
         Action { text: qsTr("API Documentation") }
     }
 }

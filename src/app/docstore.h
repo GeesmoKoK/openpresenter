@@ -1,5 +1,6 @@
 #pragma once
 #include <QCache>
+#include <QDateTime>
 #include <QHash>
 #include <QImage>
 #include <QObject>
@@ -24,12 +25,13 @@ public:
     Q_INVOKABLE bool save(const QString &path);
     Q_INVOKABLE bool isDirty(const QString &path) const { return m_dirty.contains(path); }
     Q_INVOKABLE void reload(const QString &path);
+    QStringList reloadChanged();   // documents without unsaved edits that another program rewrote
     Q_INVOKABLE void forget(const QString &path);
     Q_INVOKABLE int revision(const QString &path) const { return m_rev.value(path); }
     Q_INVOKABLE QString name(const QString &path);
 
     const rv::data::PresentationSlide *slide(const QString &path, int cue);
-    render::Context renderContext();
+    render::Context renderContext(const QString &path = {});   // path: whose song key applies
     QImage image(const QString &file);
 
     QStringList mediaDirs() const { return m_mediaDirs; }
@@ -44,6 +46,7 @@ private:
     QHash<QString, std::shared_ptr<rv::data::Presentation>> m_docs;
     QHash<QString, int> m_rev;
     QSet<QString> m_dirty;
+    QHash<QString, QDateTime> m_time;   // file time of the version in memory
     QStringList m_mediaDirs;
     QCache<QString, QImage> m_images{256 * 1024}; // cost in KiB (~256 MiB)
 };

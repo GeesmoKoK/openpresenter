@@ -1,11 +1,17 @@
 #include "importers.h"
 #include "appcontroller.h"
 #include "docstore.h"
+#include "keymap.h"
 #include "rtf.h"
 #include "settings.h"
 #include "zip.h"
 #include <QDesktopServices>
 #include <QDir>
+#include <QFont>
+#include <QRectF>
+#include <QTextCursor>
+#include <QTextBlockFormat>
+#include <QStandardPaths>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -22,10 +28,15 @@ using rv::data::URL;
 
 namespace imp {
 
-QString uniqueFile(const QString &dir, const QString &base, const QString &suffix)
+static QString safeName(const QString &base)
 {
     QString safe = base.trimmed().isEmpty() ? QStringLiteral("Untitled") : base.trimmed();
-    safe.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-");
+    return safe.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-");
+}
+
+QString uniqueFile(const QString &dir, const QString &base, const QString &suffix)
+{
+    const QString safe = safeName(base);
     QString p = QDir(dir).filePath(safe + "." + suffix);
     for (int i = 2; QFileInfo::exists(p); ++i) p = QDir(dir).filePath(QString("%1 %2.%3").arg(safe).arg(i).arg(suffix));
     return p;
@@ -66,6 +77,17 @@ static void setUuid(rv::data::UUID *u, const QString &s)
 {
     if (s.isEmpty()) pro::newUuid(u);
     else u->set_string(s.toUpper().toStdString());
+}
+
+static bool isTrue(QStringView v) { return v == u"true" || v == u"1"; }
+
+// percent-encoded path of another computer, usually Windows: found later by file name in the media folders
+static void setForeignFile(URL *u, const QString &source)
+{
+    const QString path = QUrl::fromPercentEncoding(source.toUtf8()).replace('\\', '/');
+    u->set_absolute_string(QUrl::fromLocalFile(path).toString().toStdString());
+    u->mutable_local()->set_root(rv::data::URL::LocalRelativePath::ROOT_BOOT_VOLUME);
+    u->mutable_local()->set_path(path.toStdString());
 }
 
 static QByteArray normalizeRtf(const QByteArray &src)
@@ -153,6 +175,7 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
                     auto tmp = pro::defaultTextElement(a.value("notes").toString());
                     pro::mutableSlideOf(cue)->mutable_notes()->set_rtf_data(tmp.text().rtf_data());
                 }
+                if (const auto key = hotkey::code(a.value("hotKey").toString())) cue->mutable_hot_key()->set_code(key);
                 if (group) *group->add_cue_identifiers() = cue->uuid();
             } else if (n == u"RVTextElement" && cue) {
                 auto *base = pro::mutableSlideOf(cue)->mutable_base_slide();
@@ -170,6 +193,31 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
                 element->mutable_text()->set_vertical_alignment(va[qBound(0, a.value("verticalAlignment").toInt(), 2)]);
                 haveRtf = false;
                 plain.clear();
+            } else if (cue && !inMediaCue && (n == u"RVImageElement" || n == u"RVShapeElement" || n == u"RVVideoElement")) {
+                // ponytail: shapes other than rectangles become their bounding box
+                element = pro::mutableSlideOf(cue)->mutable_base_slide()->add_elements()->mutable_element();
+                *element = pro::defaultTextElement(QString(), W, H);
+                element->clear_text();
+                setUuid(element->mutable_uuid(), a.value("UUID").toString());
+                element->set_name(a.value("displayName").toString().toStdString());
+                element->set_opacity(a.hasAttribute("opacity") ? a.value("opacity").toDouble() : 1);
+                element->set_rotation(a.value("rotation").toDouble());
+                element->mutable_stroke()->set_enable(isTrue(a.value("drawingStroke")));
+                element->mutable_fill()->set_enable(n != u"RVShapeElement" || isTrue(a.value("drawingFill")));
+                if (n == u"RVShapeElement") { if (QColor c = rgba(a.value("fillColor").toString()); c.isValid()) pro::setColor(element->mutable_fill()->mutable_color(), c); }
+                else {
+                    auto *m = element->mutable_fill()->mutable_media();
+                    pro::newUuid(m->mutable_uuid());
+                    setForeignFile(m->mutable_url(), a.value("source").toString());
+                    auto *drawing = n == u"RVVideoElement" ? m->mutable_video()->mutable_drawing() : m->mutable_image()->mutable_drawing();
+                    drawing->set_scale_behavior(a.value("scaleBehavior") == u"0" ? rv::data::Media::SCALE_BEHAVIOR_FIT : rv::data::Media::SCALE_BEHAVIOR_FILL);
+                    drawing->set_flipped_horizontally(isTrue(a.value("flippedHorizontally")));
+                    drawing->set_flipped_vertically(isTrue(a.value("flippedVertically")));
+                }
+            } else if (element && (n == u"NSColor" || n == u"NSNumber") && a.value("rvXMLDictionaryKey").startsWith(u"RVShapeElementStroke")) {
+                const QString text = x.readElementText();
+                if (n == u"NSNumber") element->mutable_stroke()->set_width(text.toDouble());
+                else if (QColor c = rgba(text); c.isValid()) pro::setColor(element->mutable_stroke()->mutable_color(), c);
             } else if (n == u"RVMediaCue" && a.value("rvXMLIvarName") == u"backgroundMediaCue") {
                 inMediaCue = true;
             } else if (inMediaCue && cue && (n == u"RVImageElement" || n == u"RVVideoElement")) {
@@ -181,10 +229,7 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
                 auto *m = act->mutable_media();
                 m->set_layer_type(rv::data::Action::LAYER_TYPE_BACKGROUND);
                 pro::newUuid(m->mutable_element()->mutable_uuid());
-                auto *u = m->mutable_element()->mutable_url();
-                u->set_absolute_string(QUrl::fromLocalFile(QString(src).replace('\\', '/')).toString().toStdString());
-                u->mutable_local()->set_root(rv::data::URL::LocalRelativePath::ROOT_BOOT_VOLUME);
-                u->mutable_local()->set_path(QString(src).replace('\\', '/').toStdString());
+                setForeignFile(m->mutable_element()->mutable_url(), a.value("source").toString());
                 m->mutable_element()->mutable_metadata()->set_format(QFileInfo(src).suffix().toLower().toStdString());
                 if (n == u"RVVideoElement") m->mutable_video(); else m->mutable_image();
             } else if (n == u"RVRect3D" && element) {
@@ -215,7 +260,8 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
             if (n == u"RVTextElement" && element) {
                 if (!haveRtf) element->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(element->text().rtf_data()), plain).toStdString());
                 element = nullptr;
-            } else if (n == u"RVDisplaySlide") cue = nullptr;
+            } else if (!inMediaCue && (n == u"RVImageElement" || n == u"RVShapeElement" || n == u"RVVideoElement")) element = nullptr;
+            else if (n == u"RVDisplaySlide") cue = nullptr;
             else if (n == u"RVSlideGrouping") group = nullptr;
             else if (n == u"RVSongArrangement") arr = nullptr;
             else if (n == u"RVMediaCue") inMediaCue = false;
@@ -227,6 +273,8 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
 // ---------------------------------------------------------------- text / reflow
 
 struct Block { QString group; bool header = false; QString text; };
+
+static const QString kEmptySlide = QStringLiteral("---");   // a slide without text (blank, or a picture only)
 
 static QVector<Block> parseBlocks(const QString &text)
 {
@@ -243,7 +291,11 @@ static QVector<Block> parseBlocks(const QString &text)
     static const QRegularExpression header(R"(^\s*\[(.*)\]\s*$)");
     for (const QString &raw : QString(text).replace("\r\n", "\n").split('\n')) {
         const QString line = raw.trimmed().isEmpty() ? QString() : raw;
-        if (auto m = header.match(line); m.hasMatch()) {
+        if (line.trimmed() == kEmptySlide) {
+            flush();
+            out << Block{group, pendingHeader, {}};
+            pendingHeader = false;
+        } else if (auto m = header.match(line); m.hasMatch()) {
             flush();
             if (pendingHeader) out << Block{group, true, {}}; // header with no text: one empty slide
             group = m.captured(1).trimmed();
@@ -263,7 +315,8 @@ QString reflowText(const Presentation &p)
     for (const auto &r : pro::slidesInOrder(p, QStringLiteral("-"))) {
         if (r.groupName != lastGroup && !(lastGroup == "\x01" && r.groupName.isEmpty())) parts << "[" + r.groupName + "]";
         lastGroup = r.groupName;
-        parts << firstTextOf(p.cues(r.cueIndex)).replace(QRegularExpression("\n\\s*\n+"), "\n").trimmed() << QString();
+        const QString text = firstTextOf(p.cues(r.cueIndex)).replace(QRegularExpression("\n\\s*\n+"), "\n").trimmed();
+        parts << (text.isEmpty() ? kEmptySlide : text) << QString();
     }
     while (!parts.isEmpty() && parts.last().isEmpty()) parts.removeLast();
     // header directly followed by its slide text: no blank line in between
@@ -351,45 +404,235 @@ Presentation fromText(const QString &name, const QString &text, const ColorFor &
     return p;
 }
 
-// ---------------------------------------------------------------- PowerPoint (text only)
+// ---------------------------------------------------------------- PowerPoint
 
-bool fromPptx(const QByteArray &data, const QString &name, Presentation &p)
+// Text boxes and pictures at their places, with first-run font size, colour and alignment, and picture or solid backgrounds.
+// ponytail: no theme colours, tables, charts or animations; draw them as pictures from a renderer if they are ever needed.
+namespace {
+struct Shape { bool picture = false, bold = false; QRectF box; QString text, embed, holder, index, align; double size = 0; QColor color; };
+struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; };   // images are relationship ids
+constexpr int kMaxShapes = 400;                                                        // per slide
+
+QHash<QString, QString> relations(const QHash<QString, QByteArray> &parts, const QString &part, QString *layout = nullptr)
+{
+    QHash<QString, QString> out;
+    const QString dir = part.section('/', 0, -2);
+    QXmlStreamReader x(parts.value(dir + "/_rels/" + part.section('/', -1) + ".rels"));
+    while (!x.atEnd()) {
+        if (x.readNext() != QXmlStreamReader::StartElement || x.name() != u"Relationship") continue;
+        const auto a = x.attributes();
+        if (a.value("TargetMode") == u"External") continue;
+        const QString t = a.value("Target").toString(), target = t.startsWith('/') ? t.mid(1) : QDir::cleanPath(dir + "/" + t);
+        out.insert(a.value("Id").toString(), target);
+        if (layout && (a.value("Type").endsWith(u"/slideLayout") || a.value("Type").endsWith(u"/slideMaster"))) *layout = target;
+    }
+    return out;
+}
+
+Sheet readSheet(const QByteArray &xml)
+{
+    static const QString relNs = QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships");
+    struct Group { double sx = 1, sy = 1, dx = 0, dy = 0; QRectF outer, inner; };
+    Sheet out;
+    QVector<Group> groups{{}};
+    Shape s;
+    QStringList paras;
+    QString para;
+    bool inShape = false, inBackground = false, inRun = false, inLine = false, groupProps = false;
+    QXmlStreamReader x(xml);
+    while (!x.atEnd()) {
+        const auto tok = x.readNext();
+        const auto n = x.name();
+        if (tok == QXmlStreamReader::StartElement) {
+            const auto a = x.attributes();
+            if (n == u"sp" || n == u"pic") { s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear(); }
+            else if (n == u"bg") inBackground = true;
+            else if (n == u"grpSp") groups << groups.last();
+            else if (n == u"grpSpPr") { groupProps = groups.size() > 1; groups.last().outer = groups.last().inner = {}; }
+            else if (n == u"ln") inLine = true;
+            else if (n == u"ph") { s.holder = a.value("type").toString(); s.index = a.value("idx").toString(); }
+            else if (n == u"off" || n == u"chOff") {
+                const QPointF p(a.value("x").toDouble(), a.value("y").toDouble());
+                if (inShape) s.box.moveTopLeft(p);
+                else if (groupProps) (n == u"off" ? groups.last().outer : groups.last().inner).moveTopLeft(p);
+            } else if ((n == u"ext" || n == u"chExt") && a.hasAttribute("cx")) {
+                const QSizeF z(a.value("cx").toDouble(), a.value("cy").toDouble());
+                if (inShape) s.box.setSize(z);
+                else if (groupProps) (n == u"ext" ? groups.last().outer : groups.last().inner).setSize(z);
+            }
+            else if (n == u"blip") { const QString id = a.value(relNs, "embed").toString(); if (inBackground) out.backgroundImage = id; else if (inShape) s.embed = id; }
+            else if (n == u"r") inRun = true;
+            else if (n == u"rPr" && inRun) { if (s.size <= 0) { s.size = a.value("sz").toDouble() / 100; s.bold = a.value("b") == u"1"; } }
+            else if (n == u"pPr" && s.align.isEmpty()) s.align = a.value("algn").toString();
+            else if (n == u"srgbClr") {
+                const QColor c = QColor::fromString("#" + a.value("val").toString().left(6));
+                if (inBackground) out.background = c;
+                else if (inRun && !inLine && !s.color.isValid()) s.color = c;
+            }
+            else if (n == u"t") para += x.readElementText();
+            else if (n == u"br") para += '\n';
+        } else if (tok == QXmlStreamReader::EndElement) {
+            if (n == u"r") inRun = false;
+            else if (n == u"ln") inLine = false;
+            else if (n == u"bg") inBackground = false;
+            else if (n == u"p" && x.namespaceUri().endsWith(u"drawingml/2006/main")) { paras << para; para.clear(); }
+            else if (n == u"grpSpPr" && groupProps) {
+                groupProps = false;
+                Group &g = groups.last();
+                const Group up = groups[groups.size() - 2];
+                if (g.inner.width() > 0 && g.inner.height() > 0) {
+                    const double kx = g.outer.width() / g.inner.width(), ky = g.outer.height() / g.inner.height();
+                    g.sx = up.sx * kx; g.sy = up.sy * ky;
+                    g.dx = up.dx + up.sx * (g.outer.x() - g.inner.x() * kx); g.dy = up.dy + up.sy * (g.outer.y() - g.inner.y() * ky);
+                }
+            }
+            else if (n == u"grpSp" && groups.size() > 1) groups.removeLast();
+            else if (n == u"sp" || n == u"pic") {
+                inShape = false;
+                s.text = paras.join('\n').trimmed();
+                const Group &g = groups.last();
+                if (s.box.isValid()) s.box = QRectF(g.dx + s.box.x() * g.sx, g.dy + s.box.y() * g.sy, s.box.width() * g.sx, s.box.height() * g.sy);
+                if (out.shapes.size() < kMaxShapes) out.shapes << s;
+            }
+        }
+    }
+    return out;
+}
+
+rv::data::Graphics::Element pictureElement(const QString &file, const QRectF &box, rv::data::Media::ScaleBehavior scale)
+{
+    auto e = pro::defaultTextElement(QString(), 1920, 1080);
+    e.clear_text();
+    auto *m = e.mutable_fill()->mutable_media();
+    e.mutable_fill()->set_enable(true);
+    pro::newUuid(m->mutable_uuid());
+    pro::setFileUrl(m->mutable_url(), file);
+    m->mutable_image()->mutable_drawing()->set_scale_behavior(scale);
+    auto *b = e.mutable_bounds();
+    b->mutable_origin()->set_x(box.x()); b->mutable_origin()->set_y(box.y());
+    b->mutable_size()->set_width(box.width()); b->mutable_size()->set_height(box.height());
+    e.set_name(QFileInfo(file).completeBaseName().toStdString());
+    return e;
+}
+} // namespace
+
+static QString writeEntry(const QString &dir, const QString &name, const QByteArray &data);
+static bool isImage(const QString &f);
+
+bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, const QString &mediaDir)
 {
     bool ok = false;
     const auto entries = zip::read(data, &ok);
     if (!ok) return false;
-    QMap<int, QByteArray> slides;
+    QHash<QString, QByteArray> parts;
+    QMap<int, QString> numbered;
     static const QRegularExpression re("^ppt/slides/slide(\\d+)\\.xml$");
-    for (const auto &e : entries)
-        if (auto m = re.match(e.name); m.hasMatch()) slides.insert(m.captured(1).toInt(), e.data);
-    if (slides.isEmpty()) return false;
+    for (const auto &e : entries) {
+        parts.insert(e.name, e.data);
+        if (auto m = re.match(e.name); m.hasMatch()) numbered.insert(m.captured(1).toInt(), e.name);
+    }
+    if (numbered.isEmpty()) return false;
+
+    // slide size and order
+    QSizeF size(12192000, 6858000);
+    QStringList order;
+    const auto deck = relations(parts, "ppt/presentation.xml");
+    for (QXmlStreamReader x(parts.value("ppt/presentation.xml")); !x.atEnd();) {
+        if (x.readNext() != QXmlStreamReader::StartElement) continue;
+        const auto a = x.attributes();
+        if (x.name() == u"sldSz" && a.value("cx").toDouble() > 0 && a.value("cy").toDouble() > 0) size = QSizeF(a.value("cx").toDouble(), a.value("cy").toDouble());
+        if (x.name() == u"sldId")
+            if (const QString part = deck.value(a.value(u"http://schemas.openxmlformats.org/officeDocument/2006/relationships", u"id").toString()); parts.contains(part)) order << part;
+    }
+    if (order.isEmpty()) order = numbered.values();
+
+    // fit the deck into 1920x1080
+    const double k = std::min(1920 / size.width(), 1080 / size.height());
+    const QPointF shift((1920 - size.width() * k) / 2, (1080 - size.height() * k) / 2);
+    auto place = [&](const QRectF &r) { return QRectF(r.x() * k + shift.x(), r.y() * k + shift.y(), r.width() * k, r.height() * k); };
+    QHash<QString, QString> written;
+    auto image = [&](const QString &part) {
+        if (mediaDir.isEmpty() || !parts.contains(part) || !isImage(part)) return QString();
+        if (!written.contains(part)) written.insert(part, writeEntry(mediaDir, QFileInfo(part).fileName(), parts.value(part)));
+        return written.value(part);
+    };
+
     p = pro::newPresentation(name);
-    for (const QByteArray &xml : slides) {
-        QXmlStreamReader x(xml);
-        QStringList shapes, paras;
-        QString para;
-        while (!x.atEnd()) {
-            x.readNext();
-            if (x.isStartElement() && x.name() == u"t") para += x.readElementText();
-            else if (x.isStartElement() && x.name() == u"br") para += '\n';
-            else if (x.isEndElement() && x.name() == u"p" && x.namespaceUri().endsWith(u"drawingml/2006/main")) { paras << para; para.clear(); }
-            else if (x.isEndElement() && x.name() == u"sp") {
-                QString s = paras.join('\n').trimmed();
-                if (!s.isEmpty()) shapes << s;
-                paras.clear();
-            }
+    QHash<QString, Sheet> sheets;
+    auto sheet = [&](const QString &part) { if (!sheets.contains(part)) sheets.insert(part, readSheet(parts.value(part))); return sheets.value(part); };
+    for (const QString &part : std::as_const(order)) {
+        const Sheet s = sheet(part);
+        // slide, its layout, the layout's master: places of the placeholders and the background come from the first that has them
+        QStringList chain{part};
+        for (int i = 0; i < 3; ++i) { QString up; relations(parts, chain.last(), &up); if (up.isEmpty() || chain.contains(up)) break; chain << up; }
+        QStringList loose;
+        QVector<Shape> texts, pictures;
+        for (Shape sh : s.shapes) {
+            if (sh.picture && !sh.embed.isEmpty()) { pictures << sh; continue; }
+            if (sh.text.isEmpty()) continue;
+            if (!sh.box.isValid() && !(sh.holder.isEmpty() && sh.index.isEmpty()))
+                for (int i = 1; i < chain.size() && !sh.box.isValid(); ++i)
+                    for (const Shape &o : sheet(chain[i]).shapes)
+                        if (o.box.isValid() && (sh.index.isEmpty() ? o.holder == sh.holder : o.index == sh.index || (!sh.holder.isEmpty() && o.holder == sh.holder))) { sh.box = o.box; if (sh.align.isEmpty()) sh.align = o.align; break; }
+            if (sh.box.isValid()) texts << sh; else loose << sh.text;
         }
-        pro::addTextSlide(p, shapes.join('\n'));
+        Cue *cue = p.mutable_cues(pro::addTextSlide(p, loose.join('\n')));
+        auto *base = pro::mutableSlideOf(cue)->mutable_base_slide();
+        if (loose.isEmpty()) base->clear_elements();
+        google::protobuf::RepeatedPtrField<rv::data::Slide::Element> below;
+        bool background = false;
+        for (const QString &c : std::as_const(chain)) {
+            const Sheet b = sheet(c);
+            const QString file = b.backgroundImage.isEmpty() ? QString() : image(relations(parts, c).value(b.backgroundImage));
+            if (!file.isEmpty()) *below.Add()->mutable_element() = pictureElement(file, QRectF(0, 0, 1920, 1080), rv::data::Media::SCALE_BEHAVIOR_FILL);
+            else if (b.background.isValid()) { pro::setColor(base->mutable_background_color(), b.background); base->set_draws_background_color(true); }
+            else continue;
+            background = true;
+            break;
+        }
+        const auto rels = relations(parts, part);
+        for (const Shape &sh : std::as_const(pictures))
+            if (const QString file = image(rels.value(sh.embed)); !file.isEmpty())
+                *below.Add()->mutable_element() = pictureElement(file, sh.box.isValid() ? place(sh.box) : QRectF(0, 0, 1920, 1080), rv::data::Media::SCALE_BEHAVIOR_STRETCH);
+        for (const Shape &sh : std::as_const(texts)) {
+            const QRectF r = place(sh.box);
+            auto e = pro::defaultTextElement(sh.text, r.width(), r.height());
+            e.mutable_bounds()->mutable_origin()->set_x(r.x()); e.mutable_bounds()->mutable_origin()->set_y(r.y());
+            e.mutable_bounds()->mutable_size()->set_width(r.width()); e.mutable_bounds()->mutable_size()->set_height(r.height());
+            QTextDocument doc;
+            rtf::setSlideMetrics(&doc);
+            rtf::toDocument(QByteArray::fromStdString(e.text().rtf_data()), &doc);
+            QTextCursor c(&doc);
+            c.select(QTextCursor::Document);
+            QTextCharFormat cf;
+            const bool title = sh.holder.contains("itle") && sh.holder != "subTitle";
+            cf.setFontPointSize((sh.size > 0 ? sh.size : title ? 44 : sh.holder.isEmpty() && sh.index.isEmpty() ? 18 : 28) * 12700 * k);
+            cf.setFontWeight(sh.bold ? QFont::Bold : QFont::Normal);
+            // without a known background the slide is black here: dark text would disappear
+            if (sh.color.isValid() && (background || sh.color.lightnessF() > 0.35)) cf.setForeground(sh.color);
+            c.mergeCharFormat(cf);
+            QTextBlockFormat bf;
+            bf.setAlignment(sh.align == "ctr" || (sh.align.isEmpty() && title) ? Qt::AlignHCenter : sh.align == "r" ? Qt::AlignRight : Qt::AlignLeft);
+            c.mergeBlockFormat(bf);
+            e.mutable_text()->set_rtf_data(rtf::fromDocument(&doc).toStdString());
+            *below.Add()->mutable_element() = e;
+        }
+        for (const auto &e : base->elements()) *below.Add() = e;
+        base->mutable_elements()->Swap(&below);
     }
     return true;
 }
 
 // ---------------------------------------------------------------- bundles
 
-static bool isMedia(const QString &f)
+static bool isImage(const QString &f)
 {
     static const QStringList image = {"png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "tga"};
-    return image.contains(QFileInfo(f).suffix().toLower()) || AppController::isVideoFile(f) || AppController::isAudioFile(f);
+    return image.contains(QFileInfo(f).suffix().toLower());
+}
+static bool isMedia(const QString &f)
+{
+    return isImage(f) || AppController::isVideoFile(f) || AppController::isAudioFile(f);
 }
 static bool isPro(const QString &f) { return f.endsWith(".pro", Qt::CaseInsensitive); }
 static void note(QStringList &l, const QString &s) { if (!l.contains(s)) l << s; }
@@ -611,8 +854,18 @@ static AppController *app() { return AppController::instance(); }
 static QColor prefColor(const QString &g) { return Prefs::instance()->groupColor(g); }
 static void commit(const QString &path) { DocStore::instance()->touch(path); DocStore::instance()->save(path); }
 
+// Settings > Import > Overwrite: the presentation being replaced goes to the trash. If that fails it stays and the
+// imported one gets a number, as without the setting.
+void LibraryOps::makeRoom(const QString &name)
+{
+    if (!Prefs::instance()->value("import/overwrite").toBool()) return;
+    const QString old = QDir(app()->libraryDir()).filePath(imp::safeName(name) + ".pro");
+    if (QFileInfo(old).isFile() && QFile::moveToTrash(old)) DocStore::instance()->reload(old);
+}
+
 QString LibraryOps::finishImport(Presentation &p, const QString &name)
 {
+    makeRoom(name);
     const QString path = imp::uniqueFile(app()->libraryDir(), name, "pro");
     p.set_name(QFileInfo(path).completeBaseName().toStdString());
     if (!pro::savePresentation(path, p)) return {};
@@ -640,10 +893,10 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
         const QByteArray data = in.readAll();
         Presentation p;
         QString path;
-        if (ext == "pro") path = app()->importFile(f);
+        if (ext == "pro") { if (pro::loadPresentation(f, p) && fi.absolutePath() != QFileInfo(app()->libraryDir()).absoluteFilePath()) makeRoom(base); path = app()->importFile(f); }
         else if (ext == "pro6" || ext == "pro5" || ext == "pro4") { if (imp::fromPro6(data, base, p)) path = finishImport(p, base); }
         else if (ext == "txt" || ext == "text" || ext == "lyrics") { p = imp::fromText(base, QString::fromUtf8(data), prefColor); path = finishImport(p, base); }
-        else if (ext == "pptx") { if (imp::fromPptx(data, base, p)) path = finishImport(p, base); }
+        else if (ext == "pptx") { if (imp::fromPptx(data, base, p, QDir(mediaRoot).filePath(base))) path = finishImport(p, base); }
         else if (ext == "probundle") {
             QString name;
             if (imp::importBundle(data, QDir(mediaRoot).filePath(base), p, &name)) path = finishImport(p, name.isEmpty() ? base : name);
@@ -723,6 +976,11 @@ int LibraryOps::exportLibrary(const QString &library, const QString &destDir)
     for (const QFileInfo &fi : QDir(app()->libraryDir(library)).entryInfoList({"*.pro"}, QDir::Files))
         n += QFile::copy(fi.absoluteFilePath(), QDir(dst).filePath(fi.fileName()));
     return n;
+}
+
+QUrl LibraryOps::saveUrl(const QString &path, const QString &extension)
+{
+    return QUrl::fromLocalFile(QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(QFileInfo(path).completeBaseName() + "." + extension));
 }
 
 QString LibraryOps::reflowText(const QString &path)
@@ -855,8 +1113,6 @@ bool LibraryOps::renameLibrary(const QString &from, const QString &to)
 {
     if (to.trimmed().isEmpty() || to.contains('/') || QFileInfo::exists(app()->libraryDir(to))) return false;
     if (!QDir().rename(app()->libraryDir(from), app()->libraryDir(to))) return false;
-    const QString pl = QDir(app()->proRoot()).filePath("Playlists/");
-    QFile::rename(pl + from, pl + to);
     if (app()->currentLibrary() == from) app()->setCurrentLibrary(to);
     emit app()->librariesChanged();
     return true;

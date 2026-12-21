@@ -65,6 +65,10 @@ Item {
                     }
                     MouseArea { anchors.fill: parent; anchors.leftMargin: 28; onClicked: root.current = index }
                 }
+                DropArea {   // from the Action Palette
+                    anchors.fill: parent
+                    onDropped: (d) => { const t = d.getDataAsString("application/x-ambon-action"); if (t) root.add(t); else d.accepted = false }
+                }
                 Text { anchors.centerIn: parent; visible: list.count === 0; text: qsTr("No actions"); color: Theme.textDisabled; font.pixelSize: Theme.small }
             }
             RowLayout {
@@ -161,12 +165,18 @@ Item {
                 Lbl { visible: form.t === "audioBinPlaylist" || form.t === "libraryPlaylist" || form.t === "mediaBinPlaylist"; text: qsTr("Playlist") }
                 Combo {
                     visible: form.t === "audioBinPlaylist" || form.t === "libraryPlaylist" || form.t === "mediaBinPlaylist"
-                    readonly property var items: (form.t === "audioBinPlaylist" ? AudioPlaylists.playlists : form.t === "libraryPlaylist" ? App.playlists : []).filter(p => !p.folder)
+                    readonly property var items: (form.t === "audioBinPlaylist" ? AudioPlaylists.playlists : form.t === "libraryPlaylist" ? App.playlists : MediaPlaylists.playlists).filter(p => !p.folder)
                     model: items.length ? items.map(p => p.name) : [root.act && root.act.playlistName ? root.act.playlistName : ""]
-                    editable: form.t === "mediaBinPlaylist"
                     currentIndex: root.act ? Math.max(0, items.findIndex(p => p.uuid === root.act.playlist)) : -1
                     onActivated: (i) => { const list = root.actions.slice(); const m = Object.assign({}, list[root.current]); m.playlist = items[i].uuid; m.playlistName = items[i].name; list[root.current] = m; root.commit(list) }
-                    onAccepted: root.set("playlistName", editText)
+                }
+
+                Lbl { visible: form.t === "videoInput"; text: qsTr("Input") }
+                Combo {
+                    visible: form.t === "videoInput"
+                    model: LiveVideo.inputs.map(i => i.name)
+                    currentIndex: root.act ? LiveVideo.inputs.findIndex(i => i.device === root.act.inputDevice) : -1
+                    onActivated: (i) => { const list = root.actions.slice(); const n = LiveVideo.inputs[i]; list[root.current] = Object.assign({}, list[root.current], { inputDevice: n.device, inputName: n.name, inputIndex: i }); root.commit(list) }
                 }
 
                 // transport
@@ -174,6 +184,7 @@ Item {
                 Combo { visible: form.t === "transport"; model: ["play", "pause", "jump"]; currentIndex: root.act ? Math.max(0, model.indexOf(root.act.command)) : 0; onActivated: root.set("command", model[currentIndex]) }
                 Lbl { visible: form.t === "transport" && root.act.command === "jump"; text: qsTr("Time (s)") }
                 ShowControlsField { visible: form.t === "transport" && root.act.command === "jump"; Layout.preferredWidth: 70; text: root.act ? root.act.time || 0 : 0; onEditingFinished: root.set("time", Number(text)) }
+
 
                 Lbl { visible: form.t === "capture"; text: qsTr("Capture") }
                 Combo { visible: form.t === "capture"; model: [qsTr("Start"), qsTr("Stop")]; currentIndex: root.act && root.act.start ? 0 : 1; onActivated: root.set("start", currentIndex === 0) }
@@ -184,7 +195,27 @@ Item {
 
                 // targets owned by other modules: identified by name
                 Lbl { visible: ["look", "mask", "communication"].indexOf(form.t) >= 0; text: form.t === "look" ? qsTr("Look") : form.t === "mask" ? qsTr("Mask") : qsTr("Device") }
-                ShowControlsField { visible: ["look", "mask", "communication"].indexOf(form.t) >= 0; Layout.fillWidth: true; text: root.act && root.act.targetName ? root.act.targetName : ""; onEditingFinished: root.setTarget("", text) }
+                Picker { visible: form.t === "look" || form.t === "mask"; items: form.t === "look" ? Screens.looks : [{ uuid: "", name: qsTr("None") }].concat(Screens.masks) }
+                Picker { visible: form.t === "communication" && items.length > 0; items: form.t === "communication" ? Actions.midiDevices() : []; Layout.columnSpan: 1 }
+                Lbl { visible: form.t === "communication" && Actions.midiDevices().length === 0; text: Qt.platform.os === "linux" ? qsTr("No MIDI output port found") : qsTr("MIDI output works on Linux only"); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                // one stage layout per stage screen
+                Repeater {
+                    model: form.t === "stageLayout" ? Screens.screens.filter(s => s.type === "stage") : []
+                    RowLayout {
+                        Layout.columnSpan: 2
+                        Lbl { text: modelData.name; elide: Text.ElideRight }
+                        Combo {
+                            readonly property var given: ((root.act || {}).assignments || []).find(a => a.screen.target === modelData.uuid || a.screen.targetName === modelData.name)
+                            model: [qsTr("No Change")].concat(StageLayouts.layouts.map(l => l.name))
+                            currentIndex: given ? StageLayouts.layouts.findIndex(l => l.uuid === given.layout.target || l.name === given.layout.targetName) + 1 : 0
+                            onActivated: (i) => {
+                                const l = (root.act.assignments || []).filter(a => a !== given)
+                                if (i > 0) l.push({ screen: { target: modelData.uuid, targetName: modelData.name }, layout: { target: StageLayouts.layouts[i - 1].uuid, targetName: StageLayouts.layouts[i - 1].name } })
+                                root.set("assignments", l)
+                            }
+                        }
+                    }
+                }
                 Lbl { visible: form.t === "communication"; text: qsTr("MIDI ch / note / vel") }
                 RowLayout {
                     visible: form.t === "communication"
@@ -193,8 +224,6 @@ Item {
                     ShowControlsField { Layout.preferredWidth: 40; text: root.act ? root.act.velocity || 0 : 0; onEditingFinished: root.set("velocity", Number(text)) }
                     ShowControlsCheck { text: qsTr("Note On"); font.pixelSize: Theme.tiny; checked: root.act ? !!root.act.noteOn : true; onToggled: root.set("noteOn", checked) }
                 }
-                Lbl { visible: form.t === "audioInput"; text: qsTr("Input") }
-                ShowControlsField { visible: form.t === "audioInput"; Layout.preferredWidth: 50; text: root.act ? root.act.index || 0 : 0; onEditingFinished: root.set("index", Number(text)) }
             }
         }
     }

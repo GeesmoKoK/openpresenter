@@ -1,4 +1,6 @@
 #include "docstore.h"
+#include "chords.h"
+#include "themedoc.h"
 #include <QFileInfo>
 #include <QImageReader>
 
@@ -13,8 +15,9 @@ rv::data::Presentation *DocStore::get(const QString &path)
     if (path.isEmpty()) return nullptr;
     if (auto it = m_docs.find(path); it != m_docs.end()) return it->get();
     auto p = std::make_shared<rv::data::Presentation>();
-    if (!pro::loadPresentation(path, *p)) return nullptr;
+    if (!(theme::isTheme(path) ? theme::load(path, *p) : pro::loadPresentation(path, *p))) return nullptr;
     m_docs.insert(path, p);
+    m_time[path] = QFileInfo(path).lastModified();
     return p.get();
 }
 
@@ -38,8 +41,9 @@ bool DocStore::save(const QString &path)
     auto *p = get(path);
     if (!p) return false;
     p->mutable_last_modified_date()->set_seconds(QDateTime::currentSecsSinceEpoch());
-    if (!pro::savePresentation(path, *p)) return false;
+    if (!(theme::isTheme(path) ? theme::save(path, *p) : pro::savePresentation(path, *p))) return false;
     m_dirty.remove(path);
+    m_time[path] = QFileInfo(path).lastModified();
     return true;
 }
 
@@ -49,6 +53,15 @@ void DocStore::reload(const QString &path)
     m_dirty.remove(path);
     m_rev[path]++;
     emit documentChanged(path);
+}
+
+QStringList DocStore::reloadChanged()
+{
+    QStringList out;
+    const auto paths = m_docs.keys();
+    for (const QString &p : paths)
+        if (const QFileInfo f(p); !m_dirty.contains(p) && m_time.contains(p) && f.exists() && f.lastModified() != m_time[p]) { reload(p); out << p; }
+    return out;
 }
 
 void DocStore::forget(const QString &path)
@@ -82,9 +95,10 @@ QImage DocStore::image(const QString &file)
     return img;
 }
 
-render::Context DocStore::renderContext()
+render::Context DocStore::renderContext(const QString &path)
 {
     render::Context c;
+    if (const auto *p = get(path); p && p->has_music()) { c.key = chords::keyName(p->music(), false); c.userKey = chords::keyName(p->music(), true); }
     c.mediaDirs = m_mediaDirs;
     c.loadImage = [this](const QString &f) { return image(f); };
     return c;

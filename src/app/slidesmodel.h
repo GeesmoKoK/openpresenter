@@ -14,7 +14,7 @@ class SlidesModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY contentChanged)
 public:
     enum Roles { CueRole = Qt::UserRole + 1, NumberRole, GroupRole, GroupColorRole, LabelRole, LabelColorRole,
-                 HotKeyRole, TextRole, EnabledRole, NotesRole, GroupIdRole };
+                 HotKeyRole, TextRole, EnabledRole, NotesRole, GroupIdRole, ActionsRole, AdvanceRole };
     explicit SlidesModel(QObject *parent = nullptr);
     int rowCount(const QModelIndex & = {}) const override { return m_rows.size(); }
     QVariant data(const QModelIndex &index, int role) const override;
@@ -28,6 +28,7 @@ public:
     QVariantList groups() const;
     int count() const { return m_rows.size(); }
     Q_INVOKABLE int cueAt(int row) const { return row >= 0 && row < m_rows.size() ? m_rows[row].cueIndex : -1; }
+    Q_INVOKABLE QString ownHotKey(int cue) const { const int r = rowOfCue(cue); return r < 0 ? QString() : m_rows[r].hotKey; }
     Q_INVOKABLE int rowOfCue(int cue) const;
 
 signals:

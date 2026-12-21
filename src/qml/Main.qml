@@ -28,21 +28,36 @@ ApplicationWindow {
     palette.dark: Theme.separator
 
     property string mode: "show"
+    property string themePath   // open in the Theme Editor, which is the slide editor on a theme file
+    function editTheme(p) {
+        const all = Themes.themes
+        if (!p) p = all.some(t => t.path === themePath) ? themePath : all.length ? all[0].path : Themes.add("")
+        themePath = p
+        if (p) mode = "theme"
+    }
 
     menuBar: MainMenu {
         onModeRequested: (m) => win.mode = m
         onMediaBinToggled: toolbar.mediaBinOpen = !toolbar.mediaBinOpen
         onToggleAudience: Screens.audienceEnabled = !Screens.audienceEnabled
         onToggleStage: Screens.stageEnabled = !Screens.stageEnabled
-        editMode: win.mode === "edit"
-        onEditCommand: (c) => { if (win.mode === "edit") editor.command(c) }
+        editMode: win.mode === "edit" || win.mode === "theme"
+        onEditCommand: (c) => { if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c) }
+        onRevealRequested: { win.mode = "show"; library.reveal(App.selectedPath) }
+        onViewModeRequested: (m) => { win.mode = "show"; grid.viewMode = m }
+        onAboutRequested: about.open()
+        showKeys: win.showKeys
+        onKeyMappingsRequested: keyMappings.show()
+        onActionPaletteRequested: palette.show()
     }
 
     header: TopToolbar {
         id: toolbar
         mode: win.mode
+        cue: win.mode === "show" ? grid.currentCue : editor.cue
         onModeRequested: (m) => win.mode = m
-        onMoreRequested: (e) => { if (e === "props") Props.openEditor() }
+        onThemeRequested: (p) => win.editTheme(p)
+        onMoreRequested: (e) => { if (e === "props") Props.openEditor(); else if (e === "ccli") ccli.show() }
         onSearchRequested: quickSearch.open()
     }
 
@@ -62,12 +77,12 @@ ApplicationWindow {
                 SplitView.fillHeight: true
                 orientation: Qt.Horizontal
                 handle: Rectangle { implicitWidth: 1; color: Theme.separator }
-                LibraryPanel { SplitView.preferredWidth: 240; SplitView.minimumWidth: 160; visible: win.mode === "show" || win.mode === "reflow" }
+                LibraryPanel { id: library; SplitView.preferredWidth: 240; SplitView.minimumWidth: 160; visible: win.mode === "show" || win.mode === "reflow" }
                 StackLayout {
                     SplitView.fillWidth: true
-                    currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode)
+                    currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode === "theme" ? "edit" : win.mode)
                     SlideGrid { id: grid; onEditSlide: (cue) => { editor.cue = cue; win.mode = "edit" } }
-                    EditorView { id: editor; path: App.selectedPath }
+                    EditorView { id: editor; theme: win.mode === "theme"; path: theme ? win.themePath : App.selectedPath; onThemePicked: (p) => win.editTheme(p) }
                     ReflowView { path: App.selectedPath }
                     BibleView {}
                 }
@@ -101,20 +116,27 @@ ApplicationWindow {
     ImportExport { id: porter; reportImports: true }
     SearchWindow { id: quickSearch }
     SettingsWindow { id: settingsWindow }
-    Component.onCompleted: { const d = Prefs.value("media/searchPaths", []); if (d && d.length) DocStore.mediaDirs = d }
+    CcliEditor { id: ccli; visible: false }
+    KeyMappingsWindow { id: keyMappings; objectName: "keyMappings"; visible: false; menu: win.menuBar }
+    HotKeyDialog { id: hotKeys }
+    ActionPalette { id: palette; objectName: "palette"; visible: false; onPicked: (t) => grid.addAction(t) }
+    Binding { target: KeyMap; property: "hotKeysEnabled"; value: win.showKeys }
+    Binding { target: KeyMap; property: "commandsEnabled"; value: !win.typing }
+    Component.onCompleted: KeyMap.attach(win)
+    Dialog {
+        id: about
+        title: qsTr("About Ambón")
+        anchors.centerIn: parent; modal: true
+        standardButtons: Dialog.Ok
+        Label { text: qsTr("Ambón %1\n\nPresentation software that reads and writes ProPresenter 7 files.\nNot affiliated with the makers of ProPresenter.\n\nWorkspace: %2").arg(Prefs.version).arg(App.proRoot) }
+    }
     function openWindowedOutput(kind) { const u = Screens.firstScreen(kind); if (u) Screens.toggleWindowedOutput(u) }
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
-    readonly property bool showKeys: win.mode === "show" && !(activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition"))
-    Shortcut { sequences: ["Space", "Right", "Down", "PgDown"]; enabled: win.showKeys; onActivated: App.next() }
-    Shortcut { sequences: ["Left", "Up", "PgUp"]; enabled: win.showKeys; onActivated: App.previous() }
-    Shortcut { sequence: "F1"; onActivated: App.clearAll() }
-    Shortcut { sequence: "F2"; onActivated: App.clearSlide() }
-    Shortcut { sequence: "F3"; onActivated: App.clearMedia() }
-    Shortcut { sequence: "F4"; onActivated: App.clearRequested("props") }
-    Shortcut { sequence: "F5"; onActivated: App.clearAudio() }
-    Shortcut { sequence: "F6"; onActivated: App.clearRequested("messages") }
-    Shortcut { sequence: "F7"; onActivated: App.clearRequested("announcements") }
-    Shortcut { sequence: "Ctrl+1"; onActivated: Screens.audienceEnabled = !Screens.audienceEnabled }
-    Shortcut { sequence: "Ctrl+2"; onActivated: Screens.stageEnabled = !Screens.stageEnabled }
+    readonly property bool typing: !!activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")
+    readonly property bool showKeys: win.mode === "show" && !typing
+    Shortcut { sequences: ["Space", "Down", "PgDown"]; enabled: win.showKeys; onActivated: App.next() }
+    Shortcut { sequences: ["Up", "PgUp"]; enabled: win.showKeys; onActivated: App.previous() }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: grid.triggerSelected() }
+    Shortcut { sequence: "Delete"; enabled: win.showKeys; onActivated: grid.command("delete") }
 }

@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Effects
-import QtMultimedia
 import Ambon
 
 // Audience layer stack for one screen (SPEC §4.2), bottom → top:
@@ -29,6 +27,8 @@ Rectangle {
     readonly property int lookMs: Math.round(Screens.liveLookDuration * 1000)
     color: keyed ? "transparent" : "black"
     clip: true
+    property bool ignoreColors: Prefs.value("screens/ignoreBackgroundColors", false)
+    Connections { target: Prefs; function onChanged() { root.ignoreColors = Prefs.value("screens/ignoreBackgroundColors", false) } }
 
     component Layer: Item {
         property bool on: true
@@ -49,6 +49,8 @@ Rectangle {
     component LiveSlide: SlideView {
         property var content
         transparent: true
+        live: true
+        showBackground: !root.ignoreColors && !MediaEngine.current.foreground   // foreground media covers the background colours (SPEC §4.2)
         path: content ? content.path : ""
         cue: content ? content.cue : -1
     }
@@ -63,50 +65,17 @@ Rectangle {
         color: root.keyed ? "transparent" : root.layers.color
         clip: true
 
-        Layer { id: liveVideoLayer; on: root.layers.liveVideo; Hook { layerName: "liveVideo" } }
+        Layer { id: liveVideoLayer; on: root.layers.liveVideo; LiveVideoLayer { anchors.fill: parent } Hook { layerName: "liveVideo" } }
 
         Layer {
             id: mediaLayer
             on: root.layers.media
-            readonly property string scaling: { if (Screens.revision < 0) return undefined; return Screens.mediaScaling(App.mediaSource) }
-            readonly property int fill: scaling === "fill" ? Image.PreserveAspectCrop : scaling === "stretch" ? Image.Stretch : Image.PreserveAspectFit
             TransitionHost {
                 anchors.fill: parent
-                content: App.mediaIsVideo ? "" : App.mediaSource
-                transition: Transitions.media
-                delegate: Item {
-                    property var content
-                    Image {   // "Scale + Blur": blurred fill behind the fitted image
-                        id: backdrop
-                        anchors.fill: parent
-                        visible: false
-                        source: mediaLayer.scaling === "blur" ? parent.content : ""
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 480
-                        asynchronous: true
-                    }
-                    MultiEffect { anchors.fill: parent; source: backdrop; visible: mediaLayer.scaling === "blur"; blurEnabled: true; blur: 1; blurMax: 64 }
-                    Image { anchors.fill: parent; source: parent.content || ""; fillMode: mediaLayer.fill; asynchronous: true; sourceSize.width: 1920 }
-                }
-            }
-            VideoOutput {
-                id: video
-                anchors.fill: parent
-                visible: App.mediaIsVideo && App.mediaSource.length > 0
-                fillMode: mediaLayer.scaling === "fill" ? VideoOutput.PreserveAspectCrop : mediaLayer.scaling === "stretch" ? VideoOutput.Stretch : VideoOutput.PreserveAspectFit
-                Component.onCompleted: MediaEngine.addSink(videoSink)
-                Component.onDestruction: MediaEngine.removeSink(videoSink)
-                NumberAnimation on opacity { id: videoIn; from: 0; to: 1; running: false; duration: Math.max(1, Transitions.media.duration * 1000) }
-                Connections {
-                    target: App
-                    function onLayersChanged() {
-                        if (App.mediaSource !== video.lastSource) {
-                            video.lastSource = App.mediaSource
-                            if (App.mediaIsVideo && Transitions.media.type !== "cut") videoIn.restart()
-                        }
-                    }
-                }
-                property string lastSource
+                content: MediaEngine.current.id ? MediaEngine.current : null
+                identity: (c) => c ? c.id : 0        // an edit in the inspector is not a new cue
+                resolver: (c) => MediaEngine.transitionFor(c || ({}))
+                delegate: MediaView {}
             }
         }
 
@@ -117,7 +86,16 @@ Rectangle {
                 anchors.fill: parent
                 content: Screens.audienceCue >= 0 ? { path: Screens.audiencePath, cue: Screens.audienceCue } : null
                 resolver: root.slideTransition
-                delegate: LiveSlide {}
+                delegate: LiveSlide { theme: root.layers.theme }
+            }
+            Text {   // Settings > General > Copyright Display
+                objectName: "copyright"
+                visible: Screens.audienceCue >= 0 && text.length > 0
+                text: App.copyrightText
+                width: parent.width * 0.9
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.02 }
+                color: "white"; style: Text.Outline; styleColor: "black"
+                font.pixelSize: Math.max(1, parent.height * 0.022); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
             }
         }
 

@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QColor>
+#include <QVariantMap>
 
 // Slide-level edits on a document (add, duplicate, delete, group, enable). Saves after each edit.
 class SlideOps : public QObject {
@@ -18,5 +19,13 @@ public:
     Q_INVOKABLE void toggleEnabled(const QString &path, int cue);
     Q_INVOKABLE void copyText(const QString &path, int cue);
     Q_INVOKABLE void setText(const QString &path, int cue, const QString &text);
+    // slide clipboard of Show mode; cut = copySlide + deleteSlide
+    Q_INVOKABLE void copySlide(const QString &path, int cue);
+    Q_INVOKABLE bool canPaste() const;
+    Q_INVOKABLE int pasteSlide(const QString &path, int afterCue);
+    Q_INVOKABLE void setHotKey(const QString &path, int cue, const QString &key);   // "A", "F8"...; "" = none
+    // CCLI Editor: {title, author, artist, publisher, album, year, song, display}
+    Q_INVOKABLE QVariantMap ccli(const QString &path) const;
+    Q_INVOKABLE void setCcli(const QString &path, const QVariantMap &m);
     Q_INVOKABLE void setLabel(const QString &path, int cue, const QString &label, const QColor &color);
 };

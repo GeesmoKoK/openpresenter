@@ -9,10 +9,13 @@ Item {
     property var transition: ({ type: "dissolve", duration: 0.5 })
     property var resolver: null            // optional function(newContent, oldContent) -> transition
     property Component delegate
+    property var identity: null            // optional function(content) -> key: same key = same content, updated in place
     property real progress: 1
     property int front: 0
     property var shown: null
     property var active: ({ type: "cut", duration: 0, direction: "" })
+    property bool keepOld: false           // the Transitions window scrubs back and forth after the end
+    readonly property int shaderMode: ["", "blur", "ripple", "mosaic", "pageCurl", "swap", "doorway", "lightLeak"].indexOf(active.type || "-")
     clip: true
 
     component Slot: Item {
@@ -37,6 +40,29 @@ Item {
     Slot { id: s0 }
     Slot { id: s1; opacity: 0 }
 
+    // pixel-level transitions: both slots go through a shader while the change runs
+    readonly property bool bending: shaderMode > 0 && progress < 1
+    ShaderEffectSource { id: tex0; sourceItem: host.bending ? s0 : null; hideSource: host.bending; visible: false; width: host.width; height: host.height }
+    ShaderEffectSource { id: tex1; sourceItem: host.bending ? s1 : null; hideSource: host.bending; visible: false; width: host.width; height: host.height }
+    ShaderEffect {
+        anchors.fill: parent
+        visible: host.bending
+        z: 3
+        readonly property var from: host.front === 0 ? tex1 : tex0
+        readonly property var to: host.front === 0 ? tex0 : tex1
+        readonly property real progress: host.progress
+        readonly property real mode: host.shaderMode
+        readonly property real aspect: host.width / Math.max(1, host.height)
+        readonly property vector2d dir: { const d = host.vectorOf(host.active.direction || "left"); return Qt.vector2d(d.x, d.y) }
+        fragmentShader: "qrc:/ambon/shaders/transition.frag.qsb"
+    }
+    Rectangle {   // Fade Through Color
+        anchors.fill: parent; z: 2
+        visible: host.active.type === "fade" && host.progress < 1
+        color: host.active.color || "black"
+        opacity: 1 - Math.abs(2 * host.progress - 1)
+    }
+
     readonly property Item inSlot: front === 0 ? s0 : s1
     readonly property Item outSlot: front === 0 ? s1 : s0
 
@@ -46,7 +72,10 @@ Item {
     onContentChanged: if (ready) swap()
     Component.onCompleted: { ready = true; swap() }
     function swap() {
-        if (same(host.content, host.shown)) return
+        if (identity ? identity(host.content) === identity(host.shown) : same(host.content, host.shown)) {
+            if (identity && inSlot) { host.shown = host.content; inSlot.content = host.content }
+            return
+        }
         const old = host.shown
         host.shown = host.content
         const t = host.resolver ? host.resolver(host.content, old) : host.transition
@@ -59,23 +88,25 @@ Item {
         host.progress = 0
         apply(0)
         const ms = Math.max(0, (host.active.duration || 0) * 1000)
-        if (host.active.type === "cut" || ms === 0) { host.progress = 1; return }
+        if (host.active.type === "cut" || ms === 0) { host.progress = 1; if (!keepOld) outSlot.content = null; return }
         anim.duration = ms
         anim.start()
     }
     onProgressChanged: apply(progress)
-    NumberAnimation { id: anim; target: host; property: "progress"; from: 0; to: 1; easing.type: Easing.InOutQuad; onFinished: host.outSlot.content = null }
+    NumberAnimation { id: anim; target: host; property: "progress"; from: 0; to: 1; easing.type: Easing.InOutQuad; onFinished: if (!host.keepOld) host.outSlot.content = null }
 
+    function vectorOf(d) {
+        return { x: d.indexOf("left") >= 0 || d.indexOf("Left") >= 0 ? -1 : (d.indexOf("right") >= 0 || d.indexOf("Right") >= 0 ? 1 : 0),
+                 y: d.indexOf("up") >= 0 || d.indexOf("top") >= 0 ? -1 : (d.indexOf("down") >= 0 || d.indexOf("bottom") >= 0 ? 1 : 0) }
+    }
     function apply(p) {
         const i = inSlot, o = outSlot, W = host.width, H = host.height
-        const d = host.active.direction || "left"
-        const dx = d.indexOf("left") >= 0 || d.indexOf("Left") >= 0 ? -1 : (d.indexOf("right") >= 0 || d.indexOf("Right") >= 0 ? 1 : 0)
-        const dy = d.indexOf("up") >= 0 || d.indexOf("top") >= 0 ? -1 : (d.indexOf("down") >= 0 || d.indexOf("bottom") >= 0 ? 1 : 0)
+        const v = vectorOf(host.active.direction || "left"), dx = v.x, dy = v.y
         i.reset(); o.reset()
         i.vertical = o.vertical = dx === 0
         switch (host.active.type) {
         case "cut": i.opacity = 1; o.opacity = 0; break
-        case "fade": o.opacity = Math.max(0, 1 - 2 * p); i.opacity = Math.max(0, 2 * p - 1); break
+        case "fade": o.opacity = p < 0.5 ? 1 : 0; i.opacity = 1 - o.opacity; break   // hidden by the colour half way
         case "push": i.tx = -dx * W * (1 - p); i.ty = -dy * H * (1 - p); o.tx = dx * W * p; o.ty = dy * H * p; break
         case "cube": i.tx = -dx * W * (1 - p); i.ty = -dy * H * (1 - p); o.tx = dx * W * p; o.ty = dy * H * p
                      i.rot = (dx || dy) * 35 * (1 - p); o.rot = -(dx || dy) * 35 * p; break
@@ -92,7 +123,7 @@ Item {
             if (p < 0.5) { o.rot = 180 * p * (dx || dy || 1); i.opacity = 0 }
             else { i.rot = -90 * (1 - (p - 0.5) * 2) * (dx || dy || 1); o.opacity = 0 }
             break
-        default: i.opacity = p; o.opacity = 1 - p   // dissolve, blur dissolve
+        default: if (host.shaderMode <= 0) { i.opacity = p; o.opacity = 1 - p }   // dissolve
         }
         if (p >= 1) o.opacity = 0
     }

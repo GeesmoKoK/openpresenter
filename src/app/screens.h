@@ -5,6 +5,7 @@
 #include <QSize>
 #include <QTimer>
 #include <QVariantList>
+#include <functional>
 #include "proworkspace.pb.h"
 
 // Output system (SPEC §1.6, §2.5, §4.1–4.6, §4.26): audience/stage screens and their outputs,
@@ -83,7 +84,7 @@ public:
     Q_INVOKABLE void removeLook(const QString &uuid);
     Q_INVOKABLE void renameLook(const QString &uuid, const QString &name);
     Q_INVOKABLE void setLookDuration(const QString &uuid, double seconds);
-    // keys: slide, media, liveVideo, announcements, props, messages (bool), mask (uuid), theme (url)
+    // keys: slide, media, liveVideo, announcements, props, messages (bool), mask (uuid), theme ("file#slide" of the alternate theme, or "")
     Q_INVOKABLE QVariantMap lookLayers(const QString &lookUuid, const QString &screenUuid) const;
     Q_INVOKABLE void setLookLayer(const QString &lookUuid, const QString &screenUuid, const QString &key, const QVariant &value);
     Q_INVOKABLE void makeLookLive(const QString &uuid);
@@ -95,6 +96,8 @@ public:
     Q_INVOKABLE void removeMask(const QString &uuid);
     Q_INVOKABLE void renameMask(const QString &uuid, const QString &name);
     Q_INVOKABLE void setMaskPreset(const QString &uuid, const QString &preset, double amount);
+    // Opens the mask as a one-slide document for the slide editor and returns its path; edits flow back into the mask.
+    Q_INVOKABLE QString editMask(const QString &uuid);
     const rv::data::ProMask *mask(const QString &uuid) const;
 
     // ---- stage layout per stage screen (layout uuid; empty = first layout)
@@ -121,6 +124,8 @@ public:
     Q_INVOKABLE void reload();
 
     const rv::data::ProPresenterWorkspace &workspace() const { return m_ws; }
+    // Edits a part of the workspace other modules own (video inputs, capture settings), saves and notifies.
+    void editWorkspace(const std::function<void(rv::data::ProPresenterWorkspace &)> &edit) { edit(m_ws); edited(); }
 
 signals:
     void changed();
@@ -149,6 +154,7 @@ private:
 
     rv::data::ProPresenterWorkspace m_ws;
     int m_rev = 0;
+    QString m_editMask;
     bool m_audienceOn = false, m_stageOn = false, // off until switched on: a first launch must not cover the operator display
          m_stageOnly = false, m_identify = false;
     QString m_audPath, m_annPath;

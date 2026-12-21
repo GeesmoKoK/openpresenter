@@ -82,7 +82,7 @@ Rectangle {
             ClearButton { objectName: "clearAnnouncements"; iconName: "announcements"; text: qsTr("Clear Announcements (F7)"); layerColor: Theme.announce; layerActive: Screens.announcementCue >= 0; onClicked: App.clearRequested("announcements") }
             ClearButton { objectName: "clearSlide"; iconName: "slide"; text: qsTr("Clear Slide (F2)"); layerActive: App.slideLayer; onClicked: App.clearSlide() }
             ClearButton { objectName: "clearMedia"; iconName: "media"; text: qsTr("Clear Media (F3)"); layerActive: App.mediaSource.length > 0; layerColor: Theme.media; onClicked: App.clearMedia() }
-            ClearButton { objectName: "clearLiveVideo"; iconName: "livevideo"; text: qsTr("Clear Live Video"); onClicked: App.clearRequested("livevideo") }
+            ClearButton { objectName: "clearLiveVideo"; iconName: "livevideo"; text: qsTr("Clear Live Video"); layerActive: LiveVideo.live.length > 0; layerColor: Theme.media; onClicked: App.clearRequested("livevideo") }
         }
 
         // transport

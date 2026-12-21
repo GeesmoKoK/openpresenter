@@ -1,10 +1,12 @@
 #pragma once
+#include <QColor>
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
 #include <QQmlEngine>
 #include <QTimer>
 #include <QVariantList>
+#include "slide.pb.h"
 #include "timers.pb.h"
 #include "collectionElementType.pb.h"
 
@@ -20,6 +22,12 @@ double value(const rv::data::Timer::Configuration &c, double runSeconds, double 
 bool isCountdown(const rv::data::Timer::Configuration &c);
 bool reachedEnd(const rv::data::Timer::Configuration &c, double value);
 rv::data::Timer::Format defaultFormat();
+// Colour Triggers of timer text: a countdown keeps the colour of the last time it passed on its way down, an elapsed timer on its way up.
+// Text form for editors: "1:00 yellow, 0:10 #ff0000".
+using Triggers = google::protobuf::RepeatedPtrField<rv::data::Slide::Element::DataLink::ColorTrigger>;
+QColor triggerColor(const Triggers &t, double seconds, bool countdown);   // invalid: none passed yet
+QString triggersText(const Triggers &t);
+void parseTriggers(const QString &text, Triggers *out);
 QString format(double seconds, const rv::data::Timer::Format &f, bool countdown = true);
 QString clock(const QDateTime &t, const rv::data::Clock::Format &f);
 }

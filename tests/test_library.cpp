@@ -1,5 +1,8 @@
+#include <QBuffer>
 #include <QtTest>
 #include <QImage>
+#include <QTextDocument>
+#include <QTextCursor>
 #include <QTemporaryDir>
 #include <climits>
 #include "appcontroller.h"
@@ -136,6 +139,20 @@ private slots:
         for (const auto &c : p.cues()) all += firstText(c) + "\n";
         QVERIFY2(all.contains("Amazing grace how sweet the sound", Qt::CaseInsensitive), qPrintable(all));
         QVERIFY(pro::color(p.cue_groups(1).group().color()) == QColor(0, 0, 255));
+        // pictures on slides and hot keys
+        int pictures = 0, keys = 0;
+        for (const QString &f : d.entryList({"*.pro6"})) {
+            rv::data::Presentation q;
+            QVERIFY(imp::fromPro6(readAll(d.filePath(f)), "q", q));
+            for (const auto &c : q.cues()) {
+                keys += c.hot_key().code() == rv::data::KEY_CODE_ANSI_G;
+                for (const auto &e : pro::slideOf(c)->base_slide().elements())
+                    if (e.element().fill().has_media()) { ++pictures; QVERIFY(e.element().bounds().size().width() > 0 && !e.element().has_text()); }
+            }
+        }
+        QVERIFY(pictures >= 3);
+        QCOMPARE(keys, 1);
+
         rv::data::Presentation empty;
         QVERIFY(imp::fromPro6(readAll(d.filePath("v6 - Empty.pro6")), "Empty", empty));
         QCOMPARE(empty.cues_size(), 0);
@@ -168,6 +185,44 @@ private slots:
         QCOMPARE(p.cues_size(), 2);
         QCOMPARE(firstText(p.cues(0)), QString("Title\nBody\nmore"));
         QVERIFY(firstText(p.cues(1)).startsWith("Ten"));
+    }
+
+    void pptxPicturesAndPlaces()
+    {
+        QTemporaryDir tmp;
+        QBuffer png; png.open(QIODevice::WriteOnly);
+        QImage red(4, 4, QImage::Format_RGB32); red.fill(Qt::red); red.save(&png, "PNG");
+        const QByteArray ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+        const QByteArray relHead = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+        auto rel = [](const char *id, const char *type, const char *target) { return QByteArray("<Relationship Id=\"") + id + "\" Type=\"http://x/" + type + "\" Target=\"" + target + "\"/>"; };
+        const QByteArray deck = zip::write({
+            // 960x540 pt, so one point is two units; the second slide file is shown first
+            {"ppt/presentation.xml", "<p:presentation " + ns + "><p:sldIdLst><p:sldId id=\"1\" r:id=\"b\"/><p:sldId id=\"2\" r:id=\"a\"/></p:sldIdLst><p:sldSz cx=\"12192000\" cy=\"6858000\"/></p:presentation>"},
+            {"ppt/_rels/presentation.xml.rels", relHead + rel("a", "slide", "slides/slide1.xml") + rel("b", "slide", "slides/slide2.xml") + "</Relationships>"},
+            {"ppt/slides/slide1.xml", "<p:sld " + ns + "><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Last</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"},
+            {"ppt/slides/slide2.xml", "<p:sld " + ns + "><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val=\"102030\"/></a:solidFill></p:bgPr></p:bg><p:spTree>"
+                "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:rPr sz=\"4000\"><a:solidFill><a:srgbClr val=\"00FF00\"/></a:solidFill></a:rPr><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>"
+                "<p:grpSp><p:grpSpPr><a:xfrm><a:off x=\"1270000\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"1270000\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"2540000\" cy=\"2540000\"/></a:xfrm></p:grpSpPr>"
+                "<p:pic><p:blipFill><a:blip r:embed=\"i\"/></p:blipFill><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"2540000\" cy=\"2540000\"/></a:xfrm></p:spPr></p:pic></p:grpSp></p:spTree></p:cSld></p:sld>"},
+            {"ppt/slides/_rels/slide2.xml.rels", relHead + rel("i", "image", "../media/image1.png") + rel("l", "slideLayout", "../slideLayouts/slideLayout1.xml") + "</Relationships>"},
+            {"ppt/slideLayouts/slideLayout1.xml", "<p:sldLayout " + ns + "><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"635000\" y=\"1270000\"/><a:ext cx=\"6350000\" cy=\"1270000\"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld></p:sldLayout>"},
+            {"ppt/media/image1.png", png.data()}}, true);
+        rv::data::Presentation p;
+        QVERIFY(imp::fromPptx(deck, "Deck", p, tmp.path()));
+        QCOMPARE(p.cues_size(), 2);
+        QCOMPARE(firstText(p.cues(0)), QString("Title"));
+        QCOMPARE(firstText(p.cues(1)), QString("Last"));
+        const auto &s = pro::slideOf(p.cues(0))->base_slide();
+        QCOMPARE(s.elements_size(), 2);
+        QCOMPARE(pro::color(s.background_color()), QColor("#102030"));
+        const auto &pic = s.elements(0).element();
+        QVERIFY(QFileInfo::exists(pro::resolveUrl(pic.fill().media().url(), {})));
+        QCOMPARE(pic.bounds().origin().x(), 200.0);    // group moved by 100 pt and halved
+        QCOMPARE(pic.bounds().size().width(), 200.0);
+        const auto &title = s.elements(1).element();
+        QCOMPARE(title.bounds().origin().x(), 100.0);  // from the layout
+        QCOMPARE(title.bounds().size().width(), 1000.0);
+        QVERIFY(QByteArray::fromStdString(title.text().rtf_data()).contains("\\fs160"));
     }
 
     void bundleRoundTrip()
@@ -243,6 +298,20 @@ private slots:
         QCOMPARE(pro::resolveUrl(out[0].items().items(1).presentation().document_path()), written[0]);
     }
 
+    void reflowKeepsEmptySlides()
+    {
+        rv::data::Presentation p = imp::fromText("x", "[A]\none\n\n---\n\ntwo\n\n[B]\n---\n\nthree");
+        QCOMPARE(p.cues_size(), 5);
+        QCOMPARE(p.cue_groups(0).cue_identifiers_size(), 3);
+        QCOMPARE(p.cue_groups(1).cue_identifiers_size(), 2);
+        const QString text = imp::reflowText(p);
+        QCOMPARE(text, QString("[A]\none\n\n---\n\ntwo\n\n[B]\n---\n\nthree"));
+        const std::string id = p.cues(2).uuid().string();
+        imp::applyReflow(p, QString(text).replace("two", "2"));
+        QCOMPARE(p.cues_size(), 5);
+        QCOMPARE(p.cues(2).uuid().string(), id);
+    }
+
     void reflowApply()
     {
         rv::data::Presentation p;
@@ -291,6 +360,53 @@ private slots:
         QCOMPARE(bible::format(bible::parse("rev 22")), QString("Revelation 22"));
         QVERIFY(!bible::parse("Nothing 3:16").valid());
         QVERIFY(!bible::parse("John 3:18-16").valid());
+    }
+
+    void bibleUsfmRedLettersAndSeveralTranslations()
+    {
+        const QByteArray usfm = "\\id JHN - World\n\\h John\n\\toc1 John\n\\mt1 John\n\\c 3\n\\s1 A heading\n\\p\n"
+            "\\v 16 \\wj For \\w God|strong=\"G2316\"\\w* so\\f + \\ft a note\\f* loved\\wj* the world.\n\\q1 Second line\n\\s2 Other heading\n\\p\n\\v 17-18 Two \\add in\\add* one\n"
+            "\\id 1JN\n\\c 1\n\\p \\v 1 From the beginning\n";
+        bible::Translation t;
+        QVERIFY(bible::loadData(usfm, t));
+        const auto vs = bible::passage(t, bible::parse("John 3:16-17"));
+        QCOMPARE(vs.size(), 2);
+        QCOMPARE(vs[0].text, QString("For God so loved the world. Second line"));
+        QCOMPARE(vs[1].text, QString("Two in one"));
+        QCOMPARE(bible::passage(t, bible::parse("1 John 1:1")).value(0).text, QString("From the beginning"));
+        QVERIFY(vs[0].marked.startsWith(bible::RedOn));
+
+        bible::Translation z;
+        QVERIFY(bible::loadData("<XMLBIBLE biblename=\"Z\"><BIBLEBOOK bnumber=\"43\"><CHAPTER cnumber=\"3\"><VERS vnumber=\"16\">Jesus said <STYLE css=\"color:#ff0000\">come</STYLE><NOTE>x</NOTE> now</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>", z));
+        QCOMPARE(bible::passage(z, bible::parse("John 3:16")).value(0).text, QString("Jesus said come now"));
+        bible::Translation osis;
+        QVERIFY(bible::loadData("<osis><osisText osisIDWork=\"O\"><verse osisID=\"John.3.16\">A <q who=\"Jesus\">b</q> c</verse></osisText></osis>", osis));
+        QCOMPARE(bible::passage(osis, bible::parse("John 3:16")).value(0).marked, QString("A ") + bible::RedOn + "b" + bible::RedOff + " c");
+
+        bible::Options o;
+        o.versesPerSlide = 5;
+        auto p = bible::build({&t, &z}, bible::parse("John 3:16-17"), o);
+        QCOMPARE(p.cues_size(), 2); // one verse per slide with two translations
+        const auto &s = pro::slideOf(p.cues(0))->base_slide();
+        QCOMPARE(s.elements_size(), 3);
+        QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(s.elements(1).element().text().rtf_data())), QString("16 Jesus said come now"));
+        QTextDocument doc;
+        rtf::toDocument(QByteArray::fromStdString(s.elements(1).element().text().rtf_data()), &doc);
+        QTextCursor c(&doc);
+        c.setPosition(16);
+        QCOMPARE(c.charFormat().foreground().color(), QColor("#E5383B"));
+        c.setPosition(5);
+        QVERIFY(c.charFormat().foreground().color() != QColor("#E5383B"));
+
+        // theme: boxes in order, the reference in its own box
+        rv::data::Slide theme;
+        for (const char *n : {"Verse box", "My Reference", "Second"}) { auto e = pro::defaultTextElement("sample"); e.set_name(n); *theme.add_elements()->mutable_element() = e; }
+        p = bible::build({&t, &z}, bible::parse("John 3:16"), o, &theme);
+        const auto &th = pro::slideOf(p.cues(0))->base_slide();
+        auto textOf = [&](int i) { return rtf::toPlainText(QByteArray::fromStdString(th.elements(i).element().text().rtf_data())); };
+        QVERIFY(textOf(0).startsWith("16 For God"));
+        QVERIFY(textOf(1).startsWith("John 3:16"));
+        QVERIFY(textOf(2).startsWith("16 Jesus said"));
     }
 
     void bibleSurvivesHostileReferences()

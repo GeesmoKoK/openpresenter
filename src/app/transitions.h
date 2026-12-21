@@ -5,7 +5,7 @@
 #include "effects.pb.h"
 
 // Slide & media transitions (SPEC §3.7). A transition is exposed to QML as
-// {type, name, duration (s), direction}. type: cut dissolve fade push wipe moveIn reveal zoomIn zoomOut iris flip cube blur.
+// {type, name, duration (s), direction, color (fade)}. Types: see kTypes in transitions.cpp.
 // direction: left right up down topLeft topRight bottomLeft bottomRight (movement direction).
 // Hierarchy: slide transition > presentation transition > global slide transition; media: global.
 class Transitions : public QObject {
@@ -39,6 +39,7 @@ public:
     static QVariantMap toMap(const rv::data::Transition &t);
     static void fromMap(const QVariantMap &m, rv::data::Transition *t);
     static QVariantMap make(const QString &type, double duration, const QString &direction = {});
+    static QVariantMap normalized(const QVariantMap &t);   // known type, sane duration, colour for "fade"
 
 signals:
     void changed();

@@ -5,9 +5,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Multimedia ShaderTools Test)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Multimedia ShaderTools Test)
 find_package(Protobuf REQUIRED)
-qt_standard_project_setup(REQUIRES 6.5)
+qt_standard_project_setup(REQUIRES 6.8)
 
 # ProPresenter file schemas (subset needed for documents, playlists and workspace config)
 set(PROTO_NAMES
@@ -46,13 +46,16 @@ target_link_libraries(ambon_core PUBLIC rvproto Qt6::Core Qt6::Gui)
 file(GLOB APP_SOURCES CONFIGURE_DEPENDS src/app/*.cpp src/app/*.h)
 file(GLOB_RECURSE QML_FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS src/qml/*.qml)
 set_source_files_properties(src/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-qt_add_executable(ambon src/main.cpp ${APP_SOURCES})
-qt_add_qml_module(ambon URI Ambon VERSION 1.0 QML_FILES ${QML_FILES} NO_RESOURCE_TARGET_PATH)
-qt_add_shaders(ambon "ambon_shaders" PREFIX "/ambon/shaders" BASE src/shaders FILES src/shaders/output.frag)
-target_include_directories(ambon PRIVATE src/app)
-target_link_libraries(ambon PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
+# Everything except main() is a library, so the end-to-end tests drive the same application code and QML.
+qt_add_library(ambon_app STATIC ${APP_SOURCES})
+qt_add_qml_module(ambon_app URI Ambon VERSION 1.0 QML_FILES ${QML_FILES} NO_PLUGIN OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Ambon)
+qt_add_shaders(ambon_app "ambon_shaders" PREFIX "/ambon/shaders" BASE src/shaders FILES src/shaders/output.frag src/shaders/mediafx.frag src/shaders/transition.frag)
 find_package(ZLIB REQUIRED)
-target_link_libraries(ambon PRIVATE ZLIB::ZLIB)
+target_include_directories(ambon_app PUBLIC src/app)
+target_link_libraries(ambon_app PUBLIC ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia ZLIB::ZLIB)
+
+qt_add_executable(ambon src/main.cpp)
+target_link_libraries(ambon PRIVATE ambon_app)
 set_target_properties(ambon PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 
 enable_testing()
@@ -61,31 +64,34 @@ target_link_libraries(test_core PRIVATE ambon_core Qt6::Test)
 target_compile_definitions(test_core PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME core COMMAND test_core)
 
-# library/import/export/bible/reflow tests: builds the app sources (no QML module) against fixtures
-add_executable(test_library tests/test_library.cpp ${APP_SOURCES})
-target_include_directories(test_library PRIVATE src/app)
-target_link_libraries(test_library PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test ZLIB::ZLIB)
+# library/import/export/bible/reflow tests against fixtures
+add_executable(test_library tests/test_library.cpp)
+target_link_libraries(test_library PRIVATE ambon_app Qt6::Test)
 target_compile_definitions(test_library PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME library COMMAND test_library)
 
 # presentation editor operations (EditorOps) on a fixture copy
-add_executable(test_editor tests/test_editor.cpp src/app/editorops.cpp src/app/docstore.cpp src/app/transitions.cpp)
-target_include_directories(test_editor PRIVATE src/app)
-target_link_libraries(test_editor PRIVATE ambon_core Qt6::Quick Qt6::Test)
+add_executable(test_editor tests/test_editor.cpp)
+target_link_libraries(test_editor PRIVATE ambon_app Qt6::Test)
 target_compile_definitions(test_editor PRIVATE QML_DIR="${CMAKE_SOURCE_DIR}/src/qml" FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME editor COMMAND test_editor)
 set_tests_properties(editor PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # output system: screens/looks/masks/stage-layout config round trip, transitions, stage layouts
-add_executable(test_outputs tests/test_outputs.cpp ${APP_SOURCES})
-target_include_directories(test_outputs PRIVATE src/app)
-target_link_libraries(test_outputs PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test ZLIB::ZLIB)
+add_executable(test_outputs tests/test_outputs.cpp)
+target_link_libraries(test_outputs PRIVATE ambon_app Qt6::Test)
 target_compile_definitions(test_outputs PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME outputs COMMAND test_outputs)
 set_tests_properties(outputs PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # show controls: timers, messages, props, macros, action engine, clear groups, calendar
-add_executable(test_controls tests/test_controls.cpp ${APP_SOURCES})
-target_include_directories(test_controls PRIVATE src/app)
-target_link_libraries(test_controls PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test ZLIB::ZLIB)
+add_executable(test_controls tests/test_controls.cpp)
+target_link_libraries(test_controls PRIVATE ambon_app Qt6::Test)
 add_test(NAME controls COMMAND test_controls)
+
+# end to end: the real main window, driven with clicks and keys on copies of the fixtures
+add_executable(test_e2e tests/test_e2e.cpp)
+target_link_libraries(test_e2e PRIVATE ambon_app Qt6::Test)
+target_compile_definitions(test_e2e PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME e2e COMMAND test_e2e $<TARGET_FILE:ambon>)
+set_tests_properties(e2e PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen TIMEOUT 300)

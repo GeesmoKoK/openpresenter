@@ -163,5 +163,6 @@ void ClearGroups::trigger(const QString &uuid)
         Actions::instance()->clearTarget(t.target_layer(), t.content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS);
     for (int d : g->timeline_targets())
         emit AppController::instance()->clearRequested(d == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS ? "announcementsTimeline" : "presentationTimeline");
+    if (g->clear_presentation_next_slide()) AppController::instance()->restart();
     emit triggered(pro::uuid(g->uuid()));
 }

@@ -1,15 +1,40 @@
 #include <QRegularExpression>
 #include <QtTest>
+#include <QMediaPlayer>
+#include <QQuickView>
+#include <QQuickPaintedItem>
+#include <QPainter>
 #include <QGuiApplication>
 #include <QTemporaryDir>
+#include <QVideoFrame>
 #include "actions.h"
 #include "appcontroller.h"
+#include "capture.h"
 #include "docstore.h"
+#include "livevideo.h"
+#include "mediacue.h"
+#include "mediaeffects.h"
+#include "mediaengine.h"
+#include "mediaplaylists.h"
 #include "screens.h"
 #include "stage.h"
+#include "slideview.h"
+#include "themedoc.h"
+#include "timeline.h"
 #include "transitions.h"
 
 static QTemporaryDir *g_tmp;
+
+// a silent test clip; empty when ffmpeg is not installed
+static QString clip(const QString &name, double seconds)
+{
+    const QString ff = QStandardPaths::findExecutable("ffmpeg"), f = g_tmp->filePath(name);
+    if (ff.isEmpty()) return {};
+    QProcess::execute(ff, {"-v", "error", "-y", "-f", "lavfi", "-i", QString("testsrc=s=320x180:r=25:d=%1").arg(seconds), "-pix_fmt", "yuv420p", f});
+    return QFile::exists(f) ? f : QString();
+}
+
+struct RedItem : QQuickPaintedItem { void paint(QPainter *p) override { p->fillRect(boundingRect(), Qt::red); } };
 
 class TestOutputs : public QObject {
     Q_OBJECT
@@ -221,6 +246,368 @@ private slots:
         s->setStageOnly(false);
     }
 
+    void mediaCueMap()
+    {
+        const QString img = g_tmp->filePath("pic.png");
+        QImage(64, 36, QImage::Format_RGB32).save(img);
+        auto a = mediacue::make(img, true);
+        QCOMPARE(mediacue::toMap(a)["foreground"].toBool(), true);
+        QVERIFY(!mediacue::toMap(a)["video"].toBool());
+        const QString vid = g_tmp->filePath("v.mp4");
+        { QFile f(vid); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        auto v = mediacue::make(vid);
+        const QVariantMap want{{"foreground", true}, {"scaling", "stretch"}, {"blur", true}, {"align", 3}, {"flipH", true}, {"rotation", 90}, {"behavior", 2}, {"loopCount", 4},
+                               {"softLoop", true}, {"softLoopDuration", 0.5}, {"retrigger", 2}, {"end", 3}, {"in", 1.5}, {"out", 4.0}, {"rate", 1.5}, {"volume", 0.25},
+                               {"fadeIn", true}, {"fadeInDuration", 0.75}, {"fadeOut", true}, {"fadeOutDuration", 2.0}, {"delay", 1.0}, {"name", "Renamed"}, {"crop", true}, {"cropL", 10}};
+        for (auto it = want.begin(); it != want.end(); ++it) QVERIFY2(mediacue::set(&v, it.key(), it.value()), qPrintable(it.key()));
+        rv::data::Action back;
+        QVERIFY(back.ParseFromString(v.SerializeAsString()));
+        const QVariantMap m = mediacue::toMap(back);
+        for (auto it = want.begin(); it != want.end(); ++it) QVERIFY2(m[it.key()].toString() == it.value().toString(), qPrintable(it.key() + " " + m[it.key()].toString()));
+        QVERIFY(!mediacue::set(&v, "nonsense", 1));
+        QVERIFY(mediacue::set(&v, "transition", Transitions::make("ripple", 1.5)));
+        QCOMPARE(mediacue::toMap(v)["transition"].toMap()["type"].toString(), QString("ripple"));
+        // fade colour and out-of-range values
+        QCOMPARE(QColor(Transitions::normalized({{"type", "fade"}, {"duration", 1}, {"color", "#E5484D"}})["color"].toString()), QColor("#E5484D"));
+        QVERIFY(Transitions::normalized({{"type", "dissolve"}, {"duration", 1e9}})["duration"].toDouble() < 1000);
+        // effects survive, foreign ones too
+        google::protobuf::RepeatedPtrField<rv::data::Effect> fx;
+        fx.Add()->set_render_id("00000000-0000-4000-8000-000000000001");
+        QVariantList l = mediafx::toList(fx);
+        QCOMPARE(l[0].toMap()["mode"].toInt(), 0);
+        QVariantMap first = mediafx::types().first().toMap();
+        first["enabled"] = true; first["amount"] = 0.8;
+        l.prepend(first);
+        mediafx::fromList(l, &fx);
+        QCOMPARE(fx.size(), 2);
+        QCOMPARE(fx[1].render_id(), std::string("00000000-0000-4000-8000-000000000001"));
+        QVERIFY(qAbs(mediafx::toList(fx)[0].toMap()["amount"].toDouble() - 0.8) < 1e-3);
+    }
+
+    void fadeLevels()
+    {
+        const QVariantMap c{{"fadeIn", true}, {"fadeInDuration", 1.0}, {"fadeOut", true}, {"fadeOutDuration", 2.0}, {"in", 1.0}};
+        QCOMPARE(MediaEngine::fadeLevel(c, 1.5, 10, true, true), 0.5);
+        QCOMPARE(MediaEngine::fadeLevel(c, 1.5, 10, false, true), 1.0);   // later passes do not fade in
+        QCOMPARE(MediaEngine::fadeLevel(c, 9, 10, true, true), 0.5);
+        QCOMPARE(MediaEngine::fadeLevel(c, 9, 10, true, false), 1.0);     // will loop
+        QCOMPARE(MediaEngine::fadeLevel(c, 12, 10, true, true), 0.0);
+    }
+
+    void mediaPlaylists()
+    {
+        auto *b = MediaPlaylists::instance();
+        const QString folder = b->createPlaylist("Folder", "folder"), a = b->createPlaylist("A", "playlist", folder), c = b->createPlaylist("C");
+        b->setCurrent(a);
+        QStringList names;
+        for (const char *n : {"one", "two", "three"}) { const QString f = g_tmp->filePath(QString(n) + ".png"); QImage(8, 8, QImage::Format_RGB32).save(f); names << f; }
+        b->addFiles({QUrl::fromLocalFile(names[0]), QUrl::fromLocalFile(names[1]), QUrl::fromLocalFile(names[2]), QUrl("https://example.com/x.png")});
+        QTRY_COMPARE(b->items().size(), 3);
+        b->moveItem(0, 2);
+        b->setItem(1, "foreground", true);
+        b->moveToPlaylist(0, c);
+        b->setItem(99, "foreground", true);  // out of range: ignored
+        b->moveItem(-1, 5);
+        QCOMPARE(b->items().size(), 2);
+        rv::data::PlaylistDocument d;
+        QFile f(g_tmp->filePath("root/Configuration/Media"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(d.ParseFromString(f.readAll().toStdString()));
+        QCOMPARE(d.type(), rv::data::PlaylistDocument::TYPE_MEDIA);
+        // onto a slide: one media action, its settings editable there
+        const QString path = g_tmp->filePath("slide.pro");
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", path);
+        b->addToSlide(path, 0, 0);
+        QCOMPARE(b->slideMedia(path, 0)["file"].toString(), b->items()[0].toMap()["file"].toString());
+        b->setSlideMedia(path, 0, "scaling", "stretch");
+        DocStore::instance()->forget(path);
+        QCOMPARE(b->slideMedia(path, 0)["scaling"].toString(), QString("stretch"));
+        // smart playlist: follows its folder
+        QDir().mkpath(g_tmp->filePath("smart"));
+        QFile::copy(names[0], g_tmp->filePath("smart/first.png"));
+        b->setCurrent(b->createPlaylist("Smart", "smart", {}, QUrl::fromLocalFile(g_tmp->filePath("smart"))));
+        QTRY_COMPARE(b->items().size(), 1);
+        QFile::copy(names[1], g_tmp->filePath("smart/second.png"));
+        QTRY_COMPARE(b->items().size(), 2);
+        b->deletePlaylist(folder);
+        for (const auto &p : b->playlists()) QVERIFY(p.toMap()["uuid"] != a);
+    }
+
+    void mediaPlayback()
+    {
+        const QString f1 = clip("one.mp4", 3), f2 = clip("two.mp4", 3);
+        if (f1.isEmpty() || f2.isEmpty()) QSKIP("ffmpeg is not installed");
+        auto *me = MediaEngine::instance();
+        me->setVolume(0);
+        Transitions::instance()->setGlobal("media", Transitions::make("dissolve", 0.5));
+        QSignalSpy ended(me, &MediaEngine::mediaEnded);
+        auto a = mediacue::make(f1);
+        for (const auto &[k, v] : QVariantMap{{"in", 1.0}, {"out", 1.6}, {"behavior", 2}, {"loopCount", 2}, {"end", 0}}.asKeyValueRange()) mediacue::set(&a, k, v);
+        me->playCue(a);
+        QTRY_VERIFY(!me->current().isEmpty());
+        qint64 lo = 1e9, hi = 0;
+        QElapsedTimer t;
+        t.start();
+        while (ended.isEmpty() && t.elapsed() < 6000) { QTest::qWait(5); lo = std::min(lo, me->position()); hi = std::max(hi, me->position()); }
+        QCOMPARE(ended.size(), 1);
+        QVERIFY2(t.elapsed() > 1000 && t.elapsed() < 3000, qPrintable(QString::number(t.elapsed())));   // two passes of 0.6 s
+        QVERIFY2(lo >= 900 && hi <= 1800, qPrintable(QString("%1..%2").arg(lo).arg(hi)));
+        QVERIFY(!me->playing());
+        // the next video comes on the other decoder and the first is still there during the transition
+        const int ch = me->current()["channel"].toInt();
+        auto b = mediacue::make(f2);
+        mediacue::set(&b, "end", 2);          // stop on clear
+        mediacue::set(&b, "behavior", 0);    // backgrounds loop by default
+        mediacue::set(&b, "out", 1.0);
+        me->playCue(b);
+        QTRY_VERIFY(me->current()["uuid"].toString() == mediacue::toMap(b)["uuid"].toString());
+        QCOMPARE(me->current()["channel"].toInt(), 1 - ch);
+        QTRY_VERIFY_WITH_TIMEOUT(me->current().isEmpty(), 4000);
+        QVERIFY(AppController::instance()->mediaSource().isEmpty());
+    }
+
+    void liveVideoTestSignal()
+    {
+        auto *lv = LiveVideo::instance();
+        const QString id = lv->addInput("Cam 1", "ambon:test", "Test Signal");
+        QVERIFY(!lv->inputs()[0].toMap()["running"].toBool());   // adding an input does not start it
+        QVideoSink sink;
+        lv->attach(&sink, id);
+        lv->show(id);
+        QCOMPARE(lv->live(), id);
+        QTRY_VERIFY(sink.videoFrame().isValid());
+        emit AppController::instance()->clearRequested("livevideo");
+        QVERIFY(lv->live().isEmpty());
+        QTRY_VERIFY(!lv->inputs()[0].toMap()["running"].toBool());   // off once the transition is over
+        // as a slide action
+        const QString path = g_tmp->filePath("live.pro");
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", path);
+        lv->addToSlide(path, 1, id);
+        const auto &acts = DocStore::instance()->get(path)->cues(1).actions();
+        Actions::instance()->runNow(acts[acts.size() - 1]);
+        QCOMPARE(lv->live(), id);
+        lv->clear();
+        lv->show("no such input");
+        QVERIFY(lv->live().isEmpty());
+        const QString gone = lv->addInput("Gone", "nothing", "Unplugged");
+        lv->show(gone);
+        QVERIFY(lv->live().isEmpty() && !lv->inputs()[1].toMap()["error"].toString().isEmpty());
+        lv->removeInput(gone);
+        Screens::instance()->reload();
+        QCOMPARE(lv->inputs().size(), 1);
+    }
+
+    void timeline()
+    {
+        auto *tl = Timeline::instance();
+        auto *app = AppController::instance();
+        const QString path = g_tmp->filePath("tl.pro");
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", path);
+        app->clearAll();
+        QCOMPARE(tl->cues(path).size(), 0);
+        // record two slides, a clear and media, triggered while it plays; a slide's own actions are not recorded
+        tl->set(path, "duration", 0.5);
+        tl->setRecording(path, true);
+        app->trigger(path, 0);                      // not playing yet
+        QCOMPARE(tl->cues(path).size(), 0);
+        tl->toggle(path);
+        QTest::qWait(100);
+        app->trigger(path, 1);
+        QTest::qWait(200);
+        app->trigger(path, 2);
+        QTest::qWait(400);                          // past the end: recording extends it
+        app->clearSlide();
+        QVERIFY(tl->state(path)["playing"].toBool());
+        tl->stop(path);
+        QVERIFY(!tl->state(path)["recording"].toBool());
+        QVariantList c = tl->cues(path);
+        QCOMPARE(c.size(), 3);
+        QCOMPARE(c[0].toMap()["cue"].toInt(), 1);
+        QCOMPARE(c[2].toMap()["track"].toInt(), 3);
+        QVERIFY(c[2].toMap()["time"].toDouble() > 0.6);
+        // stored in the file, retimed and played back in order
+        tl->move(path, c[0].toMap()["index"].toInt(), 0.35);
+        tl->move(path, c[1].toMap()["index"].toInt(), 0.1);
+        tl->set(path, "duration", 0.9);
+        tl->remove(path, 99);
+        DocStore::instance()->forget(path);
+        QCOMPARE(tl->cues(path)[0].toMap()["cue"].toInt(), 2);
+        QList<int> played;
+        const auto con = connect(app, &AppController::cueTriggered, this, [&](const QString &p, int i) { if (p == path) played << i; });
+        tl->seek(path, 0);
+        tl->toggle(path);
+        QTRY_VERIFY_WITH_TIMEOUT(!tl->state(path)["playing"].toBool(), 3000);
+        disconnect(con);
+        QCOMPARE(played, (QList<int>{2, 1}));
+        QCOMPARE(app->liveCue(), -1);               // the recorded clear
+        QCOMPARE(tl->cues(path).size(), 3);         // playing back records nothing
+        QCOMPARE(tl->state(path)["position"].toDouble(), 0.9);
+        // a clear group can stop it
+        tl->set(path, "loop", true);
+        tl->toggle(path);
+        QTest::qWait(1100);
+        QVERIFY(tl->state(path)["playing"].toBool());
+        emit app->clearRequested("presentationTimeline");
+        QVERIFY(!tl->state(path)["playing"].toBool());
+    }
+
+    void capture()
+    {
+        auto *c = Capture::instance();
+        c->set("folder", g_tmp->filePath("nowhere"));
+        QDir().mkpath(g_tmp->filePath("video"));
+        c->set("folder", g_tmp->filePath("video"));
+        c->set("width", 321);           // encoders need even sizes
+        c->set("height", 180);
+        c->set("fps", 2);
+        c->set("codec", 999);           // ignored
+        QCOMPARE(c->settings()["width"].toInt(), 320);
+        QCOMPARE(c->settings()["folder"].toString(), g_tmp->filePath("video"));
+        QCOMPARE(c->settings()["codec"].toInt(), 0);
+        c->savePreset("Small");
+        c->set("width", 1280);
+        c->savePreset("Big");
+        c->savePreset("Big");
+        QCOMPARE(c->presets().size(), 2);
+        c->loadPreset(c->presets()[0].toMap()["uuid"].toString());
+        Screens::instance()->reload();
+        QCOMPARE(c->settings()["width"].toInt(), 320);
+        c->set("codec", 5);             // ProRes from another program: refused, not replaced silently
+        QVERIFY(!c->start());
+        QCOMPARE(c->status(), QString("error"));
+        c->set("codec", 0);
+
+        QQuickView v;
+        auto *item = new RedItem;
+        item->setSize({320, 180});
+        item->setParentItem(v.contentItem());
+        v.resize(320, 180);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+        c->setSource(item);
+        if (!c->start()) QSKIP(qPrintable("no video encoder: " + c->error()));
+        QTest::qWait(1500);
+        QVERIFY2(c->active(), qPrintable(c->error()));
+        QCOMPARE(c->elapsedText(), QString("00:00:01"));
+        c->stop();
+        QMediaPlayer p;
+        QTRY_VERIFY(QFileInfo(c->file()).size() > 0);
+        QTest::qWait(500);
+        QVideoSink sink;
+        p.setVideoSink(&sink);
+        p.setSource(QUrl::fromLocalFile(c->file()));
+        QTRY_VERIFY(p.duration() > 1000 && p.duration() < 2500);
+        p.play();
+        QTRY_VERIFY(sink.videoFrame().isValid());
+        const QColor px = sink.videoFrame().toImage().pixelColor(160, 90);
+        QVERIFY2(px.red() > 200 && px.green() < 60, qPrintable(px.name()));
+    }
+
+    void alternateTheme()
+    {
+        // a theme whose text sits in the bottom left corner on a red box
+        const QString file = g_tmp->filePath("root/Themes/Low/Theme"), path = g_tmp->filePath("alt.pro");
+        QDir().mkpath(QFileInfo(file).path());
+        auto t = pro::newPresentation("Low");
+        const int c = pro::addTextSlide(t, "Theme");
+        auto *base = pro::mutableSlideOf(t.mutable_cues(c))->mutable_base_slide();
+        auto *e = base->mutable_elements(0)->mutable_element();
+        e->mutable_bounds()->mutable_origin()->set_x(0);
+        e->mutable_bounds()->mutable_origin()->set_y(880);
+        e->mutable_bounds()->mutable_size()->set_width(400);
+        e->mutable_bounds()->mutable_size()->set_height(200);
+        e->mutable_fill()->set_enable(true);
+        pro::setColor(e->mutable_fill()->mutable_color(), Qt::red);
+        QVERIFY(theme::save(file, t));
+        auto *s = Screens::instance();
+        const QString look = s->addLook("Themed"), scr = s->firstScreen("audience");
+        s->setLookLayer(look, scr, "theme", g_tmp->filePath("slide.pro") + "#0");   // not a theme: refused
+        QCOMPARE(s->lookLayers(look, scr)["theme"].toString(), QString());
+        s->setLookLayer(look, scr, "theme", file + "#0");
+        s->reload();
+        QCOMPARE(s->lookLayers(look, scr)["theme"].toString(), file + "#0");
+
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", path);
+        SlideView v;
+        v.setSize({480, 270});
+        v.setPath(path);
+        v.setCue(0);
+        auto shot = [&] { QImage img(480, 270, QImage::Format_RGB32); img.fill(Qt::black); QPainter p(&img); v.paint(&p); return img; };
+        QVERIFY(shot().pixelColor(4, 266).red() < 50);
+        const std::string before = DocStore::instance()->get(path)->SerializeAsString();
+        v.setProperty("theme", s->lookLayers(look, scr)["theme"]);
+        QCOMPARE(shot().pixelColor(4, 266), QColor(Qt::red));
+        QCOMPARE(DocStore::instance()->get(path)->SerializeAsString(), before);
+        QFile::remove(file);
+        DocStore::instance()->forget(file);
+        QCOMPARE(s->lookLayers(look, scr)["theme"].toString(), QString());         // gone: the slide is drawn as it is
+        s->removeLook(look);
+    }
+
+    void freeFormMask()
+    {
+        auto *s = Screens::instance();
+        const QString a = s->addMask("A", "top", 0.2), b = s->addMask("B", "blank");
+        const QString path = s->editMask(b);
+        auto *slide = pro::mutableSlideOf(DocStore::instance()->get(path)->mutable_cues(0))->mutable_base_slide();
+        *slide->add_elements() = s->mask(a)->base_slide().elements(0);
+        slide->mutable_uuid()->set_string("other");
+        DocStore::instance()->touch(path);
+        s->reload();
+        QVERIFY(s->mask(b));                                  // keeps its identity: Looks refer to it
+        QCOMPARE(s->mask(b)->base_slide().elements_size(), 1);
+        QCOMPARE(s->mask(a)->base_slide().elements_size(), 1);
+        QVERIFY(s->editMask("none").isEmpty());
+        s->removeMask(a);
+        s->removeMask(b);
+    }
+
+    void stageLiveObjects()
+    {
+        auto *st = StageLayouts::instance();
+        StageView v;
+        v.setSize({960, 540});
+        auto shot = [&](const QString &layout) {
+            v.setProperty("layout", layout);
+            QImage img(960, 540, QImage::Format_RGB32);
+            QPainter p(&img);
+            v.paint(&p);
+            return img;
+        };
+        auto single = [&](const QString &kind) { const QString l = st->addLayout("blank", kind); st->addObject(l, kind); return l; };
+        const QString colour = single("captureColor"), advance = single("autoAdvance"), marker = single("playbackMarker");
+        const QVariantMap box = st->elements(colour)[0].toMap();
+        QCOMPARE(box["kind"].toString(), QString("captureColor"));
+        const QPoint mid((box["x"].toDouble() + box["w"].toDouble() / 2) / 2, (box["y"].toDouble() + box["h"].toDouble() / 2) / 2);
+        Capture::instance()->set("codec", 0);
+        QCOMPARE(shot(colour).pixelColor(mid), Capture::instance()->statusColor());
+
+        const QString path = g_tmp->filePath("adv.pro");
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", path);
+        const QImage idle = shot(advance);
+        Actions::instance()->setGoToNext(path, 0, 30, "next");
+        AppController::instance()->trigger(path, 0);
+        QVERIFY(shot(advance) != idle);
+        AppController::instance()->clearAll();
+        QCOMPARE(shot(advance), idle);
+
+        const QString f = clip("marks.mp4", 3);
+        if (f.isEmpty()) QSKIP("ffmpeg is not installed");
+        const QImage none = shot(marker);
+        auto a = mediacue::make(f);
+        mediacue::set(&a, "markers", QVariantList{QVariantMap{{"time", 2.5}, {"name", "Chorus"}, {"color", QColor(Qt::green)}}, QVariantMap{{"time", 0.0}, {"name", "Start"}, {"color", QColor(Qt::red)}}});
+        QCOMPARE(mediacue::toMap(a)["markers"].toList()[0].toMap()["name"].toString(), QString("Start"));
+        MediaEngine::instance()->playCue(a);
+        QTRY_VERIFY(MediaEngine::instance()->playing());
+        const QImage next = shot(marker);
+        QVERIFY(next != none);
+        int green = 0;
+        for (int y = 0; y < next.height(); ++y) for (int x = 0; x < next.width(); ++x) { const QColor c = next.pixelColor(x, y); green += c.green() > 200 && c.red() < 60; }
+        QVERIFY(green > 20);                                 // "Chorus" in its marker colour
+        AppController::instance()->clearAll();
+        for (const QString &l : {colour, advance, marker}) st->removeLayout(l);
+    }
+
     void qmlRevisionReadsSurviveCompiler()
     {
         // qmlcachegen drops a bare `X.prop;` statement, so the binding never updates; branch on it instead.
@@ -250,6 +637,8 @@ int main(int argc, char **argv)
     QTemporaryDir tmp;
     g_tmp = &tmp;
     qputenv("XDG_CONFIG_HOME", tmp.filePath("config").toUtf8());
+    qputenv("QT_QUICK_BACKEND", "software");
+    qputenv("XDG_CACHE_HOME", tmp.filePath("cache").toUtf8());
     qputenv("AMBON_ROOT", tmp.filePath("root").toUtf8());
     QGuiApplication app(argc, argv);
     app.setOrganizationName("Ambon");

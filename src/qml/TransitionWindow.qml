@@ -1,18 +1,22 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Ambon
 
-// Advanced Transitions window (SPEC §3.7). which: "slide" | "media" (globals) | "presentation" | "cue" (uses path/cue).
+// Advanced Transitions window (SPEC §3.7). which: "slide" | "media" (globals) | "presentation" | "cue" (uses path/cue)
+// | "custom" (edits `value`, {} = follow the global one, and reports it with picked()).
 ScreensToolWindow {
     id: win
     width: 720; height: 480
-    title: qsTr("Transitions")
+    title: which === "custom" ? qsTr("Cue Transition") : qsTr("Transitions")
     property string which: "slide"
     property string path
     property int cue: -1
+    property var value: ({})
+    signal picked(var transition)
     readonly property var current: { if (Transitions.revision < 0) return undefined
-        return which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
+        return which === "custom" ? (value.type ? value : Transitions.media) : which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
              : which === "presentation" ? (Transitions.presentationTransition(path).type ? Transitions.presentationTransition(path) : Transitions.slide)
              : (Transitions.slideTransition(path, cue).type ? Transitions.slideTransition(path, cue) : Transitions.forSlide(path, cue)) }
     property var draft: current
@@ -25,18 +29,20 @@ ScreensToolWindow {
     function commit(t) {
         draft = t
         if (which === "slide" || which === "media") Transitions.setGlobal(which, t)
+        else if (which === "custom") { value = t; picked(t) }
         else if (which === "presentation") Transitions.setPresentationTransition(path, t)
         else Transitions.setSlideTransition(path, cue, t)
     }
 
+    ColorDialog { id: colorDialog; onAccepted: win.commit(Object.assign({}, win.draft, { color: String(selectedColor) })) }
     RowLayout {
         anchors.fill: parent
         spacing: 0
         ColumnLayout {
             Layout.preferredWidth: 220; Layout.fillHeight: true; Layout.margins: 6
             RowLayout {
-                Button { text: qsTr("Default"); enabled: win.which === "presentation" || win.which === "cue"; implicitHeight: 24
-                         onClicked: win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : Transitions.setSlideTransition(win.path, win.cue, ({})) }
+                Button { text: qsTr("Default"); enabled: win.which !== "slide" && win.which !== "media"; implicitHeight: 24
+                         onClicked: win.which === "custom" ? (win.value = {}, win.picked({})) : win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : Transitions.setSlideTransition(win.path, win.cue, ({})) }
                 ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.categories; onActivated: (i) => win.category = win.categories[i] }
             }
             ListView {
@@ -51,7 +57,7 @@ ScreensToolWindow {
                         Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text }
                         Text { text: modelData.category; color: Theme.textDim; font.pixelSize: Theme.tiny }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: win.commit(modelData.favorite ? modelData : ({ type: modelData.type, duration: win.draft.duration || 0.5, direction: win.draft.direction })) }
+                    MouseArea { anchors.fill: parent; onClicked: win.commit(modelData.favorite ? modelData : Object.assign({}, win.draft, { type: modelData.type, name: modelData.name, duration: win.draft.duration || 0.5 })) }
                 }
             }
         }
@@ -65,6 +71,7 @@ ScreensToolWindow {
                 property bool flip: false
                 content: flip ? "B" : "A"
                 transition: win.draft
+                keepOld: true
                 delegate: Rectangle {
                     property var content
                     color: content === "A" ? "#2F5D8A" : "#8A3F2F"
@@ -80,7 +87,7 @@ ScreensToolWindow {
             ScreensField {
                 label: qsTr("Duration")
                 Slider { id: d; Layout.fillWidth: true; from: 0.1; to: 5; stepSize: 0.1; enabled: win.draft.type !== "cut"; value: win.draft.duration || 0.5
-                         onMoved: win.commit({ type: win.draft.type, duration: value, direction: win.draft.direction }) }
+                         onMoved: win.commit(Object.assign({}, win.draft, { duration: value })) }
                 Text { text: d.value.toFixed(1) + " s"; color: Theme.text; font.pixelSize: Theme.small }
             }
             ScreensField {
@@ -90,8 +97,21 @@ ScreensToolWindow {
                     readonly property var dirs: win.draft.type === "wipe" ? ["left", "right", "up", "down", "topLeft", "topRight", "bottomLeft", "bottomRight"] : ["left", "right", "up", "down"]
                     model: dirs.map(x => ({ left: qsTr("Left"), right: qsTr("Right"), up: qsTr("Up"), down: qsTr("Down"), topLeft: qsTr("Up Left"), topRight: qsTr("Up Right"), bottomLeft: qsTr("Down Left"), bottomRight: qsTr("Down Right") })[x])
                     currentIndex: Math.max(0, dirs.indexOf(win.draft.direction))
-                    onActivated: (i) => win.commit({ type: win.draft.type, duration: win.draft.duration, direction: dirs[i] })
+                    onActivated: (i) => win.commit(Object.assign({}, win.draft, { direction: dirs[i] }))
                 }
+            }
+            ScreensField {
+                visible: win.draft.type === "fade"; label: qsTr("Color")
+                Repeater {
+                    model: ["#000000", "#FFFFFF", "#3D8EF7", "#E5484D", "#F5A623", "#34C759"]
+                    Rectangle {
+                        required property string modelData
+                        width: 22; height: 22; radius: 4; color: modelData
+                        border.width: String(win.draft.color || "#000000").toUpperCase() === modelData.toUpperCase() ? 2 : 1; border.color: border.width > 1 ? Theme.select : Theme.controlPressed
+                        MouseArea { anchors.fill: parent; onClicked: win.commit(Object.assign({}, win.draft, { color: parent.modelData })) }
+                    }
+                }
+                Button { implicitHeight: 22; text: qsTr("Other…"); onClicked: { colorDialog.selectedColor = win.draft.color || "black"; colorDialog.open() } }
             }
             Item { Layout.fillHeight: true }
             RowLayout {

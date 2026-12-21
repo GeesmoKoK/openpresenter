@@ -10,7 +10,7 @@ ShowControlsWindow {
     property int cue: -1
     property int rev: 0
     readonly property var next: { if (rev < 0) return ({}); return cue >= 0 ? Actions.goToNext(path, cue) : ({}) }
-    function saveNext() { Actions.setGoToNext(path, cue, Number(secs.text) || 0, ["next", "first", "random"][target.currentIndex]) }
+    function saveNext() { Actions.setGoToNext(path, cue, Number(secs.text) || 0, ["next", "first", "random"][target.currentIndex], afterMedia.checked) }
     visible: false
     width: 760; height: 440
     title: qsTr("Slide Actions") + " — " + (cue + 1)
@@ -21,7 +21,7 @@ ShowControlsWindow {
         spacing: 8
         RowLayout {
             Text { text: qsTr("Go to Next after"); color: Theme.text; font.pixelSize: Theme.small }
-            ShowControlsField { id: secs; objectName: "goToNextSeconds"; implicitWidth: 60; text: win.next.seconds || 0; validator: DoubleValidator { bottom: 0 } onEditingFinished: win.saveNext() }
+            ShowControlsField { id: secs; objectName: "goToNextSeconds"; implicitWidth: 60; text: win.next.seconds || 0; enabled: !afterMedia.checked; validator: DoubleValidator { bottom: 0 } onEditingFinished: win.saveNext() }
             Text { text: qsTr("seconds (0 = off)"); color: Theme.textDim; font.pixelSize: Theme.small }
             ShowControlsCombo {
                 id: target
@@ -30,6 +30,7 @@ ShowControlsWindow {
                 currentIndex: Math.max(0, ["next", "first", "random"].indexOf(win.next.target))
                 onActivated: win.saveNext()
             }
+            ShowControlsCheck { id: afterMedia; objectName: "goToNextAfterMedia"; text: qsTr("When its video or audio ends"); font.pixelSize: Theme.small; checked: !!win.next.afterMedia; onToggled: win.saveNext() }
         }
         ActionListEditor {
             Layout.fillWidth: true; Layout.fillHeight: true

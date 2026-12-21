@@ -14,6 +14,8 @@ ScreensToolWindow {
     property real amount: 0.1
     function apply() { if (sel) Screens.setMaskPreset(sel, preset, amount) }
 
+    Component { id: editor; ScreensMaskEditor {} }
+
     RowLayout {
         anchors.fill: parent
         spacing: 0
@@ -47,10 +49,11 @@ ScreensToolWindow {
                 MaskView { anchors.fill: parent; mask: win.sel }
             }
             ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: (Screens.masks.find(m => m.uuid === win.sel) || {}).name || ""; onEditingFinished: Screens.renameMask(win.sel, text) } }
-            ScreensField { label: qsTr("Shape"); ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.presets.map(p => p[1]); onActivated: (i) => { win.preset = win.presets[i][0]; win.apply() } } }
+            ScreensField { label: qsTr("Preset"); ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.presets.map(p => p[1]); onActivated: (i) => { win.preset = win.presets[i][0]; win.apply() } } }
             ScreensField { label: qsTr("Size"); Slider { Layout.fillWidth: true; from: 0; to: 0.5; value: win.amount; onMoved: { win.amount = value; win.apply() } } }
             Item { Layout.fillHeight: true }
             RowLayout {
+                Button { objectName: "editMask"; implicitHeight: 26; text: qsTr("Edit Shapes…"); ToolTip.visible: hovered; ToolTip.text: qsTr("Draw any shapes: what they cover is hidden"); onClicked: { const w = editor.createObject(null, { mask: win.sel }); w.show(); w.raise() } }
                 Button { implicitHeight: 26; text: qsTr("Delete Mask"); onClicked: { Screens.removeMask(win.sel); win.sel = Screens.masks.length ? Screens.masks[0].uuid : "" } }
                 Item { Layout.fillWidth: true }
                 Button { implicitHeight: 26; text: qsTr("Done"); onClicked: win.close() }

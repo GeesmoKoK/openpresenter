@@ -13,11 +13,13 @@ Rectangle {
     property string path
     property int cue: -1
     property bool active: visible
+    property bool theme: false        // Theme Editor: path is a theme file
+    signal themePicked(string path)
     readonly property bool hasSel: EditorOps.selection.length > 0
     readonly property bool typing: canvas.editing >= 0 || (Window.activeFocusItem && Window.activeFocusItem.hasOwnProperty("cursorPosition"))
 
     SlidesModel { id: slides; path: root.path }
-    onPathChanged: { EditorOps.path = path; cue = slides.count ? slides.cueAt(0) : -1 }
+    onPathChanged: { EditorOps.path = path; cue = slides.count ? slides.cueAt(0) : -1; EditorOps.cue = cue }   // cue may keep its value, then onCueChanged stays silent
     onCueChanged: EditorOps.cue = cue
     Component.onCompleted: { EditorOps.path = path; EditorOps.cue = cue }
     Connections {
@@ -134,6 +136,37 @@ Rectangle {
                         IconBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "plus"; tip: qsTr("New Slide")
                                   onClicked: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
                     }
+                    RowLayout {
+                        visible: root.theme
+                        Layout.fillWidth: true; Layout.margins: 6
+                        spacing: 2
+                        ComboBox {
+                            objectName: "themeSelector"
+                            Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small
+                            model: Themes.themes; textRole: "name"
+                            currentIndex: Themes.themes.findIndex(t => t.path === root.path)
+                            onActivated: (i) => root.themePicked(Themes.themes[i].path)
+                        }
+                        IconBtn { iconName: "dots"; tip: qsTr("Theme"); onClicked: themeMenu.popup() }
+                        Menu {
+                            id: themeMenu
+                            MenuItem { text: qsTr("New Theme"); onTriggered: root.themePicked(Themes.add("")) }
+                            MenuItem { text: qsTr("Duplicate Theme"); onTriggered: root.themePicked(Themes.add("", root.path)) }
+                            MenuItem { text: qsTr("Rename Theme…"); onTriggered: renameDialog.ask(false) }
+                            MenuItem { text: qsTr("Delete Theme"); onTriggered: if (Themes.remove(root.path)) root.themePicked("") }
+                        }
+                    }
+                    Dialog {
+                        id: renameDialog
+                        property bool slide
+                        readonly property var current: Themes.themes.find(t => t.path === root.path) || ({ name: "", slides: [] })
+                        function ask(s) { slide = s; nameField.text = s ? current.slides[root.cue] : current.name; open(); nameField.forceActiveFocus(); nameField.selectAll() }
+                        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+                        title: slide ? qsTr("Rename Theme Slide") : qsTr("Rename Theme")
+                        standardButtons: Dialog.Ok | Dialog.Cancel
+                        TextField { id: nameField; width: 240; onAccepted: renameDialog.accept() }
+                        onAccepted: slide ? root.slideOp(() => { SlideOps.setLabel(root.path, root.cue, nameField.text, "transparent"); return -1 }) : root.themePicked(Themes.rename(root.path, nameField.text))
+                    }
                     ListView {
                         id: nav
                         objectName: "editorNavigator"
@@ -157,6 +190,7 @@ Rectangle {
                             id: navMenu
                             MenuItem { text: qsTr("New Slide"); onTriggered: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
                             MenuItem { text: qsTr("Duplicate"); onTriggered: root.slideOp(() => SlideOps.duplicateSlide(root.path, root.cue)) }
+                            MenuItem { text: qsTr("Rename…"); visible: root.theme; height: visible ? implicitHeight : 0; onTriggered: renameDialog.ask(true) }
                             MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, root.cue) }
                             MenuSeparator {}
                             MenuItem { text: qsTr("Delete"); enabled: slides.count > 1; onTriggered: {

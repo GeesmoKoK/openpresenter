@@ -5,7 +5,7 @@
 #include <QVector>
 #include "prodoc.h"
 
-// Bible mode (SPEC §3.4): open-format translations (Zefania XML, OSIS XML, simple JSON),
+// Bible mode (SPEC §3.4): open-format translations (Zefania XML, OSIS XML, USFM, simple JSON),
 // reference parsing in English and Spanish, slide generation with BibleReference metadata.
 namespace bible {
 
@@ -23,14 +23,18 @@ struct Ref {
 // "John 3:16-18", "Jn 3:16-4:2", "Matt 1 2 3" (= 1:2-3), "1 Cor 13", "Juan 3:16", "Salmos 23"
 Ref parse(const QString &text);
 
+constexpr QChar RedOn(0xE000), RedOff(0xE001);
+QString plain(const QString &marked);
+
 struct Translation {
     QString name, abbreviation, file;
+    // words of Jesus stand between RedOn and RedOff
     QVector<QVector<QStringList>> books = QVector<QVector<QStringList>>(BookCount); // [book][chapter-1][verse-1]
 };
 bool load(const QString &file, Translation &out);
 bool loadData(const QByteArray &data, Translation &out);
 
-struct Verse { int book, chapter, verse; QString text; };
+struct Verse { int book, chapter, verse; QString text, marked; };
 // The one gate between references (typed or read from a file) and Translation indices: an invalid
 // Ref if the start does not exist in t, otherwise r with its end clamped to what t contains.
 Ref checked(const Translation &t, Ref r);
@@ -44,8 +48,12 @@ struct Options {
     bool verseNumbers = true;
     QString reference = "each"; // each | last | none | verse
     bool translation = true;
+    bool redLetters = true;     // "Preserve Font Color"
 };
-rv::data::Presentation build(const Translation &t, const Ref &r, const Options &o);
+// More than one translation: one verse per slide, a text box for each. theme: the slide to fill instead of the plain layout;
+// its text boxes take the translations in order, one with "reference" in its name takes the reference (none: under the verse).
+rv::data::Presentation build(const QVector<const Translation *> &ts, const Ref &r, const Options &o, const rv::data::Slide *theme = nullptr);
+inline rv::data::Presentation build(const Translation &t, const Ref &r, const Options &o) { return build(QVector<const Translation *>{&t}, r, o); }
 }
 
 class Bibles : public QObject {
@@ -66,11 +74,14 @@ public:
     QString previewPath() const { return m_preview; }
     QString reference() const { return m_reference; }
 
-    Q_INVOKABLE bool importFile(const QString &fileOrUrl);
+    Q_INVOKABLE bool importFile(const QString &fileOrUrl);   // also a .zip of USFM books or with one Bible file
+    Q_INVOKABLE bool importFiles(const QVariantList &urls);  // several USFM books become one translation
+    Q_INVOKABLE QVariantMap savedOptions() const;
     Q_INVOKABLE bool removeTranslation(int index);
     Q_INVOKABLE int chapterCount(int book) const;
     Q_INVOKABLE QString normalize(const QString &ref) const; // "" if invalid
-    // generates the preview presentation; options: versesPerSlide, verseNumbers, reference, translation
+    // generates the preview presentation; options: versesPerSlide, verseNumbers, reference, translation, redLetters,
+    // secondary ([abbreviation]), theme ("path#slide" or "")
     Q_INVOKABLE bool show(const QString &ref, const QVariantMap &options = {});
     Q_INVOKABLE QVariantList search(const QString &words, int limit = 200) const;
     Q_INVOKABLE QString saveAsPresentation();
@@ -86,6 +97,8 @@ signals:
 
 private:
     QString dir() const;
+    bool install(const QString &name, const QByteArray &data);
+    rv::data::Presentation make(int translation, const bible::Ref &r, const QVariantMap &options) const;
     void scan();
     bible::Options options(const QVariantMap &m) const;
     QVector<bible::Translation> m_list;

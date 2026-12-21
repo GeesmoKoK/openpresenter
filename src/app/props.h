@@ -55,7 +55,8 @@ public:
     Q_INVOKABLE void removeFromCollection(const QString &prop, const QString &collection);
     Q_INVOKABLE void openEditor(const QString &uuid = {}) { emit editorRequested(uuid); }
 
-    // autoClear < 0: use the prop's own setting; 0: never; > 0 seconds
+    static constexpr double OwnAutoClear = -1, VideoLength = -2;
+    // autoClear < 0: see above; OwnAutoClear: use the prop's own setting; 0: never; > 0 seconds
     void show(const QString &uuid, double autoClear);
     QString resolve(const rv::data::CollectionElementType &id) const;
     const rv::data::PropDocument &document() const { return m_doc; }
@@ -63,6 +64,7 @@ public:
 signals:
     void propsChanged();
     void activeChanged();
+    void shown(const QString &uuid, const QString &name);   // timeline recording
     void editorRequested(const QString &uuid);
 
 private:

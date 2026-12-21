@@ -13,6 +13,8 @@ ScreensToolWindow {
     readonly property var look: { if (Screens.revision < 0) return undefined; return Screens.looks.find(l => l.uuid === win.sel) || Screens.looks[0] || ({}) }
     readonly property var audience: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience", false) }
     readonly property var masks: { if (Screens.revision < 0) return undefined; return Screens.masks }
+    // every theme slide: {name, value: "file#slide"}
+    readonly property var themes: [].concat(...Themes.themes.map(t => t.slides.map((s, i) => ({ name: t.slides.length > 1 ? t.name + " ▸ " + (s || i + 1) : t.name, value: t.path + "#" + i }))))
     readonly property var rows: [["mask", qsTr("Mask")], ["messages", qsTr("Messages")], ["props", qsTr("Props")], ["announcements", qsTr("Announcements")],
                                  ["slide", qsTr("Presentation")], ["media", qsTr("Media")], ["liveVideo", qsTr("Video Input")]]
 
@@ -112,8 +114,10 @@ ScreensToolWindow {
                     ComboBox {   // alternate theme for the presentation layer
                         visible: parent.parent.key === "slide"
                         implicitHeight: 24; implicitWidth: 130; font.pixelSize: Theme.small
-                        model: parent.parent.layers.theme ? [qsTr("Alternate Theme"), qsTr("Remove Alternate Theme")] : [qsTr("No Theme")]
-                        onActivated: (i) => { if (i === 1) Screens.setLookLayer(win.sel, parent.parent.scr.uuid, "theme", "") }
+                        model: [qsTr("No Theme")].concat(win.themes.map(t => t.name))
+                        currentIndex: win.themes.findIndex(t => t.value === parent.parent.layers.theme) + 1
+                        onActivated: (i) => Screens.setLookLayer(win.sel, parent.parent.scr.uuid, "theme", i > 0 ? win.themes[i - 1].value : "")
+                        ToolTip.visible: hovered; ToolTip.text: qsTr("Alternate theme: restyles the text on this screen, the presentation stays as it is")
                     }
                 }
             }

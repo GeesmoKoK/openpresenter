@@ -27,12 +27,15 @@ public:
     static rv::data::Action fromMap(const QVariantMap &m);
     Q_INVOKABLE static QString describe(const QVariantMap &m);
     Q_INVOKABLE static QVariantList actionTypes();          // palette: [{type, name, category}]
+    Q_INVOKABLE static QVariantList midiDevices();
+    Q_INVOKABLE void addToSlide(const QString &path, int cue, const QString &type);   // Action Palette
     Q_INVOKABLE static QVariantMap newAction(const QString &type);
 
     Q_INVOKABLE void runMap(const QVariantMap &m) { run(fromMap(m)); }
     Q_INVOKABLE void runMaps(const QVariantList &list);
     Q_INVOKABLE void clearTarget(int target, bool announcements = false);
     Q_INVOKABLE void cancelAutoAdvance();
+    bool busy() const { return m_busy > 0; }   // inside an action: what it triggers is not the operator (timeline recording)
     Q_INVOKABLE void showTab(const QString &tab) { emit tabRequested(tab); } // View ▸ Timers/Messages/... selects a Show Controls tab
     Q_INVOKABLE void demo();   // sample show-controls content (screenshots / first run)
 
@@ -40,7 +43,7 @@ public:
     Q_INVOKABLE QVariantList slideActions(const QString &path, int cue) const;
     Q_INVOKABLE void setSlideActions(const QString &path, int cue, const QVariantList &actions);
     Q_INVOKABLE QVariantMap goToNext(const QString &path, int cue) const;   // {seconds, loop, random}
-    Q_INVOKABLE void setGoToNext(const QString &path, int cue, double seconds, const QString &target); // next | first | random; 0 s = off
+    Q_INVOKABLE void setGoToNext(const QString &path, int cue, double seconds, const QString &target, bool afterMedia = false); // next | first | random; 0 s = off; afterMedia: when the slide's video or audio ends
 
     void run(const rv::data::Action &a);                     // honours delay_time
     void runNow(const rv::data::Action &a);
@@ -56,7 +59,7 @@ public:
 
 signals:
     // type: look, mask, stageLayout, slideDestination, videoInput, audioInput, mediaBinPlaylist,
-    // communication, capture, background, announcementsPresentation, announcementsClear,
+    // capture, background, announcementsPresentation, announcementsClear,
     // videoStream, externalPresentation, multiScreen, unknown. params = toMap(action).
     void externalAction(const QString &type, const QVariantMap &params);
     void actionRun(const QVariantMap &params);
@@ -65,7 +68,10 @@ signals:
 
 private:
     explicit Actions(QObject *parent = nullptr);
+    void advance();            // Go To Next is due
+    void onMediaEnded(bool audio);
     void scheduleAdvance(const QString &path, int cue);
+    int m_busy = 0;
     int m_depth = 0;   // macro recursion guard
     QTimer m_advance, m_advanceTick;
     QElapsedTimer m_advanceClock;

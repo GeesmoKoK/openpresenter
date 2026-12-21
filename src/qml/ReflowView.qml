@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import Ambon
 
 // Reflow mode (SPEC §3.3): the whole presentation as one text. "[Group]" lines start a group,
-// a blank line starts a new slide (Alt+Return inserts one). Edits apply after a short pause,
+// a blank line starts a new slide (Alt+Return inserts one), a line "---" is a slide without text. Edits apply after a short pause,
 // reusing the existing slides so their formatting/theme survives.
 Rectangle {
     id: root
@@ -34,6 +34,7 @@ Rectangle {
                 Text { text: root.path ? DocStore.name(root.path) : qsTr("No presentation selected"); color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                 Text { text: root.dirty ? qsTr("Editing…") : qsTr("%1 slides").arg(slides.count); color: Theme.textDim; font.pixelSize: Theme.small }
                 Button { implicitHeight: 26; text: qsTr("Insert Slide Break"); enabled: !!root.path; onClicked: { editor.insert(editor.cursorPosition, "\n\n"); editor.forceActiveFocus() } ToolTip.text: "Alt+Return"; ToolTip.visible: hovered }
+                Button { implicitHeight: 26; text: qsTr("Insert Empty Slide"); enabled: !!root.path; onClicked: { editor.insert(editor.cursorPosition, "\n\n---\n\n"); editor.forceActiveFocus(); root.dirty = true; debounce.restart() } ToolTip.text: qsTr("A line with --- is a slide without text"); ToolTip.visible: hovered }
                 Button { implicitHeight: 26; text: qsTr("Insert Group…"); enabled: !!root.path; onClicked: groupMenu.popup() }
                 Button { implicitHeight: 26; text: qsTr("Revert"); enabled: root.dirty; onClicked: { debounce.stop(); root.load() } }
             }

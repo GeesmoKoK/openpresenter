@@ -73,6 +73,9 @@ Item {
                         spacing: 6
                         Icon { name: trow.modelData.playing ? "speaker" : trow.modelData.sound ? "bell" : "audio"; size: 13; color: trow.modelData.missing ? Theme.err : Theme.textDim }
                         Text { Layout.fillWidth: true; text: trow.modelData.name; color: trow.modelData.missing ? Theme.textDisabled : Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
+                        Text { visible: tracks.width > 330; Layout.preferredWidth: 90; text: trow.modelData.artist; color: Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                        Text { visible: text.length > 0; text: ({ loop: "↻", count: "↻×" + trow.modelData.amount, time: "↻ " + trow.modelData.amount + "s" })[trow.modelData.playback] || ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        Text { visible: !trow.modelData.playing && trow.modelData.duration > 0; text: root.fmt(trow.modelData.duration); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                         Text { text: trow.modelData.sound ? qsTr("SFX") : ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
                         Text { visible: trow.modelData.playing; text: root.fmt(MediaEngine.audioPosition) + " / " + root.fmt(MediaEngine.audioDuration); color: "white"; font.pixelSize: Theme.tiny; font.family: "monospace" }
                     }
@@ -86,6 +89,13 @@ Item {
                         MenuItem { text: qsTr("Play"); onTriggered: AudioPlaylists.play(trow.index) }
                         MenuItem { text: qsTr("Tune"); checkable: true; checked: !trow.modelData.sound; onTriggered: AudioPlaylists.setTrackSound(trow.index, false) }
                         MenuItem { text: qsTr("Sound Effect"); checkable: true; checked: trow.modelData.sound; onTriggered: AudioPlaylists.setTrackSound(trow.index, true) }
+                        Menu {
+                            title: qsTr("Playback")
+                            MenuItem { text: qsTr("Stop"); checkable: true; checked: trow.modelData.playback === "stop"; onTriggered: AudioPlaylists.setTrackPlayback(trow.index, "stop") }
+                            MenuItem { text: qsTr("Loop"); checkable: true; checked: trow.modelData.playback === "loop"; onTriggered: AudioPlaylists.setTrackPlayback(trow.index, "loop") }
+                            MenuItem { text: qsTr("Loop for Count…"); checkable: true; checked: trow.modelData.playback === "count"; onTriggered: loopDialog.ask(trow.index, "count", trow.modelData.amount || 2) }
+                            MenuItem { text: qsTr("Loop for Time…"); checkable: true; checked: trow.modelData.playback === "time"; onTriggered: loopDialog.ask(trow.index, "time", trow.modelData.amount || 60) }
+                        }
                         MenuItem { text: qsTr("Rename…"); onTriggered: { renameField.text = trow.modelData.name; renameDialog.target = "track:" + trow.index; renameDialog.open() } }
                         MenuItem { text: qsTr("Move Up"); enabled: trow.index > 0; onTriggered: AudioPlaylists.moveTrack(trow.index, trow.index - 1) }
                         MenuItem { text: qsTr("Move Down"); enabled: trow.index < tracks.count - 1; onTriggered: AudioPlaylists.moveTrack(trow.index, trow.index + 1) }
@@ -140,6 +150,18 @@ Item {
         fileMode: FileDialog.OpenFiles
         nameFilters: [qsTr("Audio files (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.aif *.aiff *.opus *.wma)")]
         onAccepted: AudioPlaylists.addFiles(selectedFiles)
+    }
+    Dialog {
+        id: loopDialog
+        property int track
+        property string mode
+        function ask(t, m, amount) { track = t; mode = m; loopField.text = amount; open() }
+        title: mode === "count" ? qsTr("Times to play") : qsTr("Seconds to loop")
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        ShowControlsField { id: loopField; width: 220; selectByMouse: true; validator: IntValidator { bottom: 1; top: 86400 } }
+        onAccepted: AudioPlaylists.setTrackPlayback(track, mode, Number(loopField.text) || 1)
     }
     Dialog {
         id: renameDialog

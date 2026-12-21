@@ -11,6 +11,7 @@
 #include "props.h"
 #include "renderer.h"
 #include "schedule.h"
+#include "midi.h"
 #include "timers.h"
 #include "prodoc.h"
 
@@ -294,6 +295,31 @@ private slots:
         QCOMPARE(calmath::nextOccurrence(e, base), base.addDays(14));
         e.mutable_recurrence_limit_date()->set_seconds(base.addDays(10).toSecsSinceEpoch());
         QVERIFY(!calmath::nextOccurrence(e, base).isValid());
+    }
+
+private slots:
+    void timerColorTriggers()
+    {
+        timermath::Triggers t;
+        timermath::parseTriggers("1:00 yellow, 0:10 #ff0000, nonsense", &t);
+        QCOMPARE(t.size(), 2);
+        QVERIFY(!timermath::triggerColor(t, 61, true).isValid());
+        QCOMPARE(timermath::triggerColor(t, 60, true), QColor("yellow"));
+        QCOMPARE(timermath::triggerColor(t, 5, true), QColor("red"));
+        QCOMPARE(timermath::triggerColor(t, -30, true), QColor("red"));     // overrun keeps the last one
+        QCOMPARE(timermath::triggerColor(t, 30, false), QColor("red"));     // counting up: 0:10 passed, 1:00 not yet
+        QCOMPARE(timermath::triggerColor(t, 90, false), QColor("yellow"));
+        timermath::Triggers again;
+        timermath::parseTriggers(timermath::triggersText(t), &again);
+        QCOMPARE(again.size(), 2);
+        QCOMPARE(again.Get(0).time(), 60.0);
+    }
+
+    void midiBytes()
+    {
+        QCOMPARE(midi::note(true, 1, 60, 127), QByteArray("\x90\x3c\x7f", 3));
+        QCOMPARE(midi::note(false, 16, 200, -5), QByteArray("\x8f\x7f\x00", 3));
+        QVERIFY(!midi::send("no such port", "x"));
     }
 };
 

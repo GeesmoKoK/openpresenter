@@ -10,6 +10,10 @@
 #include "appcontroller.h"
 #include "actions.h"
 #include "screens.h"
+#include "settings.h"
+
+// The QML module lives in a static library: reference its registration so the linker keeps it.
+extern void qml_register_types_Ambon();
 
 int main(int argc, char *argv[])
 {
@@ -18,6 +22,7 @@ int main(int argc, char *argv[])
     // QAudioDeviceMonitor, ~1 in 60 launches). pipewire-pulse serves the same devices safely.
     if (!qEnvironmentVariableIsSet("QT_AUDIO_BACKEND")) qputenv("QT_AUDIO_BACKEND", "pulseaudio");
 #endif
+    [[maybe_unused]] volatile auto keepTypes = &qml_register_types_Ambon;
     QGuiApplication app(argc, argv);
     app.setOrganizationName("Ambon");
     app.setApplicationName("Ambon");
@@ -48,6 +53,11 @@ int main(int argc, char *argv[])
     auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto *ctl = AppController::instance();
     Actions::instance(); // action engine + show-controls modules
+    Prefs::instance()->syncInBackground();
+    if (!cli.isSet(shot) && Prefs::instance()->value("screens/enableAtLaunch").toBool()) {
+        Screens::instance()->setAudienceEnabled(true);
+        Screens::instance()->setStageEnabled(true);
+    }
     if (cli.isSet(showTab))
         if (auto *sc = win->findChild<QObject *>("showControls"))
             sc->setProperty("current", QStringList{"audio", "stage", "timers", "messages", "props", "macros"}.indexOf(cli.value(showTab)));

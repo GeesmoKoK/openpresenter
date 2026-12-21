@@ -1,9 +1,14 @@
 #include "bible.h"
 #include "appcontroller.h"
 #include "docstore.h"
+#include "zip.h"
+#include "rtf.h"
 #include "importers.h"
 #include "settings.h"
 #include <QDir>
+#include <QSet>
+#include <QTextDocument>
+#include <QTextCursor>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -118,6 +123,31 @@ static void put(Translation &t, int b, int c, int v, const QString &text)
     vs[v - 1] = text.simplified();
 }
 
+QString plain(const QString &marked) { return QString(marked).remove(RedOn).remove(RedOff); }
+
+static bool isRed(const QString &css) { return css.contains("red", Qt::CaseInsensitive) || css.contains("#f00", Qt::CaseInsensitive) || css.contains("#cc0000", Qt::CaseInsensitive); }
+
+// text of a VERS element without its notes
+static QString zefaniaVerse(QXmlStreamReader &x)
+{
+    QString out;
+    QVector<bool> red{false};
+    int note = 0;
+    while (!x.atEnd() && !red.isEmpty()) {
+        x.readNext();
+        if (x.isStartElement()) {
+            const bool r = x.name().compare(u"STYLE", Qt::CaseInsensitive) == 0 && isRed(x.attributes().value("css").toString()) && !red.contains(true);
+            red << r;
+            if (r) out += RedOn;
+            note += note || x.name().compare(u"NOTE", Qt::CaseInsensitive) == 0;
+        } else if (x.isEndElement()) {
+            if (red.takeLast()) out += RedOff;
+            if (note) --note;
+        } else if (x.isCharacters() && !note) out += x.text();
+    }
+    return out;
+}
+
 static bool loadZefania(QXmlStreamReader &x, Translation &t)
 {
     int b = -1, c = 0;
@@ -133,7 +163,7 @@ static bool loadZefania(QXmlStreamReader &x, Translation &t)
             b = a.value("bnumber").toInt() - 1;
             if (b < 0) b = bookIndex(a.value("bname").toString());
         } else if (n == "CHAPTER") c = a.value("cnumber").toInt();
-        else if (n == "VERS") put(t, b, c, a.value("vnumber").toInt(), x.readElementText(QXmlStreamReader::IncludeChildElements));
+        else if (n == "VERS") put(t, b, c, a.value("vnumber").toInt(), zefaniaVerse(x));
     }
     return !x.hasError();
 }
@@ -143,7 +173,9 @@ static bool loadOsis(QXmlStreamReader &x, Translation &t)
     int b = -1, c = 0, v = 0, note = 0;
     bool container = false;
     QString buf;
-    auto close = [&] { if (v) put(t, b, c, v, buf); v = 0; buf.clear(); };
+    int q = 0, red = 0;   // depth inside <q>, and the depth where the words of Jesus began (they may span verses)
+    auto close = [&] { if (v) put(t, b, c, v, red ? buf + RedOff : buf); v = 0; buf.clear(); };
+    auto open = [&] { if (red) buf += RedOn; };
     while (!x.atEnd()) {
         x.readNext();
         const auto n = x.name();
@@ -152,6 +184,12 @@ static bool loadOsis(QXmlStreamReader &x, Translation &t)
             if (n == u"osisText") t.abbreviation = a.value("osisIDWork").toString();
             else if (n == u"title" && t.name.isEmpty() && !v) t.name = x.readElementText(QXmlStreamReader::IncludeChildElements);
             else if (n == u"note") ++note;
+            else if (n == u"q") {
+                const bool jesus = a.value("who") == u"Jesus";
+                if (a.hasAttribute("sID")) { if (jesus && !red) { red = -1; buf += RedOn; } x.skipCurrentElement(); }
+                else if (a.hasAttribute("eID")) { if (red == -1) { red = 0; buf += RedOff; } x.skipCurrentElement(); }
+                else { ++q; if (jesus && !red) { red = q; buf += RedOn; } }
+            }
             else if (n == u"verse") {
                 if (a.hasAttribute("eID")) { close(); continue; }
                 close();
@@ -159,14 +197,65 @@ static bool loadOsis(QXmlStreamReader &x, Translation &t)
                 if (id.size() < 3) continue;
                 b = bookIndex(id[0]); c = id[1].toInt(); v = id[2].toInt();
                 container = !a.hasAttribute("sID");
+                open();
             }
         } else if (x.isEndElement()) {
             if (n == u"note") --note;
+            else if (n == u"q") { if (red == q && red > 0) { red = 0; buf += RedOff; } --q; }
             else if (n == u"verse" && container) close();
         } else if (x.isCharacters() && v && !note) buf += x.text();
     }
     close();
     return !x.hasError();
+}
+
+// USFM: one or more books, each starting with \\id.
+static bool loadUsfm(const QByteArray &data, Translation &t)
+{
+    static const QStringList codes = QString("GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC "
+                                             "NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV").split(' ');
+    static const QSet<QString> body = {"p", "m", "q", "qr", "qc", "qm", "pi", "li", "nb", "b", "pc", "ph", "mi", "pmo", "pm", "pmc", "pmr", "cls", "tr", "c", "v"};
+    static const QSet<QString> other = {"id", "ide", "h", "toc", "toca", "mt", "mte", "ms", "mr", "s", "sr", "r", "d", "sp", "sd", "rem", "sts", "usfm", "is", "ip", "ipi", "im", "imt", "imte",
+                                        "io", "iot", "ie", "ib", "iq", "ili", "cl", "cp", "cd", "qa", "lit"};
+    static const QSet<QString> note = {"f", "fe", "x", "rq", "fig", "ef", "ex"};
+    static const QRegularExpression token("\\\\(\\+?[a-z]+)(\\d*)(\\*?)[ \\t]?|[^\\\\]+");
+    static const QRegularExpression number("^\\s*(\\d+)[^\\s]*\\s*");
+    const QString text = QString::fromUtf8(data);
+    int b = -1, c = 0, v = 0;
+    bool scripture = false, red = false;
+    QString buf, inNote;
+    auto close = [&] { if (v) put(t, b, c, v, red ? buf + RedOff : buf); v = 0; buf.clear(); };
+    for (auto it = token.globalMatch(text); it.hasNext();) {
+        const auto m = it.next();
+        const QString marker = m.captured(1).remove('+');
+        const bool end = !m.captured(3).isEmpty();
+        if (!marker.isEmpty()) {
+            if (note.contains(marker)) { inNote = end ? QString() : inNote.isEmpty() ? marker : inNote; continue; }
+            if (body.contains(marker) || other.contains(marker)) inNote.clear();   // an unclosed note ends with its paragraph
+            if (!inNote.isEmpty()) continue;
+            if (marker == "wj") { red = !end; if (v) buf += end ? RedOff : RedOn; continue; }
+            if (body.contains(marker)) { scripture = true; if (v) buf += ' '; }
+            if (other.contains(marker)) scripture = false;
+            if (marker != "id" && marker != "c" && marker != "v") continue;
+            close();
+            if (marker == "id") red = false;
+            const auto next = it.hasNext() ? it.next() : QRegularExpressionMatch();
+            const QString rest = next.captured(0);
+            if (marker == "id") { b = int(codes.indexOf(rest.trimmed().left(3).toUpper())); c = 0; continue; }
+            const auto num = number.match(rest);
+            if (!num.hasMatch()) continue;
+            if (marker == "c") { c = num.captured(1).toInt(); continue; }
+            v = num.captured(1).toInt();
+            if (red) buf += RedOn;
+            buf += rest.mid(num.capturedLength());
+        } else if (v && scripture && inNote.isEmpty()) {
+            QString s = m.captured(0);
+            if (it.hasNext() && !it.peekNext().captured(3).isEmpty()) s = s.section('|', 0, 0);   // \\w word|attributes\\w*
+            buf += s;
+        }
+    }
+    close();
+    return true;
 }
 
 static bool loadJson(const QByteArray &data, Translation &t)
@@ -195,6 +284,7 @@ bool loadData(const QByteArray &data, Translation &t)
     if (data.trimmed().startsWith('{')) ok = loadJson(data, t);
     else if (head.contains("<XMLBIBLE") || head.contains("<xmlbible")) { QXmlStreamReader x(data); ok = loadZefania(x, t); }
     else if (head.contains("<osis")) { QXmlStreamReader x(data); ok = loadOsis(x, t); }
+    else if (head.contains("\\id ")) ok = loadUsfm(data, t);
     if (t.abbreviation.isEmpty()) t.abbreviation = t.name.left(6).toUpper();
     return ok && std::any_of(t.books.begin(), t.books.end(), [](const auto &b) { return !b.isEmpty(); });
 }
@@ -232,7 +322,7 @@ QVector<Verse> passage(const Translation &t, const Ref &ref)
         const int from = c == r.chapter && r.verse ? r.verse : 1;
         const int to = c == r.endChapter && r.endVerse ? qMin(r.endVerse, n) : n;
         for (int v = from; v <= to; ++v)
-            if (!t.books[r.book][c - 1][v - 1].isEmpty()) out << Verse{r.book, c, v, t.books[r.book][c - 1][v - 1]};
+            if (const QString &s = t.books[r.book][c - 1][v - 1]; !s.isEmpty()) out << Verse{r.book, c, v, plain(s), s};
     }
     return out;
 }
@@ -277,28 +367,88 @@ static rv::data::Graphics::Element textBox(const QString &name, const QString &t
     return e;
 }
 
-rv::data::Presentation build(const Translation &t, const Ref &ref, const Options &o)
+// the text in the style of the element, the words of Jesus red
+static void setText(rv::data::Graphics::Element *e, const QString &marked, bool redLetters)
 {
+    QByteArray r = rtf::replaceText(QByteArray::fromStdString(e->text().rtf_data()), plain(marked));
+    if (redLetters && marked.contains(RedOn)) {
+        QTextDocument doc;
+        rtf::setSlideMetrics(&doc);
+        rtf::toDocument(r, &doc);
+        QTextCharFormat red;
+        red.setForeground(QColor("#E5383B"));
+        QTextCursor c(&doc);
+        int pos = 0, from = -1;
+        for (const QChar ch : marked) {
+            if (ch == RedOn) from = pos;
+            else if (ch == RedOff) { if (from >= 0) { c.setPosition(from); c.setPosition(pos, QTextCursor::KeepAnchor); c.mergeCharFormat(red); } from = -1; }
+            else ++pos;
+        }
+        r = rtf::fromDocument(&doc);
+    }
+    e->mutable_text()->set_rtf_data(r.toStdString());
+}
+
+rv::data::Presentation build(const QVector<const Translation *> &ts, const Ref &ref, const Options &o, const rv::data::Slide *theme)
+{
+    if (ts.isEmpty()) return pro::newPresentation({});
+    const Translation &t = *ts.first();
     const Ref r = checked(t, ref);
     if (!r.valid()) return pro::newPresentation({});
     const QVector<Verse> vs = passage(t, r);
-    const QString abbr = o.translation ? " " + t.abbreviation : QString();
-    rv::data::Presentation p = pro::newPresentation(format(r) + " (" + t.abbreviation + ")");
+    QStringList abbr;
+    for (const auto *x : ts) abbr << x->abbreviation;
+    rv::data::Presentation p = pro::newPresentation(format(r) + " (" + abbr.join(", ") + ")");
     p.set_category("Bible");
-    const int per = qMax(1, o.versesPerSlide);
+    const int per = ts.size() > 1 ? 1 : qMax(1, o.versesPerSlide);   // several translations always break on a new verse
     for (int i = 0; i < vs.size(); i += per) {
-        QStringList parts;
         const int end = qMin(int(vs.size()), i + per);
-        for (int k = i; k < end; ++k) parts << (o.verseNumbers ? QString::number(vs[k].verse) + " " : QString()) + vs[k].text;
+        QStringList texts;   // one per translation
+        for (const auto *x : ts) {
+            QStringList parts;
+            for (int k = i; k < end; ++k) {
+                const QString s = x == &t ? vs[k].marked : passage(*x, {r.book, vs[k].chapter, vs[k].verse, vs[k].chapter, vs[k].verse}).value(0).marked;
+                if (!s.isEmpty()) parts << (o.verseNumbers ? QString::number(vs[k].verse) + " " : QString()) + s;
+            }
+            texts << parts.join(' ');
+        }
         Ref chunk{r.book, vs[i].chapter, vs[i].verse, vs[end - 1].chapter, vs[end - 1].verse};
         QString ref;
         if (o.reference == "verse") ref = format(chunk);
         else if (o.reference == "each" || (o.reference == "last" && end == vs.size())) ref = format(r);
+        if (!ref.isEmpty() && o.translation) ref += " " + abbr.join(", ");
         int ci = pro::addTextSlide(p, QString());
         auto *base = pro::mutableSlideOf(p.mutable_cues(ci))->mutable_base_slide();
+        if (theme) {
+            const std::string id = base->uuid().string();
+            *base = *theme;
+            base->mutable_uuid()->set_string(id);
+            QVector<rv::data::Graphics::Element *> boxes;
+            rv::data::Graphics::Element *refBox = nullptr;
+            for (auto &e : *base->mutable_elements()) {
+                pro::newUuid(e.mutable_element()->mutable_uuid());
+                if (!e.element().has_text()) continue;
+                if (!refBox && QString::fromStdString(e.element().name()).contains("reference", Qt::CaseInsensitive)) refBox = e.mutable_element();
+                else boxes << e.mutable_element();
+            }
+            if (boxes.isEmpty()) { *base->add_elements()->mutable_element() = textBox("Verse", {}, 0.05, 0.75, 72); boxes << base->mutable_elements(base->elements_size() - 1)->mutable_element(); }
+            if (refBox) setText(refBox, ref, false);
+            const int n = int(qMin(boxes.size(), texts.size()));
+            for (int k = 0; k < boxes.size(); ++k) {
+                QString s = k < n - 1 ? texts[k] : k == n - 1 ? texts.mid(k).join('\n') : QString();   // more translations than boxes share the last one
+                if (k == n - 1 && !refBox && !ref.isEmpty()) s += "\n" + ref;
+                setText(boxes[k], s, o.redLetters);
+            }
+            continue;
+        }
         base->clear_elements();
-        *base->add_elements()->mutable_element() = textBox("Verse", parts.join(' '), 0.05, ref.isEmpty() ? 0.9 : 0.75, 72);
-        if (!ref.isEmpty()) *base->add_elements()->mutable_element() = textBox("Reference", ref + abbr, 0.84, 0.11, 44);
+        const double h = (ref.isEmpty() ? 0.9 : 0.75) / ts.size();
+        for (int k = 0; k < texts.size(); ++k) {
+            auto *e = base->add_elements()->mutable_element();
+            *e = textBox(k ? "Verse " + ts[k]->abbreviation : QString("Verse"), "x", 0.05 + k * h, h, ts.size() > 1 ? 54 : 72);
+            setText(e, texts[k], o.redLetters);
+        }
+        if (!ref.isEmpty()) *base->add_elements()->mutable_element() = textBox("Reference", ref, 0.84, 0.11, 44);
     }
     auto *br = p.mutable_bible_reference();
     br->set_book_index(uint32_t(r.book + 1));
@@ -332,7 +482,7 @@ QString Bibles::dir() const { return QDir(AppController::instance()->proRoot()).
 void Bibles::scan()
 {
     m_list.clear();
-    for (const QFileInfo &fi : QDir(dir()).entryInfoList({"*.xml", "*.osis", "*.json"}, QDir::Files, QDir::Name)) {
+    for (const QFileInfo &fi : QDir(dir()).entryInfoList({"*.xml", "*.osis", "*.json", "*.usfm", "*.sfm"}, QDir::Files, QDir::Name)) {
         Translation t;
         if (load(fi.absoluteFilePath(), t)) m_list << t;
     }
@@ -364,22 +514,46 @@ QStringList Bibles::books() const
     return out;
 }
 
-bool Bibles::importFile(const QString &fileOrUrl)
+static bool isUsfm(const QString &f) { return f.endsWith(".usfm", Qt::CaseInsensitive) || f.endsWith(".sfm", Qt::CaseInsensitive); }
+
+bool Bibles::install(const QString &name, const QByteArray &data)
 {
-    const QString src = AppController::toLocalFile(fileOrUrl);
     Translation t;
-    if (!load(src, t)) return false;
+    if (!loadData(data, t)) return false;
     QDir().mkpath(dir());
-    const QString dst = QDir(dir()).filePath(QFileInfo(src).fileName());
-    if (QFileInfo(src).absoluteFilePath() != QFileInfo(dst).absoluteFilePath()) {
-        QFile in(src);
-        QSaveFile out(dst); // atomic: a failed copy keeps the installed translation
-        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) return false;
-        const QByteArray data = in.readAll();
-        if (out.write(data) != data.size() || !out.commit()) return false;
-    }
+    QSaveFile out(QDir(dir()).filePath(name)); // atomic: a failed copy keeps the installed translation
+    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit()) return false;
     scan();
     return true;
+}
+
+bool Bibles::importFile(const QString &fileOrUrl) { return importFiles({fileOrUrl}); }
+
+bool Bibles::importFiles(const QVariantList &urls)
+{
+    bool ok = !urls.isEmpty();
+    QByteArray usfm;
+    QString usfmName;
+    for (const auto &u : urls) {
+        const QFileInfo fi(AppController::toLocalFile(u.toString()));
+        if (fi.suffix().compare("zip", Qt::CaseInsensitive) == 0) {
+            QByteArray books;
+            const zip::Entry *single = nullptr;
+            bool good = false;
+            const auto entries = zip::readFile(fi.filePath(), &good);
+            for (const auto &e : entries) {
+                if (isUsfm(e.name)) books += e.data + '\n';
+                else if (e.name.endsWith(".xml", Qt::CaseInsensitive) || e.name.endsWith(".osis", Qt::CaseInsensitive) || e.name.endsWith(".json", Qt::CaseInsensitive)) single = &e;
+            }
+            ok = good && (!books.isEmpty() ? install(fi.completeBaseName() + ".usfm", books) : single && install(QFileInfo(single->name).fileName(), single->data)) && ok;
+            continue;
+        }
+        QFile in(fi.filePath());
+        if (!in.open(QIODevice::ReadOnly)) { ok = false; continue; }
+        if (isUsfm(fi.fileName()) && urls.size() > 1) { usfm += in.readAll() + '\n'; usfmName = fi.dir().dirName(); }
+        else ok = install(fi.fileName(), in.readAll()) && ok;
+    }
+    return usfm.isEmpty() ? ok : install(usfmName + ".usfm", usfm) && ok;
 }
 
 bool Bibles::removeTranslation(int index)
@@ -396,17 +570,34 @@ int Bibles::chapterCount(int b) const
 
 QString Bibles::normalize(const QString &ref) const { return format(parse(ref)); }
 
+QVariantMap Bibles::savedOptions() const
+{
+    return QSettings().value("bible/options").toMap();
+}
+
+rv::data::Presentation Bibles::make(int index, const Ref &r, const QVariantMap &m) const
+{
+    const Options o = options(m);
+    const QVariantMap saved = savedOptions();
+    QVector<const Translation *> ts{&m_list[index]};
+    for (const QString &a : saved.value("secondary").toStringList())
+        for (const auto &t : m_list) if (t.abbreviation == a && !ts.contains(&t)) { ts << &t; break; }
+    const QString theme = saved.value("theme").toString();
+    const auto *s = theme.isEmpty() ? nullptr : DocStore::instance()->slide(theme.section('#', 0, -2), theme.section('#', -1).toInt());
+    return build(ts, r, o, s ? &s->base_slide() : nullptr);
+}
+
 Options Bibles::options(const QVariantMap &m) const
 {
-    QSettings s;
-    QVariantMap merged = s.value("bible/options").toMap();
+    QVariantMap merged = savedOptions();
     for (auto it = m.begin(); it != m.end(); ++it) merged[it.key()] = it.value();
-    if (!m.isEmpty()) s.setValue("bible/options", merged);
+    if (!m.isEmpty()) QSettings().setValue("bible/options", merged);
     Options o;
     o.versesPerSlide = merged.value("versesPerSlide", 1).toInt();
     o.verseNumbers = merged.value("verseNumbers", true).toBool();
     o.reference = merged.value("reference", "each").toString();
     o.translation = merged.value("translation", true).toBool();
+    o.redLetters = merged.value("redLetters", true).toBool();
     return o;
 }
 
@@ -428,7 +619,7 @@ bool Bibles::show(const QString &ref, const QVariantMap &opts)
     m_reference = format(r);
     QDir().mkpath(dir());
     m_preview = QDir(dir()).filePath(".preview.pro");
-    store(m_preview, build(m_list[m_current], r, options(opts)));
+    store(m_preview, make(m_current, r, opts));
     emit previewChanged();
     return true;
 }
@@ -442,7 +633,7 @@ QVariantList Bibles::search(const QString &words, int limit) const
     for (int b = 0; b < BookCount; ++b)
         for (int c = 0; c < t.books[b].size(); ++c)
             for (int v = 0; v < t.books[b][c].size(); ++v) {
-                const QString &txt = t.books[b][c][v];
+                const QString txt = plain(t.books[b][c][v]);
                 if (std::all_of(w.begin(), w.end(), [&](const QString &x) { return txt.contains(x, Qt::CaseInsensitive); })) {
                     out << QVariantMap{{"reference", format(Ref{b, c + 1, v + 1, c + 1, v + 1})}, {"text", txt}};
                     if (out.size() >= limit) return out;
@@ -527,7 +718,7 @@ bool Bibles::step(const QString &path, int delta)
     if (!r.valid()) return false; // damaged reference, or a passage this translation lacks
     Ref n = shift(m_list[ti], r, delta);
     if (n.chapter == r.chapter && n.verse == r.verse && n.endChapter == r.endChapter && n.endVerse == r.endVerse) return false;
-    rv::data::Presentation np = build(m_list[ti], n, options({}));
+    rv::data::Presentation np = make(ti, n, {});
     *np.mutable_uuid() = p->uuid();
     store(target, np);
     if (target == m_preview) { m_ref = n; m_reference = format(n); emit previewChanged(); }

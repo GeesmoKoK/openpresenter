@@ -15,6 +15,7 @@ Rectangle {
     property int objectTab: 0
     property int slideTab: 0
     signal openMediaFile()
+    readonly property var keyNames: { const k = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B", "Cb"]; return [""].concat(k, k.map(x => x + "m")) }
 
     // ---------------------------------------------------------------- field components
     component Sec: ColumnLayout {
@@ -298,7 +299,7 @@ Rectangle {
                         }
                         Combo { label: qsTr("Capitalize"); key: "caps"; options: [qsTr("None"), qsTr("All Caps"), qsTr("Small Caps"), qsTr("Title Case"), qsTr("Start Case")] }
                         Num { label: qsTr("Character"); key: "kerning"; decimals: 1; step: 0.5 }
-                        Num { label: qsTr("Baseline"); key: "superscript"; from: -10; to: 10 }
+                        Seg { label: qsTr("Baseline"); key: "superscript"; options: [qsTr("Normal"), "X²", "X₂"]; values: [0, 1, -1] }
                         Combo { label: qsTr("Ligatures"); key: "ligature"; options: [qsTr("Default"), qsTr("None")] }
                     }
                     Sec {
@@ -401,6 +402,7 @@ Rectangle {
                     }
                     Sec {
                         title: qsTr("Chords"); open: false; checkable: true; checkKey: "chord.enable"
+                        Txt { label: qsTr("Chord"); key: "chord"; enabled: EditorOps.editingIndex >= 0; placeholder: enabled ? qsTr("At the cursor, e.g. Am7") : qsTr("Double-click the text first") }
                         Combo { label: qsTr("Notation"); key: "chord.notation"; options: [qsTr("Chords"), qsTr("Numbers"), qsTr("Numerals"), qsTr("Do-Re-Mi")] }
                         Clr { label: qsTr("Color"); key: "chord.color" }
                     }
@@ -604,8 +606,8 @@ Rectangle {
                         title: qsTr("Info")
                         Txt { label: qsTr("Category"); key: "pres.category" }
                         Combo { label: qsTr("Destination"); key: "pres.dest"; options: [qsTr("Presentation"), qsTr("Announcements")] }
-                        Txt { label: qsTr("Original key"); key: "pres.key.original"; placeholder: "C" }
-                        Txt { label: qsTr("User key"); key: "pres.key.user"; placeholder: "C" }
+                        Combo { label: qsTr("Original key"); key: "pres.key.original"; values: insp.keyNames; options: values.map(k => k || qsTr("None")) }
+                        Combo { label: qsTr("User key"); key: "pres.key.user"; values: insp.keyNames; options: values.map(k => k || qsTr("None")) }
                         Num { label: qsTr("Slide show"); key: "pres.duration"; decimals: 1; from: 0; suffix: " s" }
                         Txt { label: qsTr("Chord chart"); key: "pres.chordChart"; placeholder: qsTr("PDF / image path") }
                         Lbl { text: qsTr("Notes") }

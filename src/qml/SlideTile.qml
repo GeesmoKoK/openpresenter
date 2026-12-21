@@ -15,6 +15,15 @@ Item {
     property bool live: false
     property bool selected: false
     property bool enabled: true
+    property var actions: []        // action types, drawn as icons on the label bar
+    property real advance: 0        // Go To Next seconds
+    property bool easy: false       // Easy view: the text large instead of the rendered slide
+    property string text
+    property int easySize: 18
+    property bool showActions: true
+    readonly property var glyphs: ({ media: "image", audio: "audio", videoInput: "livevideo", macro: "macros", timer: "timers", clear: "x", clearGroup: "x",
+        prop: "props", message: "messages", stageLayout: "stage", slideDestination: "stage", look: "eye", mask: "shape", communication: "link",
+        capture: "live", transport: "play", presentation: "doc", libraryPlaylist: "playlist", audioBinPlaylist: "playlist", mediaBinPlaylist: "playlist" })
     signal clicked(var mouse)
     signal doubleClicked()
 
@@ -38,6 +47,16 @@ Item {
             cue: tile.cue
         }
         Rectangle {
+            anchors.fill: view
+            visible: tile.easy
+            color: Theme.panelAlt
+            Text {
+                anchors.fill: parent; anchors.margins: 6
+                text: tile.text; color: Theme.text; font.family: Theme.font; font.pixelSize: tile.easySize
+                wrapMode: Text.Wrap; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            }
+        }
+        Rectangle {
             id: barRect
             anchors { left: parent.left; right: parent.right; top: view.bottom; bottom: parent.bottom; margins: frame.border.width; topMargin: 0 }
             color: tile.barColor
@@ -49,15 +68,22 @@ Item {
                 color: barRect.ink
                 font.family: Theme.font; font.pixelSize: Theme.small; font.bold: true
                 elide: Text.ElideRight
-                width: parent.width - 10
+                width: icons.x - 8
+            }
+            Row {
+                id: icons
+                anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                spacing: 3
+                Repeater { model: tile.showActions ? tile.actions : []; Icon { name: tile.glyphs[modelData] || "dots"; size: 12; color: barRect.ink } }
+                Text { visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
             }
         }
         Rectangle {
             visible: tile.hotKey.length > 0
             anchors { right: parent.right; top: parent.top; margins: 4 }
-            width: 16; height: 16; radius: 3
+            width: Math.max(16, hk.implicitWidth + 6); height: 16; radius: 3
             color: "#CC000000"
-            Text { anchors.centerIn: parent; text: tile.hotKey; color: "white"; font.pixelSize: 10; font.bold: true }
+            Text { id: hk; anchors.centerIn: parent; text: tile.hotKey; color: "white"; font.pixelSize: 10; font.bold: true }
         }
     }
     MouseArea {

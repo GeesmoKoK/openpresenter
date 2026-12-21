@@ -11,7 +11,7 @@ Item {
     }
     property var windows: ({})
     readonly property var files: ({ screens: "ScreensWindow.qml", looks: "LooksWindow.qml", stageEditor: "StageEditor.qml",
-                                    testPatterns: "ScreensTestPatternsWindow.qml", masks: "ScreensMasksWindow.qml", transitions: "TransitionWindow.qml" })
+                                    testPatterns: "ScreensTestPatternsWindow.qml", masks: "ScreensMasksWindow.qml", transitions: "TransitionWindow.qml", capture: "CaptureWindow.qml" })
     function open(name) {
         const parts = name.split(":"), key = parts[0]
         if (!files[key]) return
@@ -22,9 +22,10 @@ Item {
             w = c.createObject(root)
             windows[key] = w
         }
-        if (key === "transitions" && parts.length > 1) { w.path = App.selectedPath; w.which = parts[1] }
+        if (key === "transitions" && parts.length > 1) { w.path = App.selectedPath; w.which = parts[1]; w.cue = parts.length > 2 ? Number(parts[2]) : -1 }
         w.show(); w.raise(); w.requestActivate()
     }
     Connections { target: Screens; function onWindowRequested(name) { root.open(name) } }
+    CaptureSource {}
     ScreensFindMouse { anchors.fill: parent }
 }

@@ -14,12 +14,12 @@ ScreensToolWindow {
     minimumWidth: 720; minimumHeight: 480
     color: Theme.window
     property int tab: 0
+    function openTab(key) { tab = Math.max(0, tabs.findIndex(t => t.k === key)); show(); raise() }
     readonly property var tabs: [
-        { t: qsTr("General"), i: "gear" }, { t: qsTr("Account"), i: "user" }, { t: qsTr("Screens"), i: "audience" },
-        { t: qsTr("Import"), i: "plus" }, { t: qsTr("Library & Media"), i: "library" }, { t: qsTr("Audio"), i: "audio" },
-        { t: qsTr("Network"), i: "live" }, { t: qsTr("Sync"), i: "reflow" }, { t: qsTr("Integrations"), i: "content" },
-        { t: qsTr("Groups"), i: "arrangement" }, { t: qsTr("Labels"), i: "header" }, { t: qsTr("Advanced"), i: "dots" },
-        { t: qsTr("Updates"), i: "check" }]
+        { k: "general", t: qsTr("General"), i: "gear" }, { k: "screens", t: qsTr("Screens"), i: "audience" },
+        { k: "import", t: qsTr("Import"), i: "plus" }, { k: "library", t: qsTr("Library & Media"), i: "library" }, { k: "audio", t: qsTr("Audio"), i: "audio" },
+        { k: "network", t: qsTr("Network"), i: "live" }, { k: "sync", t: qsTr("Sync"), i: "reflow" },
+        { k: "groups", t: qsTr("Groups"), i: "arrangement" }, { k: "labels", t: qsTr("Labels"), i: "header" }, { k: "advanced", t: qsTr("Advanced"), i: "dots" }]
 
     Shortcut { sequence: "Esc"; onActivated: win.close() }
 
@@ -119,49 +119,35 @@ ScreensToolWindow {
             currentIndex: win.tab
 
             Page { // General
-                Check { key: "general/howIntegrations"; def: true; text: qsTr("Show House of Worship Integrations") }
-                Check { key: "general/crashReports"; text: qsTr("Send crash reports") }
-                Check { key: "general/analytics"; text: qsTr("Send anonymous usage analytics") }
-                Choice { key: "general/language"; text: qsTr("Preferred Language (restart)"); options: ["English", "Español", "Português", "Français", "Deutsch", "한국어", "Norsk", "Čeština", "简体中文", "Русский"] }
+                Label { text: qsTr("Ambón %1. No account, no crash reports, no usage analytics.").arg(Prefs.version); color: Theme.textDim }
                 Section { text: qsTr("COPYRIGHT DISPLAY") }
                 Field { key: "ccli/license"; text: qsTr("CCLI License Number") }
                 Check { key: "ccli/display"; text: qsTr("Display copyright information") }
                 Choice { key: "ccli/when"; text: qsTr("Show on"); options: [qsTr("First Slide"), qsTr("Last Slide"), qsTr("First and Last Slides"), qsTr("All Slides")] }
-                Field { key: "ccli/template"; text: qsTr("Layout"); def: "“{title}” {artist} © {year} {publisher}  CCLI #{license}" }
-            }
-            Page { // Account
-                Label { color: Theme.text; wrapMode: Text.Wrap; Layout.fillWidth: true
-                        text: qsTr("Ambón needs no account or seat. An optional self-hosted cloud workspace can be configured below.") }
-                Field { key: "account/server"; text: qsTr("Workspace server"); hint: "https://" }
-                Field { key: "account/user"; text: qsTr("User name") }
+                Field { key: "ccli/template"; text: qsTr("Layout"); def: Prefs.copyrightTemplate }
+                Label { text: qsTr("Tokens: {title} {author} {artist} {publisher} {year} {song} {license}. Song details: More ▾ CCLI Editor."); color: Theme.textDim; font.pixelSize: Theme.small }
             }
             Page { // Screens
-                Check { key: "screens/enableAtLaunch"; def: true; text: qsTr("Enable screens at launch") }
-                Check { key: "screens/performanceStats"; text: qsTr("Show performance statistics on screen") }
+                Check { key: "screens/enableAtLaunch"; text: qsTr("Enable screens at launch") }
                 Check { key: "screens/ignoreBackgroundColors"; text: qsTr("Ignore background colors") }
-                Choice { key: "screens/clockSource"; text: qsTr("Clock source"); options: [qsTr("System"), qsTr("Screen refresh")] }
-                Choice { key: "screens/bitDepth"; text: qsTr("Bit Depth (restart)"); options: [qsTr("Normal (8-bit)"), qsTr("Enhanced (10-bit)")] }
                 Button { text: qsTr("Configure Screens…"); onClicked: Screens.openWindow("screens") }
             }
             Page { // Import
                 Section { text: qsTr("SCALING") }
                 Choice { key: "import/fgScale"; text: qsTr("Foreground"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
-                Choice { key: "import/bgScale"; text: qsTr("Background"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")]; def: 2 }
+                Choice { key: "import/bgScale"; text: qsTr("Background"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
                 Check { key: "import/blur"; text: qsTr("Blur fill behind scaled media") }
                 Section { text: qsTr("IMAGE") }
                 Choice { key: "import/imageLayer"; text: qsTr("Layer"); options: [qsTr("Background"), qsTr("Foreground")] }
-                Choice { key: "import/imageDuration"; text: qsTr("Duration"); options: [qsTr("None"), qsTr("Time"), qsTr("Random")] }
-                Number { key: "import/imageSeconds"; text: qsTr("Seconds (min)"); def: 8; to: 3600 }
-                Number { key: "import/imageSecondsMax"; text: qsTr("Seconds (max, random)"); def: 15; to: 3600 }
                 Section { text: qsTr("VIDEO") }
                 Choice { key: "import/videoLayer"; text: qsTr("Layer"); options: [qsTr("Background"), qsTr("Foreground")] }
-                Choice { key: "import/videoPlayback"; text: qsTr("Playback"); options: [qsTr("Stop"), qsTr("Loop")] }
+                Choice { key: "import/videoPlayback"; text: qsTr("Playback"); options: [qsTr("By layer (backgrounds loop)"), qsTr("Stop"), qsTr("Loop")] }
                 Choice { key: "import/videoEnd"; text: qsTr("End behavior"); options: [qsTr("Stop"), qsTr("Stop on Black"), qsTr("Stop on Clear"), qsTr("Fade to Black"), qsTr("Fade to Clear")] }
                 Section { text: qsTr("AUDIO") }
                 Choice { key: "import/audioPlayback"; text: qsTr("Playback"); options: [qsTr("Stop"), qsTr("Loop")] }
                 Check { key: "import/audioNext"; text: qsTr("Play next track") }
                 Section { text: qsTr("FILES") }
-                Check { key: "import/overwrite"; text: qsTr("Overwrite same-name media and presentations") }
+                Check { key: "import/overwrite"; text: qsTr("Replace presentations of the same name (the old one goes to the trash)") }
                 Check { key: "import/pptBackgrounds"; text: qsTr("PowerPoint: import slide backgrounds") }
             }
             Page { // Library & Media
@@ -195,10 +181,7 @@ ScreensToolWindow {
                         onActivated: Prefs.setValue("audio/output", index === 0 ? "" : currentText)
                     }
                 }
-                Choice { key: "audio/sampleRate"; text: qsTr("Sample rate"); options: ["44100", "48000", "96000"]; def: 1 }
-                Number { key: "audio/delay"; text: qsTr("Audio delay (ms)"); to: 2000 }
-                Choice { key: "audio/presentationBehavior"; text: qsTr("Presentation audio"); options: [qsTr("Play Once"), qsTr("Loop"), qsTr("Play Next")] }
-                Choice { key: "audio/announcementBehavior"; text: qsTr("Announcement audio"); options: [qsTr("Play Once"), qsTr("Loop"), qsTr("Play Next")] }
+                Choice { key: "audio/foregroundMedia"; text: qsTr("Audio when foreground media plays"); options: [qsTr("Ignore"), qsTr("Clear for All Media"), qsTr("Clear for Videos"), qsTr("Pause for All Media"), qsTr("Pause for Videos")] }
             }
             Page { // Network
                 Check { key: "network/enabled"; text: qsTr("Enable Network") }
@@ -219,7 +202,7 @@ ScreensToolWindow {
                 Field { key: "network/ndiAdapter"; text: qsTr("NDI preferred network adapter"); hint: qsTr("Automatic") }
             }
             Page { // Sync
-                Check { key: "sync/enabled"; text: qsTr("Sync with a shared folder") }
+                Check { key: "sync/enabled"; text: qsTr("Sync with a shared folder when Ambón starts") }
                 RowLayout {
                     Label { text: qsTr("Sync folder"); color: Theme.text; Layout.preferredWidth: 200 }
                     Label { id: syncFolder; text: Prefs.value("sync/folder", qsTr("None")); color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
@@ -236,12 +219,6 @@ ScreensToolWindow {
                     Label { id: syncResult; color: Theme.textDim }
                 }
             }
-            Page { // Integrations
-                Check { key: "integrations/planningCenter"; text: qsTr("Planning Center Online") }
-                Check { key: "integrations/songSelect"; text: qsTr("SongSelect (CCLI)") }
-                Check { key: "integrations/multiTracks"; text: qsTr("MultiTracks") }
-                Check { key: "integrations/resi"; text: qsTr("Resi") }
-            }
             Page { // Groups
                 Label { text: qsTr("Global groups offered in every presentation's Group menu and in Reflow."); color: Theme.textDim }
                 ColorList { items: Prefs.groups; hotKeys: true; onEdited: (a) => Prefs.groups = a }
@@ -251,15 +228,8 @@ ScreensToolWindow {
                 ColorList { items: Prefs.labels; onEdited: (a) => Prefs.labels = a }
             }
             Page { // Advanced
-                Check { key: "advanced/suppressAutoStart"; text: qsTr("Suppress auto-start (startup macros and playlists)") }
-                Field { key: "advanced/supportPath"; text: qsTr("Support files path"); hint: App.proRoot }
+                Check { key: "advanced/suppressAutoStart"; text: qsTr("Suppress auto-start (startup macros)") }
                 Button { text: qsTr("Reset All Settings…"); onClicked: resetDlg.open() }
-            }
-            Page { // Updates
-                Label { text: qsTr("Installed version: %1").arg(Prefs.version); color: Theme.text }
-                Check { key: "updates/notify"; def: true; text: qsTr("Notify when updates are available") }
-                Choice { key: "updates/channel"; text: qsTr("Update channel"); options: [qsTr("Production"), qsTr("Beta")] }
-                Button { text: qsTr("Check for Updates"); enabled: false }
             }
         }
     }

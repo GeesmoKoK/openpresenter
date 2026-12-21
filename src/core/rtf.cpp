@@ -49,15 +49,41 @@ FontInfo resolveFont(QString ps)
     return f;
 }
 
+// Underline words of the RTF standard and their look (rtf::UnderlineLook).
+const struct { const char *word; int look; } kUnderlines[] = {
+    {"ul", 1}, {"uld", 1 | 1 << 4}, {"uldash", 1 | 2 << 4}, {"uldashd", 1 | 3 << 4}, {"uldashdd", 1 | 4 << 4},
+    {"ulth", 2}, {"ulthd", 2 | 1 << 4}, {"ulthdash", 2 | 2 << 4}, {"ulthdashd", 2 | 3 << 4}, {"ulthdashdd", 2 | 4 << 4},
+    {"uldb", 3}, {"ulw", 1 | 1 << 8}, {"ulwave", 1}};
+int underlineWord(const QByteArray &w)
+{
+    for (const auto &u : kUnderlines) if (w == u.word) return u.look;
+    return 0;
+}
+// Cocoa's ulstyle / strikestyle numbers: 1 single, 2 thick, 9 double, pattern << 8, 0x8000 by word.
+int fromNsUnderline(int n)
+{
+    const int style = (n & 9) == 9 ? 3 : (n & 2) ? 2 : (n & 1) ? 1 : 0;
+    return style ? style | std::min(n >> 8 & 7, 4) << 4 | (n & 0x8000 ? 1 << 8 : 0) : 0;
+}
+int toNsUnderline(int look) { return ((look & 15) == 3 ? 9 : look & 15) | (look >> 4 & 15) << 8 | (look >> 8 & 1) << 15; }
+
 struct State {
     int font = 0, fg = -1, bg = -1, uc = 1;
     double size = 12;
-    bool bold = false, italic = false, underline = false, strike = false, caps = false;
+    bool bold = false, italic = false;
+    int underline = 0, strike = 0;     // rtf::UnderlineLook
+    int ulColor = 0, strikeColor = 0;
+    int caps = 0, script = 0;          // Capitalization; 1 super, -1 sub
+    double rise = 0;                   // up / dn, slide units
     double strokeWidth = 0; int strokeColor = -1;
     double kern = 0;
     Qt::Alignment align = Qt::AlignLeft;
-    double sb = 0, sa = 0, li = 0, ri = 0, fi = 0, lineMult = 0;
-    enum Dest { Text, Skip, ExpColorTbl, FontTbl, ColorTbl } dest = Text;
+    double sb = 0, sa = 0, li = 0, ri = 0, fi = 0, sl = 0, lead = 0, lineMin = 0, lineMax = 0, tabEvery = 0;
+    bool slMult = false;
+    QList<QTextOption::Tab> tabs;
+    QTextOption::TabType tabType = QTextOption::LeftTab;
+    QString mark;
+    enum Dest { Text, ListText, Skip, ExpColorTbl, FontTbl, ColorTbl } dest = Text;
 };
 
 class Parser {
@@ -75,7 +101,7 @@ private:
     QMap<int, FontInfo> fonts;
     QVector<QColor> colors;
     int fontTblIndex = 0;
-    QString fontName;
+    QString fontName, listMark;
     QColor pendingColor = QColor(0, 0, 0);
     bool colorHasValue = false;
     bool cocoa = false;
@@ -101,8 +127,14 @@ QTextCharFormat Parser::charFormat() const
     f.setFontWeight(st.bold || fi.bold ? QFont::Bold : QFont::Normal);
     f.setFontItalic(st.italic || fi.italic);
     f.setFontUnderline(st.underline);
+    if (st.underline > 1) f.setProperty(rtf::UnderlineLook, st.underline);
+    if (const QColor c = color(st.ulColor, QColor()); c.isValid()) f.setUnderlineColor(c);
     f.setFontStrikeOut(st.strike);
-    if (st.caps) f.setFontCapitalization(QFont::AllUppercase);
+    if (st.strike > 1) f.setProperty(rtf::StrikeLook, st.strike);
+    if (const QColor c = color(st.strikeColor, QColor()); c.isValid()) f.setProperty(rtf::StrikeColor, c);
+    if (st.caps) { f.setProperty(rtf::Caps, st.caps); f.setFontCapitalization(st.caps == 1 ? QFont::AllUppercase : QFont::SmallCaps); }
+    if (st.script) f.setVerticalAlignment(st.script > 0 ? QTextCharFormat::AlignSuperScript : QTextCharFormat::AlignSubScript);
+    else if (st.rise && st.size > 0) f.setBaselineOffset(100 * st.rise / st.size);
     if (st.kern) { f.setFontLetterSpacingType(QFont::AbsoluteSpacing); f.setFontLetterSpacing(st.kern); }
     f.setForeground(color(st.fg, Qt::black));
     if (st.bg > 0) f.setBackground(color(st.bg, Qt::transparent));
@@ -125,7 +157,15 @@ QTextBlockFormat Parser::blockFormat() const
     b.setLeftMargin(st.li);
     b.setRightMargin(st.ri);
     b.setTextIndent(st.fi);
-    if (st.lineMult > 0) b.setLineHeight(st.lineMult * 100, QTextBlockFormat::ProportionalHeight);
+    if (st.slMult) { if (st.sl > 0) b.setLineHeight(st.sl / 240 * 100, QTextBlockFormat::ProportionalHeight); }
+    else if (st.sl > 20) b.setProperty(rtf::LineMin, st.sl / 20);   // the Windows app writes sl20 slmult0 for "normal"
+    else if (st.sl < 0) { b.setProperty(rtf::LineMin, -st.sl / 20); b.setProperty(rtf::LineMax, -st.sl / 20); }
+    if (st.lead) b.setProperty(rtf::LineLead, st.lead);
+    if (st.lineMin > 0) b.setProperty(rtf::LineMin, st.lineMin);
+    if (st.lineMax > 0) b.setProperty(rtf::LineMax, st.lineMax);
+    if (st.tabEvery > 0) b.setProperty(rtf::TabInterval, st.tabEvery);
+    if (!st.tabs.isEmpty()) b.setTabPositions(st.tabs);
+    if (!st.mark.isEmpty()) b.setProperty(rtf::ListMark, st.mark);
     return b;
 }
 
@@ -155,6 +195,7 @@ void Parser::emitChar(QChar c)
             ++expIndex; expComps = 0;
         }
         break;
+    case State::ListText: listMark += c; break;
     case State::Skip: break;
     }
 }
@@ -175,6 +216,12 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
     if (st.dest == State::ExpColorTbl) { if (w == "c") { ++expComps; expLast = p; } return; }
     if (st.dest == State::Skip) { if (w == "expandedcolortbl") { st.dest = State::ExpColorTbl; expIndex = expComps = 0; } return; }
 
+    if (st.dest == State::ListText) {
+        if (w == "u") { listMark += QChar(char16_t(p < 0 ? p + 65536 : p)); skipChars = st.uc; }
+        else if (w == "uc") st.uc = p;
+        return;
+    }
+    if (w == "listtext") { flush(); st.dest = State::ListText; listMark.clear(); return; }
     if (w == "fonttbl") { st.dest = State::FontTbl; return; }
     if (w == "colortbl") { st.dest = State::ColorTbl; return; }
     static const QSet<QByteArray> skipDest = {"stylesheet", "info", "pict", "header", "footer", "listtable",
@@ -188,8 +235,14 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
     else if (w == "uc") st.uc = p;
     else {
         flush();
-        if (w == "pard") { st.align = Qt::AlignLeft; st.sb = st.sa = st.li = st.ri = st.fi = st.lineMult = 0; }
-        else if (w == "plain") { State keep = st; st = State(); st.dest = keep.dest; st.uc = keep.uc; st.align = keep.align; }
+        if (w == "pard") { st.align = Qt::AlignLeft; st.sb = st.sa = st.li = st.ri = st.fi = st.sl = st.lead = st.lineMin = st.lineMax = st.tabEvery = 0; st.slMult = false; st.tabs.clear(); st.mark.clear(); }
+        else if (w == "plain") {   // resets character properties only
+            st.font = st.underline = st.strike = st.ulColor = st.strikeColor = st.caps = st.script = 0;
+            st.fg = st.bg = st.strokeColor = -1;
+            st.size = 12;
+            st.bold = st.italic = false;
+            st.rise = st.strokeWidth = st.kern = 0;
+        }
         else if (w == "ql") st.align = Qt::AlignLeft;
         else if (w == "qc") st.align = Qt::AlignHCenter;
         else if (w == "qr") st.align = Qt::AlignRight;
@@ -198,10 +251,21 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
         else if (w == "fs") st.size = p / 2.0;
         else if (w == "b") st.bold = on();
         else if (w == "i") st.italic = on();
-        else if (w == "ul") st.underline = on();
-        else if (w == "ulnone") st.underline = false;
+        else if (const int look = underlineWord(w)) st.underline = on() ? look : 0;
+        else if (w == "ulnone") st.underline = 0;
+        else if (w == "ulstyle") st.underline = fromNsUnderline(p);
+        else if (w == "ulc") st.ulColor = p;
         else if (w == "strike") st.strike = on();
-        else if (w == "caps") st.caps = on();
+        else if (w == "striked") st.strike = on() ? 3 : 0;
+        else if (w == "strikestyle") st.strike = fromNsUnderline(p);
+        else if (w == "strikec") st.strikeColor = p;
+        else if (w == "caps") st.caps = on() ? 1 : 0;
+        else if (w == "scaps") st.caps = on() ? 2 : 0;
+        else if (w == "super") st.script = on();
+        else if (w == "sub") st.script = -int(on());
+        else if (w == "nosupersub") { st.script = 0; st.rise = 0; }
+        else if (w == "up") st.rise = p / 2.0;
+        else if (w == "dn") st.rise = -p / 2.0;
         else if (w == "cf") st.fg = p;
         else if (w == "cb" || w == "highlight") st.bg = p;
         else if (w == "cocoartf") cocoa = true;
@@ -214,7 +278,16 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
         else if (w == "li") st.li = p / 20.0;
         else if (w == "ri") st.ri = p / 20.0;
         else if (w == "fi") st.fi = p / 20.0;
-        else if (w == "sl") st.lineMult = p > 0 ? p / 240.0 : 0;
+        else if (w == "sl") st.sl = p;
+        else if (w == "slmult") st.slMult = p == 1;
+        else if (w == "slleading") st.lead = p / 20.0;
+        else if (w == "slminimum") st.lineMin = p / 20.0;
+        else if (w == "slmaximum") st.lineMax = p / 20.0;
+        else if (w == "pardeftab" || w == "deftab") st.tabEvery = p / 20.0;
+        else if (w == "tqc") st.tabType = QTextOption::CenterTab;
+        else if (w == "tqr") st.tabType = QTextOption::RightTab;
+        else if (w == "tx") { if (st.tabs.size() < 100) st.tabs << QTextOption::Tab(p / 20.0, st.tabType); st.tabType = QTextOption::LeftTab; }
+        else if (w == "ls" && p == 0) st.mark.clear();
     }
 }
 
@@ -229,7 +302,9 @@ void Parser::run()
         if (c == '}') {
             flush();
             if (st.dest == State::FontTbl && !fontName.trimmed().isEmpty()) { fonts[fontTblIndex] = resolveFont(fontName); fontName.clear(); }
+            const bool mark = st.dest == State::ListText;
             if (!stack.isEmpty()) st = stack.takeLast();
+            if (mark) st.mark = listMark.trimmed().left(32);
             ++pos; continue;
         }
         if (c == '\r' || c == '\n') { ++pos; continue; }
@@ -329,7 +404,7 @@ QByteArray fromDocument(const QTextDocument *doc)
     };
 
     QString body;
-    bool kernUsed = false, hlUsed = false;
+    bool kernUsed = false, hlUsed = false, ulcUsed = false, strikecUsed = false, smallUsed = false, scriptUsed = false;
     for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
         QTextBlockFormat bf = b.blockFormat();
         Qt::Alignment a = bf.alignment();
@@ -342,7 +417,12 @@ QByteArray fromDocument(const QTextDocument *doc)
         if (bf.textIndent()) body += QString("\\fi%1").arg(qRound(bf.textIndent() * 20));
         if (bf.lineHeightType() == QTextBlockFormat::ProportionalHeight && bf.lineHeight() != 100)
             body += QString("\\sl%1\\slmult1").arg(qRound(bf.lineHeight() / 100 * 240));
+        for (auto [prop, word] : {std::pair{LineLead, "slleading"}, {LineMin, "slminimum"}, {LineMax, "slmaximum"}, {TabInterval, "pardeftab"}})
+            if (bf.hasProperty(prop)) body += QString("\\%1%2").arg(word).arg(qRound(bf.doubleProperty(prop) * 20));
+        for (const auto &t : bf.tabPositions())
+            body += QString(t.type == QTextOption::CenterTab ? "\\tqc" : t.type == QTextOption::RightTab ? "\\tqr" : "") + QString("\\tx%1").arg(qRound(t.position * 20));
         body += "\\partightenfactor0\n";
+        if (bf.hasProperty(ListMark)) body += "\\ls1\\ilvl0{\\listtext\t" + escapeRtf(bf.stringProperty(ListMark)) + "\t}";
         for (auto it = b.begin(); !it.atEnd(); ++it) {
             QTextFragment fr = it.fragment();
             QTextCharFormat f = fr.charFormat();
@@ -350,10 +430,32 @@ QByteArray fromDocument(const QTextDocument *doc)
             body += QString("\\f%1\\fs%2").arg(fontIdx(f)).arg(qRound(f.fontPointSize() * 2));
             body += (f.fontWeight() >= QFont::Bold && !ps.contains("Bold")) ? "\\b" : "\\b0";
             body += (f.fontItalic() && !ps.contains("Italic")) ? "\\i" : "\\i0";
-            body += f.fontUnderline() ? "\\ul" : "\\ulnone";
-            body += f.fontStrikeOut() ? "\\strike" : "\\strike0";
+            const int ul = f.fontUnderline() ? std::max(1, f.intProperty(UnderlineLook)) : 0;
+            const int strike = f.fontStrikeOut() ? std::max(1, f.intProperty(StrikeLook)) : 0;
+            QString ulWord = "ulnone";
+            if (ul) ulWord = "ul";
+            for (const auto &u : kUnderlines) if (u.look == ul) { ulWord = u.word; break; }
+            body += '\\' + ulWord;
+            if (ul > 1) body += QString("\\ulstyle%1").arg(toNsUnderline(ul));
+            body += strike ? "\\strike" : "\\strike0";
+            if (strike > 1) body += QString("\\strikestyle%1").arg(toNsUnderline(strike));
             body += f.fontCapitalization() == QFont::AllUppercase ? "\\caps" : "\\caps0";
-            // kerning/highlight persist across runs in RTF, so reset them once they were used
+            // these persist across runs, so reset them once they were used
+            const QColor ulc = f.underlineColor(), strikec = f.colorProperty(StrikeColor);
+            if (ulc.isValid() || ulcUsed) body += QString("\\ulc%1").arg(ulc.isValid() ? colorIdx(ulc) : 0);
+            ulcUsed |= ulc.isValid();
+            if (strikec.isValid() || strikecUsed) body += QString("\\strikec%1").arg(strikec.isValid() ? colorIdx(strikec) : 0);
+            strikecUsed |= strikec.isValid();
+            const bool small = f.intProperty(Caps) == 2;
+            if (small || smallUsed) body += small ? "\\scaps" : "\\scaps0";
+            smallUsed |= small;
+            const bool super = f.verticalAlignment() == QTextCharFormat::AlignSuperScript, subs = f.verticalAlignment() == QTextCharFormat::AlignSubScript;
+            const int rise = super || subs ? 0 : qRound(f.baselineOffset() / 100 * f.fontPointSize() * 2);
+            if (super || subs || rise || scriptUsed) body += "\\nosupersub";
+            scriptUsed |= super || subs || rise;
+            if (super) body += "\\super";
+            if (subs) body += "\\sub";
+            if (rise) body += QString(rise > 0 ? "\\up%1" : "\\dn%1").arg(std::abs(rise));
             const double kern = f.fontLetterSpacingType() == QFont::AbsoluteSpacing ? f.fontLetterSpacing() : 0;
             if (kern != 0 || kernUsed) body += QString("\\expndtw%1").arg(qRound(kern * 20));
             kernUsed |= kern != 0;
@@ -399,6 +501,123 @@ QByteArray replaceText(const QByteArray &src, const QString &text)
         w.insertText(paras[i], f);
     }
     return fromDocument(&d);
+}
+
+using Attr = rv::data::Graphics::Text::Attributes;
+
+// Merges what fn sets into the characters [from, to). Ranges come from files, so they are clamped here.
+template <class F> static void formatRange(QTextDocument *doc, int from, int to, F fn)
+{
+    const int last = doc->characterCount() - 1;
+    from = std::clamp(from, 0, last);
+    to = std::clamp(to, from, last);
+    if (from == to) return;
+    QTextCharFormat f;
+    fn(f);
+    QTextCursor c(doc);
+    c.setPosition(from);
+    c.setPosition(to, QTextCursor::KeepAnchor);
+    c.mergeCharFormat(f);
+}
+
+void load(const rv::data::Graphics::Text &t, QTextDocument *doc)
+{
+    toDocument(QByteArray::fromStdString(t.rtf_data()), doc);
+    const auto &a = t.attributes();
+    auto caps = [&](int from, int to, int k) {
+        formatRange(doc, from, to, [k = std::clamp(k, 0, 4)](QTextCharFormat &f) {
+            f.setProperty(Caps, k);
+            f.setFontCapitalization(k == 1 ? QFont::AllUppercase : k == 2 ? QFont::SmallCaps : QFont::MixedCase);
+        });
+    };
+    if (a.capitalization()) caps(0, INT_MAX, a.capitalization());
+    int id = 0;
+    for (const auto &c : a.custom_attributes()) {
+        const int from = c.range().start(), to = c.range().end();
+        if (c.has_capitalization()) caps(from, to, c.capitalization());
+        else if (c.has_chord())
+            formatRange(doc, from, std::max(to, from < INT_MAX ? from + 1 : from), [&](QTextCharFormat &f) {
+                f.setProperty(Chord, QString::fromStdString(c.chord()));
+                f.setProperty(ChordId, ++id);
+            });
+    }
+    // line metrics that a tool stored only in the attributes
+    const auto &p = a.paragraph_style();
+    bool inRtf = false;
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next())
+        for (int prop : {LineLead, LineMin, LineMax}) inRtf |= b.blockFormat().hasProperty(prop);
+    if (!inRtf && (p.line_spacing() || p.minimum_line_height() > 0 || p.maximum_line_height() > 0)) {
+        QTextBlockFormat f;
+        if (p.line_spacing()) f.setProperty(LineLead, p.line_spacing());
+        if (p.minimum_line_height() > 0) f.setProperty(LineMin, p.minimum_line_height());
+        if (p.maximum_line_height() > 0) f.setProperty(LineMax, p.maximum_line_height());
+        QTextCursor c(doc);
+        c.select(QTextCursor::Document);
+        c.mergeBlockFormat(f);
+    }
+}
+
+void store(const QTextDocument *doc, rv::data::Graphics::Text *t)
+{
+    t->set_rtf_data(fromDocument(doc).toStdString());
+    // rebuild what load() spread over the characters
+    struct Run { int from, to, caps; QString chord; int id; };
+    QVector<Run> runs;
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next())
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            const QTextFragment f = it.fragment();
+            const QTextCharFormat cf = f.charFormat();
+            runs.push_back({f.position(), f.position() + f.length(), cf.intProperty(Caps), cf.stringProperty(Chord), cf.intProperty(ChordId)});
+        }
+    bool sameCaps = true;
+    for (const auto &r : runs) sameCaps &= r.caps == runs.first().caps;
+    const int length = doc->characterCount() - 1;
+    auto *a = t->mutable_attributes();
+    auto *list = a->mutable_custom_attributes();
+    for (int i = list->size() - 1; i >= 0; --i) {
+        auto &c = *list->Mutable(i);
+        if (c.range().end() > length) c.mutable_range()->set_end(length);
+        if (c.has_capitalization() || c.has_chord() || c.range().start() >= c.range().end()) list->DeleteSubrange(i, 1);
+    }
+    if (!runs.isEmpty()) a->set_capitalization(Attr::Capitalization(sameCaps ? runs.first().caps : 0));
+    auto add = [&](int from, int to) {
+        auto *c = list->Add();
+        c->mutable_range()->set_start(from);
+        c->mutable_range()->set_end(to);
+        return c;
+    };
+    for (int i = 0, j; i < runs.size() && !sameCaps; i = j) {
+        for (j = i + 1; j < runs.size() && runs[j].caps == runs[i].caps;) ++j;
+        if (runs[i].caps) add(runs[i].from, runs[j - 1].to)->set_capitalization(Attr::Capitalization(runs[i].caps));
+    }
+    for (int i = 0, j; i < runs.size(); i = j) {
+        for (j = i + 1; j < runs.size() && runs[j].id == runs[i].id && runs[j].chord == runs[i].chord;) ++j;
+        if (!runs[i].chord.isEmpty()) add(runs[i].from, runs[j - 1].to)->set_chord(runs[i].chord.toStdString());
+    }
+}
+
+void setPlainText(rv::data::Graphics::Text *t, const QString &text)
+{
+    QTextDocument d;
+    load(*t, &d);
+    const QString old = d.toPlainText();
+    if (old == text) return;
+    if (old.isEmpty()) {
+        t->set_rtf_data(replaceText(QByteArray::fromStdString(t->rtf_data()), text).toStdString());
+        return;
+    }
+    int a = 0, z = 0;
+    const int common = std::min(old.size(), text.size());
+    while (a < common && old[a] == text[a]) ++a;
+    while (z < common - a && old[old.size() - 1 - z] == text[text.size() - 1 - z]) ++z;
+    QTextCursor c(&d);
+    c.setPosition(std::max(a, 1)); // charFormat() is that of the character before
+    QTextCharFormat f = c.charFormat();
+    if (a == 0) { f.clearProperty(Chord); f.clearProperty(ChordId); }
+    c.setPosition(a);
+    c.setPosition(old.size() - z, QTextCursor::KeepAnchor);
+    c.insertText(text.mid(a, text.size() - z - a), f);
+    store(&d, t);
 }
 
 } // namespace rtf

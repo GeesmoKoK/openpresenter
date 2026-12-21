@@ -13,10 +13,10 @@ Item {
 
     function importFiles(toPlaylist) { addToPlaylist = !!toPlaylist; importDialog.open() }
     function importPowerPoint(toPlaylist) { addToPlaylist = !!toPlaylist; pptDialog.open() }
-    function base(path) { const f = path.split("/").pop(); return f.replace(/\.[^.]*$/, "") }
-    function exportPresentation(path) { target = path; proDialog.selectedFile = "file:///" + base(path) + ".pro"; proDialog.open() }
-    function exportBundle(path) { target = path; bundleDialog.selectedFile = "file:///" + base(path) + ".probundle"; bundleDialog.open() }
-    function exportText(path) { target = path; textDialog.selectedFile = "file:///" + base(path) + ".txt"; textDialog.open() }
+    function addMedia() { mediaDialog.open() }     // to the current playlist
+    function exportPresentation(path) { target = path; proDialog.selectedFile = LibraryOps.saveUrl(path, "pro"); proDialog.open() }
+    function exportBundle(path) { target = path; bundleDialog.selectedFile = LibraryOps.saveUrl(path, "probundle"); bundleDialog.open() }
+    function exportText(path) { target = path; textDialog.selectedFile = LibraryOps.saveUrl(path, "txt"); textDialog.open() }
     function exportPlaylist(uuid) { target = uuid; playlistDialog.open() }
     function exportLibrary(name) { target = name || App.currentLibrary; folderDialog.open() }
 
@@ -42,6 +42,13 @@ Item {
         target: LibraryOps
         enabled: root.reportImports
         function onImportFailed(files) { root.report(qsTr("Import Failed"), qsTr("These files could not be imported:") + "\n" + files.join("\n")) }
+    }
+    FileDialog {
+        id: mediaDialog
+        title: qsTr("Add Media")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [qsTr("Media files (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.svg *.tif *.tiff *.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg *.wmv *.mp3 *.wav *.m4a *.aac *.flac *.ogg *.aif *.aiff *.opus *.wma)")]
+        onAccepted: App.addMediaToPlaylist(selectedFiles.map(String))
     }
     component FileList: ScrollView {
         property alias text: body.text

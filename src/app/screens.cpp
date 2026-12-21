@@ -2,8 +2,11 @@
 #include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
+#include "ctlconfig.h"
+#include "themedoc.h"
 #include "stage.h"
 #include "renderer.h"
+#include "slideview.h"
 #include <QDateTime>
 #include <QDir>
 #include <QPainter>
@@ -196,6 +199,17 @@ Screens::Screens(QObject *parent) : QObject(parent)
     reload();
     auto *app = AppController::instance();
     connect(app, &AppController::liveChanged, this, &Screens::syncAudience);
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { // free-form mask editor
+        if (m_editMask.isEmpty() || p != ctl::scratchPath("mask")) return;
+        const auto *s = DocStore::instance()->slide(p, 0);
+        for (auto &m : *m_ws.mutable_masks()) {
+            if (!s || pro::uuid(m.base_slide().uuid()) != m_editMask) continue;
+            const UUID id = m.base_slide().uuid();
+            *m.mutable_base_slide() = s->base_slide();
+            *m.mutable_base_slide()->mutable_uuid() = id;
+            edited();
+        }
+    });
     connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "announcements" || l == "all") clearAnnouncements(); });
     m_annTimer.setSingleShot(true);
     connect(&m_annTimer, &QTimer::timeout, this, &Screens::advanceAnnouncement);
@@ -629,6 +643,19 @@ void Screens::setLookDuration(const QString &uuid, double s)
     edited();
 }
 
+// "file#slide" of an alternate theme; "" when there is none or the theme is gone
+static QString themeOf(const ProAudienceLook::ProScreenLook &l)
+{
+    if (!l.has_template_document_file_path()) return {};
+    const QString file = pro::resolveUrl(l.template_document_file_path());
+    if (file.isEmpty() || !theme::isTheme(file)) return {};
+    const auto *doc = DocStore::instance()->get(file);
+    if (!doc) return {};
+    for (int i = 0; i < doc->cues_size(); ++i)
+        if (const auto *s = pro::slideOf(doc->cues(i)); s && pro::uuid(s->base_slide().uuid()) == pro::uuid(l.template_slide_uuid())) return file + "#" + QString::number(i);
+    return file + "#0";
+}
+
 QVariantMap Screens::lookLayers(const QString &lookUuid, const QString &screenUuid) const
 {
     const auto *l = findLook(lookUuid);
@@ -639,7 +666,7 @@ QVariantMap Screens::lookLayers(const QString &lookUuid, const QString &screenUu
             {"liveVideo", sl->live_video_enabled()}, {"announcements", sl->announcements_enabled()},
             {"props", sl->props_layer_enabled()}, {"messages", sl->messages_layer_enabled()},
             {"mask", sl->has_mask_uuid() ? pro::uuid(sl->mask_uuid()) : QString()},
-            {"theme", QString::fromStdString(sl->template_document_file_path().absolute_string())}};
+            {"theme", themeOf(*sl)}};
 }
 
 void Screens::setLookLayer(const QString &lookUuid, const QString &screenUuid, const QString &key, const QVariant &v)
@@ -659,7 +686,13 @@ void Screens::setLookLayer(const QString &lookUuid, const QString &screenUuid, c
         else if (key == "props") { sl->set_props_layer_enabled(b); sl->set_props_enabled(b); }
         else if (key == "messages") sl->set_messages_layer_enabled(b);
         else if (key == "mask") { if (v.toString().isEmpty()) sl->clear_mask_uuid(); else sl->mutable_mask_uuid()->set_string(v.toString().toUpper().toStdString()); }
-        else if (key == "theme") { if (v.toString().isEmpty()) { sl->clear_template_document_file_path(); sl->clear_template_slide_uuid(); } else pro::setFileUrl(sl->mutable_template_document_file_path(), v.toString()); }
+        else if (key == "theme") { if (v.toString().isEmpty()) { sl->clear_template_document_file_path(); sl->clear_template_slide_uuid(); } else {
+            const QString file = v.toString().section('#', 0, -2);
+            const auto *t = DocStore::instance()->slide(file, v.toString().section('#', -1).toInt());
+            if (!t || !theme::isTheme(file)) continue;
+            pro::setFileUrl(sl->mutable_template_document_file_path(), file);
+            *sl->mutable_template_slide_uuid() = t->base_slide().uuid();
+        } }
     }
     edited();
 }
@@ -721,6 +754,22 @@ void Screens::renameMask(const QString &uuid, const QString &name)
 {
     for (auto &m : *m_ws.mutable_masks()) if (pro::uuid(m.base_slide().uuid()) == uuid.toUpper()) m.set_name(name.toStdString());
     edited();
+}
+
+QString Screens::editMask(const QString &uuid)
+{
+    const auto *m = mask(uuid);
+    if (!m) return {};
+    const QString path = ctl::scratchPath("mask");
+    auto p = pro::newPresentation(QString::fromStdString(m->name()));
+    const int c = p.cues_size() ? 0 : pro::addTextSlide(p, QString());
+    *pro::mutableSlideOf(p.mutable_cues(c))->mutable_base_slide() = m->base_slide();
+    p.mutable_background()->set_is_enabled(true);   // black shapes must be visible while editing; not part of the mask
+    pro::setColor(p.mutable_background()->mutable_color(), QColor("#4A6FA5"));
+    m_editMask.clear();
+    DocStore::instance()->adopt(path, p);
+    m_editMask = uuid.toUpper();
+    return path;
 }
 
 void Screens::setMaskPreset(const QString &uuid, const QString &preset, double a)
@@ -835,6 +884,7 @@ void Screens::stepAnnouncement(int delta)
 {
     auto *d = DocStore::instance()->get(m_annPath);
     if (!d) return;
+    if (m_annCue >= 0 && (delta > 0 ? Builds::instance()->next(m_annPath, m_annCue) : Builds::instance()->previous(m_annPath, m_annCue))) return;
     QVector<int> order;
     for (const auto &r : pro::slidesInOrder(*d)) order << r.cueIndex;
     const int i = m_annCue < 0 ? (delta > 0 ? 0 : -1) : order.indexOf(m_annCue) + delta;

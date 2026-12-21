@@ -1,8 +1,11 @@
 #include "audiobin.h"
 #include "ctlconfig.h"
 #include "docstore.h"
+#include "mediaprobe.h"
 #include "mediaengine.h"
 #include "prodoc.h"
+#include "settings.h"
+#include <QMediaDevices>
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QUrl>
@@ -30,11 +33,32 @@ AudioPlaylists::AudioPlaylists(QObject *parent) : QObject(parent)
         if (p.type() != rv::data::Playlist::TYPE_GROUP) { m_current = pro::uuid(p.uuid()); break; }
     m_fx.setAudioOutput(&m_fxOut);
     connect(&m_fx, &QMediaPlayer::playbackStateChanged, this, &AudioPlaylists::playingChanged);
+    applyOutput();
+    connect(Prefs::instance(), &Prefs::changed, this, [this](const QString &k) { if (k.isEmpty() || k == "audio/output") applyOutput(); });
+    // Settings > Audio: what the audio layer does while foreground media plays (SPEC §4.13)
+    connect(MediaEngine::instance(), &MediaEngine::currentChanged, this, [this] {
+        auto *me = MediaEngine::instance();
+        const QVariantMap cue = me->current();
+        const QString b = Prefs::instance()->value("audio/foregroundMedia", "Ignore").toString();
+        const bool hit = cue["foreground"].toBool() && (b.endsWith("All Media") || (b.endsWith("Videos") && cue["video"].toBool()));
+        if (hit && b.startsWith("Clear")) AppController::instance()->clearAudio();
+        else if (hit && b.startsWith("Pause") && me->audioPlaying()) { me->togglePlay("audio"); m_ducked = true; }
+        else if (!hit && m_ducked) { m_ducked = false; if (!me->audioPlaying() && !AppController::instance()->audioSource().isEmpty()) me->togglePlay("audio"); }
+    });
     connect(MediaEngine::instance(), &MediaEngine::audioEnded, this, &AudioPlaylists::onEnded);
     connect(AppController::instance(), &AppController::clearRequested, this, [this](const QString &l) {
         if (l == "all" || l == "audio") { m_playingItem.clear(); m_playingFile.clear(); emit playingChanged(); }
         if (l == "all" || l == "audioEffects") stopEffects();
     });
+}
+
+void AudioPlaylists::applyOutput()
+{
+    const QString name = Prefs::instance()->value("audio/output").toString();
+    QAudioDevice dev = QMediaDevices::defaultAudioOutput();
+    for (const auto &d : QMediaDevices::audioOutputs()) if (!name.isEmpty() && d.description() == name) dev = d;
+    m_fxOut.setDevice(dev);
+    MediaEngine::instance()->setAudioDevice(dev);
 }
 
 void AudioPlaylists::changed()
@@ -85,7 +109,16 @@ QVariantList AudioPlaylists::tracks() const
         const auto *a = it.has_cue() ? audioAction(it.cue()) : nullptr;
         QString file = a ? pro::resolveUrl(a->media().element().url(), dirs) : QString();
         bool sound = a && a->media().audio().audio_type() == MT::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND;
-        out << QVariantMap{{"index", i++}, {"uuid", pro::uuid(it.uuid())}, {"name", QString::fromStdString(it.name())}, {"file", file},
+        QString playback = "stop"; double amount = 0;
+        if (a) switch (const auto &au = a->media().audio(); au.playback_behavior()) {
+            case MT::PLAYBACK_BEHAVIOR_LOOP: playback = "loop"; break;
+            case MT::PLAYBACK_BEHAVIOR_LOOP_FOR_COUNT: playback = "count"; amount = au.times_to_loop(); break;
+            case MT::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME: playback = "time"; amount = au.loop_time(); break;
+            default: break;
+        }
+        const auto *info = MediaProbe::instance()->cached(file);
+        if (auto *self = const_cast<AudioPlaylists *>(this); !info && !file.isEmpty() && !MediaProbe::instance()->queued(file)) MediaProbe::instance()->get(file, self, [self](const MediaProbe::Info &) { emit self->playlistsChanged(); });
+        out << QVariantMap{{"duration", info ? info->ms : 0}, {"artist", info ? info->artist : QString()}, {"playback", playback}, {"amount", amount}, {"index", i++}, {"uuid", pro::uuid(it.uuid())}, {"name", QString::fromStdString(it.name())}, {"file", file},
                            {"missing", file.isEmpty()}, {"sound", sound}, {"playing", pro::uuid(it.uuid()) == m_playingItem}};
     }
     return out;
@@ -164,7 +197,8 @@ void AudioPlaylists::addFiles(const QVariantList &urls, int index)
 {
     auto *pl = current();
     if (!pl) { createPlaylist(tr("Audio Playlist")); pl = current(); }
-    QString beh = behavior();
+    auto *prefs = Prefs::instance();
+    QString beh = pl->items().items_size() ? behavior() : prefs->value("import/audioNext").toBool() ? "next" : prefs->value("import/audioPlayback") == "Loop" ? "loop" : "stop";
     for (const auto &u : urls) {
         QString f = AppController::toLocalFile(u.toString());
         if (!AppController::isAudioFile(f)) continue;
@@ -226,6 +260,21 @@ void AudioPlaylists::setTrackSound(int index, bool sound)
     changed();
 }
 
+void AudioPlaylists::setTrackPlayback(int index, const QString &mode, double amount)
+{
+    auto *pl = current();
+    if (!pl || index < 0 || index >= pl->items().items_size()) return;
+    for (auto &a : *pl->mutable_items()->mutable_items(index)->mutable_cue()->mutable_actions()) {
+        if (!a.has_media()) continue;
+        auto *au = a.mutable_media()->mutable_audio();
+        au->set_playback_behavior(mode == "loop" ? MT::PLAYBACK_BEHAVIOR_LOOP : mode == "count" ? MT::PLAYBACK_BEHAVIOR_LOOP_FOR_COUNT
+                                  : mode == "time" ? MT::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME : MT::PLAYBACK_BEHAVIOR_STOP);
+        if (mode == "count") au->set_times_to_loop(uint32_t(std::clamp(amount, 1.0, 9999.0)));
+        if (mode == "time") au->set_loop_time(std::clamp(amount, 1.0, 86400.0));
+    }
+    changed();
+}
+
 void AudioPlaylists::playAction(const rv::data::Action &a, const QString &playlist, const QString &item)
 {
     QString f = pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs());
@@ -241,6 +290,8 @@ void AudioPlaylists::playAction(const rv::data::Action &a, const QString &playli
     m_playingItem = item.toUpper();
     m_playingFile = f;
     m_loopsLeft = a.media().audio().playback_behavior() == MT::PLAYBACK_BEHAVIOR_LOOP_FOR_COUNT ? int(a.media().audio().times_to_loop()) - 1 : 0;
+    m_loopFor = a.media().audio().loop_time();
+    m_since.start();
     auto *app = AppController::instance();
     if (app->audioSource() == QUrl::fromLocalFile(f).toString()) {
         MediaEngine::instance()->seek("audio", 0);
@@ -255,7 +306,7 @@ void AudioPlaylists::play(int index)
     auto *pl = current();
     if (!pl || index < 0 || index >= pl->items().items_size()) return;
     const auto &it = pl->items().items(index);
-    if (const auto *a = it.has_cue() ? audioAction(it.cue()) : nullptr) playAction(*a, m_current, pro::uuid(it.uuid()));
+    if (const auto *a = it.has_cue() ? audioAction(it.cue()) : nullptr) { emit triggered(*a); playAction(*a, m_current, pro::uuid(it.uuid())); }
 }
 
 void AudioPlaylists::playPlaylist(const QString &playlist, const QString &item)
@@ -296,7 +347,9 @@ void AudioPlaylists::onEnded()
     const auto &cue = items.Get(cur).cue();
     const auto *a = audioAction(cue);
     auto replay = [this] { MediaEngine::instance()->seek("audio", 0); MediaEngine::instance()->togglePlay("audio"); };
-    if (a && (a->media().audio().playback_behavior() == MT::PLAYBACK_BEHAVIOR_LOOP || a->media().audio().playback_behavior() == MT::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME)) { replay(); return; }
+    if (a && a->media().audio().playback_behavior() == MT::PLAYBACK_BEHAVIOR_LOOP) { replay(); return; }
+    // the pass that is running when the time is over plays to its end
+    if (a && a->media().audio().playback_behavior() == MT::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME && m_since.elapsed() < m_loopFor * 1000) { replay(); return; }
     if (m_loopsLeft > 0) { --m_loopsLeft; replay(); return; }
     int n = -1;
     switch (cue.completion_target_type()) {

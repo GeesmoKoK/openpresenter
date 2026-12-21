@@ -1,14 +1,25 @@
 #pragma once
+#include <QHash>
 #include <QImage>
 #include <QPainterPath>
 #include <QRectF>
 #include <QStringList>
+#include <QVector>
 #include <functional>
 #include "slide.pb.h"
 
 class QPainter;
+class QTextDocument;
 
 namespace render {
+
+// State of one element while its builds play. Effect names as in Transitions (dissolve, wipe, push...).
+struct ElementAnim {
+    double shown = 1;                               // 0 hidden .. 1 fully in
+    QString effect, direction;
+    int revealType = 0;                             // Slide.Element.TextRevealType
+    QVector<double> reveal;                         // 0..1 per bullet / blank; empty = everything visible
+};
 
 struct Context {
     QStringList mediaDirs;                          // where to look for media from other machines
@@ -16,13 +27,27 @@ struct Context {
     bool drawSlideBackground = true;
     bool textOnly = false;                          // stage/"text only" style rendering
     QColor textOverride;                            // forces all text to one colour if valid
+    QString key, userKey;                           // of the song, for chords (chords.h)
+    const QHash<int, ElementAnim> *anim = nullptr;  // by element index; elements not listed are drawn normally
 };
+
+// Builds of a slide in playing order (SPEC §3.2.4). Step 0 starts with the slide, every other step on a click.
+struct BuildEvent {
+    int element;
+    bool out;
+    int reveal;                                     // bullet / blank index, -1 = the whole element
+    double start, duration;                         // seconds from the start of the step
+};
+QVector<QVector<BuildEvent>> buildSteps(const rv::data::Slide &slide);
+
 
 // Paints a slide (in its own coordinate space, default 1920x1080) into target.
 void paintSlide(QPainter *p, const QRectF &target, const rv::data::Slide &slide, const Context &ctx = {});
-void paintElement(QPainter *p, const rv::data::Graphics::Element &e, const Context &ctx = {});
+void paintElement(QPainter *p, const rv::data::Graphics::Element &e, const Context &ctx = {}, const ElementAnim *anim = nullptr, QSizeF slideSize = {1920, 1080});
 QImage slideImage(const rv::data::Slide &slide, QSize size, const Context &ctx = {}, QColor background = Qt::black);
 QPainterPath shapePath(const rv::data::Graphics::Path &path, const QRectF &r);
+// Loads and lays out a text as it is drawn (list markers, line heights, tab stops), in slide units.
+void layoutText(const rv::data::Graphics::Text &t, QTextDocument *doc, double width);
 QSizeF slideSize(const rv::data::Slide &slide);
 
 } // namespace render

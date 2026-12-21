@@ -64,6 +64,36 @@ TFmt defaultFormat()
     return f;
 }
 
+QColor triggerColor(const Triggers &t, double seconds, bool countdown)
+{
+    const rv::data::Slide::Element::DataLink::ColorTrigger *best = nullptr;
+    for (const auto &c : t) {
+        if (countdown ? c.time() < seconds : c.time() > seconds) continue;
+        if (!best || (countdown ? c.time() < best->time() : c.time() > best->time())) best = &c;
+    }
+    return best ? pro::color(best->color(), true) : QColor();
+}
+
+QString triggersText(const Triggers &t)
+{
+    QStringList out;
+    for (const auto &c : t) out << formatHms(c.time()) + " " + pro::color(c.color(), true).name();
+    return out.join(", ");
+}
+
+void parseTriggers(const QString &text, Triggers *out)
+{
+    out->Clear();
+    for (const QString &part : text.split(',', Qt::SkipEmptyParts)) {
+        const QString p = part.simplified();
+        const QColor c = QColor::fromString(p.section(' ', 1));
+        if (!c.isValid()) continue;
+        auto *t = out->Add();
+        t->set_time(parseDuration(p.section(' ', 0, 0)));
+        pro::setColor(t->mutable_color(), c);
+    }
+}
+
 QString format(double seconds, const TFmt &f, bool countdown)
 {
     if (f.is_wall_clock_time()) {

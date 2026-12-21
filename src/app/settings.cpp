@@ -1,13 +1,16 @@
 #include "settings.h"
 #include "appcontroller.h"
 #include "groups.pb.h"
+#include "keymap.h"
 #include "labels.pb.h"
 #include "prodoc.h"
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QSaveFile>
+#include <QCoreApplication>
 #include <QSettings>
+#include <QThread>
 
 Prefs *Prefs::instance()
 {
@@ -15,7 +18,12 @@ Prefs *Prefs::instance()
     return s;
 }
 
-QVariant Prefs::value(const QString &key, const QVariant &def) const { return QSettings().value("prefs/" + key, def); }
+QVariant Prefs::value(const QString &key, const QVariant &def) const 
+{
+    const QVariant v = QSettings().value("prefs/" + key, def);
+    // ini files give text back; "false" would be true in QML
+    return v.typeId() == QMetaType::QString && (v == "true" || v == "false") ? QVariant(v == "true") : v;
+}
 
 void Prefs::setValue(const QString &key, const QVariant &v)
 {
@@ -58,7 +66,7 @@ QVariantList Prefs::groups() const
     }
     for (const auto &g : d.groups())
         out << QVariantMap{{"uuid", pro::uuid(g.uuid())}, {"name", QString::fromStdString(g.name())}, {"color", pro::color(g.color(), true)},
-                           {"hotKey", g.hotkey().code() ? QString::fromStdString(rv::data::KeyCode_Name(g.hotkey().code())).remove("KEY_CODE_").remove("ANSI_") : QString()}};
+                           {"hotKey", hotkey::name(g.hotkey().code())}};
     return out;
 }
 
@@ -72,9 +80,7 @@ void Prefs::setGroups(const QVariantList &list)
         else g->mutable_uuid()->set_string(m.value("uuid").toString().toStdString());
         g->set_name(m.value("name").toString().toStdString());
         pro::setColor(g->mutable_color(), m.value("color").value<QColor>());
-        rv::data::KeyCode code;
-        const QString key = m.value("hotKey").toString().toUpper();
-        if (!key.isEmpty() && (rv::data::KeyCode_Parse(("KEY_CODE_ANSI_" + key).toStdString(), &code) || rv::data::KeyCode_Parse(("KEY_CODE_" + key).toStdString(), &code)))
+        if (const auto code = hotkey::code(m.value("hotKey").toString()); code != rv::data::KEY_CODE_UNKNOWN)
             g->mutable_hotkey()->set_code(code);
     }
     writeMsg(file("Groups"), d);
@@ -100,6 +106,15 @@ void Prefs::setLabels(const QVariantList &list)
     }
     writeMsg(file("Labels"), d);
     emit labelsChanged();
+}
+
+rv::data::KeyCode Prefs::groupHotKey(const rv::data::Presentation &p, const QString &name) const
+{
+    for (const auto &g : p.cue_groups())
+        if (g.group().hotkey().code() && QString::fromStdString(g.group().name()) == name) return g.group().hotkey().code();
+    for (const QVariant &v : groups())
+        if (v.toMap()["name"].toString().compare(name, Qt::CaseInsensitive) == 0) return hotkey::code(v.toMap()["hotKey"].toString());
+    return rv::data::KEY_CODE_UNKNOWN;
 }
 
 QColor Prefs::groupColor(const QString &name) const
@@ -133,18 +148,44 @@ int Prefs::syncDirs(const QString &from, const QString &to, bool replaceNewer)
     return n;
 }
 
+void Prefs::syncInBackground()
+{
+    if (!value("sync/enabled").toBool()) return;
+    auto *t = QThread::create([this, plan = syncPlan()] { runPlan(plan); QMetaObject::invokeMethod(this, &Prefs::synced); });
+    connect(t, &QThread::finished, t, &QObject::deleteLater);
+    connect(qApp, &QCoreApplication::aboutToQuit, t, [t] { t->wait(); });
+    t->start(QThread::LowPriority);
+}
+
+void Prefs::synced() { AppController::instance()->refreshLibrary(); emit AppController::instance()->librariesChanged(); }
+
 int Prefs::syncNow()
 {
+    const auto plan = syncPlan();
+    if (plan.isEmpty()) return -1;
+    const int n = runPlan(plan);
+    if (n) synced();
+    return n;
+}
+
+int Prefs::runPlan(const QList<SyncStep> &plan)
+{
+    int n = 0;
+    for (const auto &s : plan) n += syncDirs(s.from, s.to, s.replace);
+    return n;
+}
+
+QList<Prefs::SyncStep> Prefs::syncPlan() const
+{
     const QString folder = value("sync/folder").toString();
-    if (folder.isEmpty() || !QFileInfo(folder).isDir()) return -1;
+    if (folder.isEmpty() || !QFileInfo(folder).isDir()) return {};
     const QString root = AppController::instance()->proRoot(), dir = value("sync/direction", "both").toString();
     const bool replace = value("sync/replace", true).toBool();
-    int n = 0;
+    QList<SyncStep> out;
     for (const char *what : {"Libraries", "Playlists", "Media", "Templates"}) {
         if (!value(QString("sync/") + what, true).toBool()) continue;
-        if (dir != "down") n += syncDirs(QDir(root).filePath(what), QDir(folder).filePath(what), replace);
-        if (dir != "up") n += syncDirs(QDir(folder).filePath(what), QDir(root).filePath(what), replace);
+        if (dir != "down") out << SyncStep{QDir(root).filePath(what), QDir(folder).filePath(what), replace};
+        if (dir != "up") out << SyncStep{QDir(folder).filePath(what), QDir(root).filePath(what), replace};
     }
-    if (n) { AppController::instance()->refreshLibrary(); emit AppController::instance()->librariesChanged(); }
-    return n;
+    return out;
 }

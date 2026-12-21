@@ -33,7 +33,7 @@ AbstractButton {
             RadioButton { text: qsTr("Dissolve"); checked: b.t.type === "dissolve"; onClicked: Transitions.setGlobal(b.which, { type: "dissolve", duration: dur.value }) }
             RowLayout {
                 Slider { id: dur; Layout.fillWidth: true; from: 0.1; to: 5; stepSize: 0.1; value: b.t.duration > 0 ? b.t.duration : 0.5
-                         onMoved: Transitions.setGlobal(b.which, { type: b.t.type === "cut" ? "dissolve" : b.t.type, duration: value, direction: b.t.direction }) }
+                         onMoved: Transitions.setGlobal(b.which, Object.assign({}, b.t, { type: b.t.type === "cut" ? "dissolve" : b.t.type, duration: value })) }
                 Text { text: dur.value.toFixed(1) + "s"; color: Theme.text; font.pixelSize: Theme.small }
             }
             Text { visible: b.t.type !== "cut" && b.t.type !== "dissolve"; text: Transitions.label(b.t); color: Theme.live; font.pixelSize: Theme.small }

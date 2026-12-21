@@ -10,7 +10,7 @@ using Dir = Effect::EffectVariable::EffectDirection;
 
 namespace {
 struct TypeInfo { const char *id, *name, *category; bool directional; const char *renderId; };
-// Render ids of Cut / Dissolve / Wipe are the ones real files use [FIX]; others are our own stable ids.
+// Render ids of Cut / Dissolve / Wipe / Cube are the ones real files use [FIX]; others are our own stable ids.
 const TypeInfo kTypes[] = {
     {"cut", "Cut", "None", false, "AB29D07B-E9E2-4E0A-93BD-AD3EA58120FA"},
     {"dissolve", "Dissolve", "Dissolves", false, "EC52A828-AD85-4602-B70C-1DEE7C904DB6"},
@@ -23,8 +23,14 @@ const TypeInfo kTypes[] = {
     {"iris", "Iris", "Wipes", false, nullptr},
     {"zoomIn", "Zoom In", "Zooms", false, nullptr},
     {"zoomOut", "Zoom Out", "Zooms", false, nullptr},
+    {"swap", "Swap", "3D", true, nullptr},
+    {"doorway", "Doorway", "3D", false, nullptr},
+    {"pageCurl", "Page Curl", "3D", true, nullptr},
+    {"ripple", "Ripple", "Stylize", false, nullptr},
+    {"mosaic", "Mosaic", "Stylize", false, nullptr},
+    {"lightLeak", "Light Leak", "Stylize", false, nullptr},
     {"flip", "Flip", "3D", true, nullptr},
-    {"cube", "Cube", "3D", true, nullptr},
+    {"cube", "Cube", "3D", true, "CD545FC3-70FA-4120-8A48-29EFE903BD10"},
 };
 const struct { const char *name; Dir::EffectDirection dir; } kDirs[] = {
     {"left", Dir::EFFECT_DIRECTION_LEFT}, {"right", Dir::EFFECT_DIRECTION_RIGHT}, {"up", Dir::EFFECT_DIRECTION_TOP},
@@ -43,7 +49,9 @@ const TypeInfo *typeByName(QString n)
     // loose matches for effects from other versions ("Fade", "Slide", "Circle", "Zoom"...)
     static const QList<QPair<QString, QString>> loose = {{"fade", "fade"}, {"slide", "moveIn"}, {"move", "moveIn"}, {"circle", "iris"},
                                                          {"zoom", "zoomIn"}, {"wipe", "wipe"}, {"push", "push"}, {"cube", "cube"},
-                                                         {"flip", "flip"}, {"blur", "blur"}, {"cut", "cut"}, {"reveal", "reveal"}};
+                                                         {"flip", "flip"}, {"blur", "blur"}, {"cut", "cut"}, {"reveal", "reveal"},
+                                                         {"curl", "pageCurl"}, {"ripple", "ripple"}, {"mosaic", "mosaic"}, {"pixel", "mosaic"},
+                                                         {"swap", "swap"}, {"door", "doorway"}, {"leak", "lightLeak"}};
     for (const auto &l : loose) if (n.contains(l.first)) return typeById(l.second);
     return typeById("dissolve");
 }
@@ -88,6 +96,16 @@ QVariantMap Transitions::make(const QString &type, double duration, const QStrin
             {"direction", t->directional ? (direction.isEmpty() ? QString("left") : direction) : QString()}};
 }
 
+QVariantMap Transitions::normalized(const QVariantMap &t)
+{
+    QVariantMap m = make(t.value("type").toString(), std::clamp(t.value("duration", 0.5).toDouble(), 0.0, 60.0), t.value("direction").toString());
+    if (m["type"] == "fade") {
+        const QColor c = t.value("color").value<QColor>();
+        m["color"] = c.isValid() ? c.name() : QString("#000000");
+    }
+    return m;
+}
+
 QVariantMap Transitions::toMap(const Transition &tr)
 {
     if (!tr.has_effect()) return make("cut", 0);
@@ -96,7 +114,9 @@ QVariantMap Transitions::toMap(const Transition &tr)
     for (const auto &v : tr.effect().variables())
         if (v.has_direction())
             for (const auto &d : kDirs) if (d.dir == v.direction().direction()) dir = d.name;
-    QVariantMap m = make(t->id, tr.duration(), dir);
+    QVariantMap m{{"type", t->id}, {"duration", tr.duration()}, {"direction", dir}};
+    for (const auto &v : tr.effect().variables()) if (v.has_color()) m["color"] = pro::color(v.color().color());
+    m = normalized(m);
     m["name"] = QString::fromStdString(tr.effect().name());
     return m;
 }
@@ -113,6 +133,12 @@ void Transitions::fromMap(const QVariantMap &m, Transition *tr)
     e->set_render_id(t->renderId ? t->renderId : QUuid::createUuidV5(QUuid("6ba7b811-9dad-11d1-80b4-00c04fd430c8"), QString("ambon.transition.") + t->id).toString(QUuid::WithoutBraces).toUpper().toStdString());
     e->set_behavior_description(t->name);
     e->set_category(t->category);
+    if (qstrcmp(t->id, "fade") == 0) {
+        auto *v = e->add_variables();
+        v->set_name("Color");
+        pro::setColor(v->mutable_color()->mutable_color(), QColor(normalized(m)["color"].toString()));
+        pro::setColor(v->mutable_color()->mutable_default_color(), Qt::black);
+    }
     if (t->directional) {
         auto *v = e->add_variables();
         v->set_name("Direction");
@@ -127,7 +153,7 @@ void Transitions::fromMap(const QVariantMap &m, Transition *tr)
 
 void Transitions::setGlobal(const QString &which, const QVariantMap &t)
 {
-    const QVariantMap m = make(t.value("type").toString(), t.value("duration", 0.5).toDouble(), t.value("direction").toString());
+    const QVariantMap m = normalized(t);
     (which == "media" ? m_media : m_slide) = m;
     store();
 }
@@ -177,7 +203,7 @@ void Transitions::setPresentationTransition(const QString &path, const QVariantM
 
 void Transitions::addFavorite(const QString &name, const QVariantMap &t)
 {
-    QVariantMap m = make(t.value("type").toString(), t.value("duration").toDouble(), t.value("direction").toString());
+    QVariantMap m = normalized(t);
     m["favorite"] = name;
     m_favorites << m;
     store();

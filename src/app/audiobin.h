@@ -1,6 +1,7 @@
 #pragma once
 #include <QAudioOutput>
 #include <QMediaPlayer>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QQmlEngine>
 #include <QVariantList>
@@ -42,6 +43,8 @@ public:
     Q_INVOKABLE void moveTrack(int from, int to);
     Q_INVOKABLE void renameTrack(int index, const QString &name);
     Q_INVOKABLE void setTrackSound(int index, bool soundEffect);
+    // playback of one track: stop | loop | count (amount = times) | time (amount = seconds)
+    Q_INVOKABLE void setTrackPlayback(int index, const QString &mode, double amount = 0);
     Q_INVOKABLE void play(int index);
     Q_INVOKABLE void playPlaylist(const QString &playlist, const QString &item = {});
     Q_INVOKABLE void stopEffects();
@@ -54,6 +57,7 @@ public:
 signals:
     void playlistsChanged();
     void playingChanged();
+    void triggered(const rv::data::Action &a);   // by the operator (timeline recording)
 
 private:
     explicit AudioPlaylists(QObject *parent = nullptr);
@@ -62,9 +66,13 @@ private:
     const rv::data::Action *audioAction(const rv::data::Cue &c) const;
     void changed();
     void onEnded();
+    void applyOutput();       // Settings > Audio > Output device
     rv::data::PlaylistDocument m_doc;
     QString m_current, m_playingList, m_playingItem, m_playingFile;
     int m_loopsLeft = 0;
+    double m_loopFor = 0;      // seconds
+    QElapsedTimer m_since;     // since the track started (Loop for Time)
+    bool m_ducked = false;     // paused by foreground media
     QMediaPlayer m_fx;
     QAudioOutput m_fxOut;
 };

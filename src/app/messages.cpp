@@ -5,6 +5,7 @@
 #include "rtf.h"
 #include "timers.h"
 #include "template.pb.h"
+#include "themes.h"
 #include <QDirIterator>
 #include <QRegularExpression>
 #include <QSettings>
@@ -103,7 +104,7 @@ static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Sli
     QDirIterator it(QDir(AppController::instance()->proRoot()).filePath("Themes"), QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         it.next();
-        if (it.fileInfo().completeBaseName() != name && it.fileInfo().fileName() != name) continue;
+        if (Themes::nameOf(it.filePath()) != name && it.fileInfo().fileName() != name) continue;
         rv::data::Template::Document doc;
         if (!ctl::loadFile(it.filePath(), doc) || !doc.slides_size()) continue;
         for (const auto &s : doc.slides())
@@ -142,9 +143,7 @@ void Messages::setTransitionDuration(double d)
 QStringList Messages::themes() const
 {
     QStringList out;
-    QDirIterator it(QDir(AppController::instance()->proRoot()).filePath("Themes"), QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) { it.next(); out << it.fileInfo().completeBaseName(); }
-    out.sort(Qt::CaseInsensitive);
+    for (const auto &t : Themes::instance()->themes()) out << t.toMap().value("name").toString();
     return out;
 }
 
@@ -346,6 +345,7 @@ void Messages::show(const QString &uuid, const msgtext::Values &overrides)
     if (!m) return;
     const QString id = uuid.toUpper();
     m_active[id] = overrides;
+    emit shown(id, QString::fromStdString(m->title()));
     // timer tokens: apply the token's configuration and (re)start, or just start the timer
     auto *timers = Timers::instance();
     for (const auto &t : m->tokens()) {

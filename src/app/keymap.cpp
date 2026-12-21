@@ -1,0 +1,251 @@
+#include "keymap.h"
+#include "appcontroller.h"
+#include "cleargroups.h"
+#include "ctlconfig.h"
+#include "docstore.h"
+#include "macros.h"
+#include "prodoc.h"
+#include "props.h"
+#include "settings.h"
+#include "timers.h"
+#include <QKeyEvent>
+#include <QKeySequence>
+
+using rv::data::KeyMapping;
+using Keyboard = KeyMapping::ComputerKeyboard;
+
+namespace hotkey {
+
+QString name(rv::data::KeyCode c)
+{
+    return c == rv::data::KEY_CODE_UNKNOWN ? QString() : QString::fromStdString(rv::data::KeyCode_Name(c)).remove("KEY_CODE_").remove("ANSI_");
+}
+
+rv::data::KeyCode code(const QString &n)
+{
+    rv::data::KeyCode c = rv::data::KEY_CODE_UNKNOWN;
+    const std::string s = n.trimmed().toUpper().toStdString();
+    if (!s.empty() && !rv::data::KeyCode_Parse("KEY_CODE_ANSI_" + s, &c)) rv::data::KeyCode_Parse("KEY_CODE_" + s, &c);
+    return c;
+}
+
+rv::data::KeyCode fromQt(int key, Qt::KeyboardModifiers mods)
+{
+    if (mods & ~(Qt::KeypadModifier | Qt::ShiftModifier)) return rv::data::KEY_CODE_UNKNOWN;
+    const QString pad = mods & Qt::KeypadModifier ? "KEYPAD_" : "";
+    if (key >= Qt::Key_0 && key <= Qt::Key_9) return code(pad + QChar(key));
+    if (mods & Qt::ShiftModifier) return rv::data::KEY_CODE_UNKNOWN;
+    if (key >= Qt::Key_A && key <= Qt::Key_Z) return code(QChar(key));
+    if (key >= Qt::Key_F1 && key <= Qt::Key_F20) return code("F" + QString::number(key - Qt::Key_F1 + 1));
+    static const QHash<int, const char *> other = {
+        {Qt::Key_Equal, "EQUAL"}, {Qt::Key_Minus, "MINUS"}, {Qt::Key_BracketLeft, "LEFT_BRACKET"}, {Qt::Key_BracketRight, "RIGHT_BRACKET"},
+        {Qt::Key_Apostrophe, "QUOTE"}, {Qt::Key_Semicolon, "SEMICOLON"}, {Qt::Key_Backslash, "BACKSLASH"}, {Qt::Key_Comma, "COMMA"},
+        {Qt::Key_Slash, "SLASH"}, {Qt::Key_Period, "PERIOD"}, {Qt::Key_Home, "HOME"}, {Qt::Key_End, "END"}};
+    return code(QString::fromLatin1(other.value(key)));
+}
+
+} // namespace hotkey
+
+KeyMap *KeyMap::instance()
+{
+    static KeyMap *s = new KeyMap;
+    return s;
+}
+
+KeyMap::KeyMap(QObject *parent) : QObject(parent)
+{
+    ctl::load("KeyMappings", m_doc);
+}
+
+// The original keeps one list per platform; Linux uses the Windows one.
+google::protobuf::RepeatedPtrField<KeyMapping> *KeyMap::list()
+{
+#ifdef Q_OS_MACOS
+    return m_doc.mutable_macos_keymappings();
+#else
+    return m_doc.mutable_windows_keymappings();
+#endif
+}
+
+static KeyMapping::CollectionElementTypeKey *target(KeyMapping &m, const QString &kind)
+{
+    if (kind == "clearGroup") return m.mutable_clear_group_identifier();
+    if (kind == "macro") return m.mutable_macro_identifier();
+    if (kind == "prop") return m.mutable_prop_identifier();
+    if (kind == "timer") return m.mutable_timer_identifier();
+    if (kind == "group") return m.mutable_group_identifier();
+    if (kind == "cue") return m.mutable_cue_identifier();
+    return nullptr;
+}
+
+static QString kindOf(const KeyMapping &m)
+{
+    switch (m.TargetIdentifier_case()) {
+    case KeyMapping::kMenuItem: return "menu";
+    case KeyMapping::kClearGroupIdentifier: return "clearGroup";
+    case KeyMapping::kMacroIdentifier: return "macro";
+    case KeyMapping::kPropIdentifier: return "prop";
+    case KeyMapping::kTimerIdentifier: return "timer";
+    case KeyMapping::kGroupIdentifier: return "group";
+    case KeyMapping::kCueIdentifier: return "cue";
+    default: return {};
+    }
+}
+
+static QString idOf(const KeyMapping &m)
+{
+    const QString k = kindOf(m);
+    if (k == "menu") return QString::fromStdString(m.menu_item());
+    KeyMapping copy = m;
+    auto *t = target(copy, k);
+    return t ? pro::uuid(t->parameter_uuid()) : QString();
+}
+
+// "Control" of a portable sequence is Command on a Mac.
+static const std::pair<Qt::KeyboardModifier, Keyboard::ModifierFlags> kMods[] = {
+#ifdef Q_OS_MACOS
+    {Qt::ControlModifier, Keyboard::MODIFIERFLAGS_COMMAND_KEY}, {Qt::MetaModifier, Keyboard::MODIFIERFLAGS_CONTROL_KEY},
+#else
+    {Qt::ControlModifier, Keyboard::MODIFIERFLAGS_CONTROL_KEY}, {Qt::MetaModifier, Keyboard::MODIFIERFLAGS_COMMAND_KEY},
+#endif
+    {Qt::ShiftModifier, Keyboard::MODIFIERFLAGS_SHIFT_KEY}, {Qt::AltModifier, Keyboard::MODIFIERFLAGS_OPTION_KEY}};
+
+static QKeySequence toSequence(const Keyboard &k)
+{
+    const QKeySequence key(QString::fromStdString(k.key_equivalent()), QKeySequence::PortableText);
+    if (key.isEmpty()) return {};
+    Qt::KeyboardModifiers mods;
+    for (int f : k.key_equivalent_modifier_flags()) for (const auto &[q, p] : kMods) if (f == p) mods |= q;
+    return QKeySequence(QKeyCombination(mods, key[0].key()));
+}
+
+KeyMapping *KeyMap::find(const QString &kind, const QString &id)
+{
+    for (auto &m : *list()) if (kindOf(m) == kind && idOf(m) == (kind == "menu" ? id : id.toUpper())) return &m;
+    return nullptr;
+}
+
+QVariant KeyMap::sequence(const QString &kind, const QString &id) const
+{
+    const auto *m = const_cast<KeyMap *>(this)->find(kind, id);
+    return m ? QVariant(toSequence(m->keyboard()).toString(QKeySequence::PortableText)) : QVariant();
+}
+
+void KeyMap::assign(const QString &kind, const QString &id, const QString &name, const QString &sequence)
+{
+    auto *m = find(kind, id);
+    if (!m) {
+        m = list()->Add();
+        if (kind == "menu") m->set_menu_item(id.toStdString());
+        else if (auto *t = target(*m, kind)) { t->mutable_parameter_uuid()->set_string(id.toUpper().toStdString()); t->set_parameter_name(name.toStdString()); }
+        else { list()->RemoveLast(); return; }
+    }
+    const QKeySequence s(sequence, QKeySequence::PortableText);
+    auto *k = m->mutable_keyboard();
+    k->Clear();
+    if (!s.isEmpty()) {
+        k->set_key_equivalent(QKeySequence(s[0].key()).toString(QKeySequence::PortableText).toLower().toStdString());
+        for (const auto &[q, p] : kMods) if (s[0].keyboardModifiers() & q) k->add_key_equivalent_modifier_flags(p);
+    }
+    save();
+}
+
+void KeyMap::reset(const QString &kind, const QString &id)
+{
+    for (int i = 0; i < list()->size(); ++i)
+        if (&list()->Get(i) == find(kind, id)) { list()->DeleteSubrange(i, 1); save(); return; }
+}
+
+void KeyMap::resetAll() { list()->Clear(); save(); }
+
+void KeyMap::save()
+{
+    ctl::save("KeyMappings", m_doc);
+    ++m_rev;
+    emit changed();
+}
+
+QVariantList KeyMap::targets() const
+{
+    QVariantList out;
+    auto add = [&](const char *kind, const QString &prefix, const QVariantList &items) {
+        for (const auto &v : items)
+            if (const QVariantMap m = v.toMap(); !m["uuid"].toString().isEmpty()) out << QVariantMap{{"kind", kind}, {"id", m["uuid"]}, {"name", prefix + " ▸ " + m["name"].toString()}};
+    };
+    add("clearGroup", tr("Clear Group"), ClearGroups::instance()->list());
+    add("macro", tr("Macro"), Macros::instance()->allMacros());
+    add("prop", tr("Prop"), Props::instance()->allProps());
+    add("timer", tr("Timer"), Timers::instance()->list());
+    add("group", tr("Group"), Prefs::instance()->groups());
+    return out;
+}
+
+QString KeyMap::sequenceOf(int key, int modifiers)
+{
+    if (key == Qt::Key_Control || key == Qt::Key_Shift || key == Qt::Key_Alt || key == Qt::Key_Meta || key == Qt::Key_AltGr || key == Qt::Key_unknown || !key) return {};
+    if (key == Qt::Key_Backtab) key = Qt::Key_Tab;
+    return QKeySequence(QKeyCombination(Qt::KeyboardModifiers(modifiers) & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier), Qt::Key(key))).toString(QKeySequence::PortableText);
+}
+
+// ---------------------------------------------------------------- runtime
+
+void KeyMap::attach(QQuickWindow *w)
+{
+    if (m_window) m_window->removeEventFilter(this);
+    m_window = w;
+    if (w) w->installEventFilter(this);
+}
+
+bool KeyMap::eventFilter(QObject *o, QEvent *e)
+{
+    if (o != m_window || (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)) return false;
+    auto *k = static_cast<QKeyEvent *>(e);
+    if (k->isAutoRepeat()) return false;
+    const bool press = e->type() == QEvent::KeyPress;
+    if (k->key() == Qt::Key_AsciiTilde || k->key() == Qt::Key_QuoteLeft || (!press && m_peek)) {
+        if (const bool on = press && m_hotKeys; on != m_peek) { m_peek = on; emit peekChanged(); }
+        return false;
+    }
+    return press && handle(k->key(), k->modifiers());
+}
+
+bool KeyMap::trigger(const QString &kind, const QString &id)
+{
+    if (kind == "clearGroup") ClearGroups::instance()->trigger(id);
+    else if (kind == "macro") Macros::instance()->trigger(id);
+    else if (kind == "prop") Props::instance()->toggle(id);
+    else if (kind == "timer") Timers::instance()->toggle(id);
+    else return false;
+    return true;
+}
+
+bool KeyMap::handle(int key, Qt::KeyboardModifiers mods)
+{
+    if (!m_commands) return false;
+    const QString seq = sequenceOf(key, mods);
+    if (seq.isEmpty()) return false;
+    const bool plain = !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    auto *app = AppController::instance();
+    const auto *doc = DocStore::instance()->get(app->selectedPath());
+    const auto rows = doc ? pro::slidesInOrder(*doc) : QVector<pro::SlideRef>();
+    // slide = the cue itself, or the first slide of a group
+    auto fire = [&](auto match) {
+        for (int i = 0; i < rows.size(); ++i) if (match(rows[i])) { app->trigger(app->selectedPath(), rows[i].cueIndex, i); return true; }
+        return false;
+    };
+    if (!plain || m_hotKeys)
+        for (const auto &m : *list()) {
+            if (toSequence(m.keyboard()).toString(QKeySequence::PortableText) != seq) continue;
+            const QString kind = kindOf(m), id = idOf(m);
+            if (trigger(kind, id)) return true;
+            if (kind == "cue" && fire([&](const pro::SlideRef &r) { return pro::uuid(doc->cues(r.cueIndex).uuid()) == id; })) return true;
+            if (kind == "group") for (const auto &g : Prefs::instance()->groups())
+                if (g.toMap()["uuid"].toString() == id && fire([&](const pro::SlideRef &r) { return r.groupName.compare(g.toMap()["name"].toString(), Qt::CaseInsensitive) == 0; })) return true;
+        }
+    const auto code = m_hotKeys ? hotkey::fromQt(key, mods) : rv::data::KEY_CODE_UNKNOWN;
+    if (code == rv::data::KEY_CODE_UNKNOWN) return false;
+    if (fire([&](const pro::SlideRef &r) { return doc->cues(r.cueIndex).hot_key().code() == code; })) return true;
+    if (fire([&](const pro::SlideRef &r) { return Prefs::instance()->groupHotKey(*doc, r.groupName) == code; })) return true;
+    for (const auto &p : app->playlists()) if (p.toMap()["hotKey"].toString() == hotkey::name(code)) { app->setCurrentPlaylist(p.toMap()["uuid"].toString()); return true; }
+    return false;
+}

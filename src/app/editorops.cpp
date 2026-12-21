@@ -2,6 +2,7 @@
 #include "docstore.h"
 #include "renderer.h"
 #include "rtf.h"
+#include "chords.h"
 #include "transitions.h"
 #include <QDateTime>
 #include <QFileInfo>
@@ -50,7 +51,17 @@ QVariantMap textProps(const QTextCursor &c, bool empty)
     p["italic"] = cf.fontItalic();
     p["underline"] = cf.fontUnderline();
     p["strike"] = cf.fontStrikeOut();
-    p["capsRtf"] = cf.fontCapitalization() == QFont::AllUppercase;
+    p["caps"] = cf.intProperty(rtf::Caps);
+    p["superscript"] = cf.verticalAlignment() == QTextCharFormat::AlignSuperScript ? 1 : cf.verticalAlignment() == QTextCharFormat::AlignSubScript ? -1 : 0;
+    const QColor fg = empty ? QColor(Qt::white) : cf.foreground().color();
+    for (auto [pre, on, look, c] : {std::tuple{QStringLiteral("ul."), cf.fontUnderline(), cf.intProperty(rtf::UnderlineLook), cf.underlineColor()},
+                                    std::tuple{QStringLiteral("st."), cf.fontStrikeOut(), cf.intProperty(rtf::StrikeLook), cf.colorProperty(rtf::StrikeColor)}}) {
+        if (on && !look) look = 1;
+        p[pre + "style"] = on ? look & 15 : 0;
+        p[pre + "pattern"] = look >> 4 & 15;
+        p[pre + "byWord"] = bool(look >> 8 & 1);
+        p[pre + "color"] = c.isValid() ? c : fg;
+    }
     p["color"] = empty ? QColor(Qt::white) : cf.foreground().color();
     p["highlight"] = cf.background().style() == Qt::NoBrush ? QColor(Qt::transparent) : cf.background().color();
     p["kerning"] = cf.fontLetterSpacingType() == QFont::AbsoluteSpacing ? cf.fontLetterSpacing() : 0.0;
@@ -60,6 +71,9 @@ QVariantMap textProps(const QTextCursor &c, bool empty)
     Qt::Alignment a = bf.alignment();
     p["align"] = (a & Qt::AlignHCenter) ? 1 : (a & Qt::AlignRight) ? 2 : (a & Qt::AlignJustify) ? 3 : 0;
     p["lineMult"] = bf.lineHeightType() == QTextBlockFormat::ProportionalHeight ? bf.lineHeight() / 100.0 : 1.0;
+    p["lineSpacing"] = bf.doubleProperty(rtf::LineLead);
+    p["minLine"] = bf.doubleProperty(rtf::LineMin);
+    p["maxLine"] = bf.doubleProperty(rtf::LineMax);
     p["spaceBefore"] = bf.topMargin();
     p["spaceAfter"] = bf.bottomMargin();
     p["firstIndent"] = bf.textIndent();
@@ -136,11 +150,20 @@ QString fillType(const Graphics::Fill &f)
     }
 }
 
+// Documents from newer versions carry a second build order that wins over the first one.
+auto *buildOrder(Slide *s) { return s->element_build_order_v2_size() ? s->mutable_element_build_order_v2() : s->mutable_element_build_order(); }
+void dropBuild(Slide *s, const UUID &id)
+{
+    for (auto *order : {s->mutable_element_build_order(), s->mutable_element_build_order_v2()})
+        for (int i = order->size() - 1; i >= 0; --i) if (pro::uuid(order->Get(i)) == pro::uuid(id)) order->DeleteSubrange(i, 1);
+}
+
 void newElementUuids(Slide::Element &se)
 {
     pro::newUuid(se.mutable_element()->mutable_uuid());
     se.clear_build_in();
     se.clear_build_out();
+    se.clear_childbuilds();
     if (se.element().fill().has_media()) pro::newUuid(se.mutable_element()->mutable_fill()->mutable_media()->mutable_uuid());
 }
 
@@ -164,14 +187,35 @@ template <class F> void eachFragment(QTextDocument *d, int s, int e, F fn)
     }
 }
 
-const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "bold", "italic", "underline", "strike", "capsRtf", "color",
-                               "highlight", "kerning", "kerning.delta", "tstroke.enable", "tstroke.width", "tstroke.color"};
-const QStringList kBlockKeys = {"align", "lineMult", "spaceBefore", "spaceAfter", "firstIndent", "headIndent", "tailIndent"};
+// A chord starts on the character after `at` and lasts until the next one, as ProPresenter stores it.
+bool setChord(QTextDocument *d, int at, const QString &chord)
+{
+    static int id = 1 << 20;   // ids only have to differ from their neighbours; store() drops them
+    const int last = d->characterCount() - 1;
+    if (at < 0 || at >= last) return false;
+    QTextCursor c(d);
+    auto idAt = [&](int pos) { c.setPosition(pos + 1); return c.charFormat().intProperty(rtf::ChordId); };
+    const int here = idAt(at);
+    int end = at + 1;
+    while (end < last && idAt(end) == here) ++end;
+    ++id;
+    eachFragment(d, at, end, [&](QTextCharFormat &f) {
+        if (chord.isEmpty()) { f.clearProperty(rtf::Chord); f.clearProperty(rtf::ChordId); }
+        else { f.setProperty(rtf::Chord, chord); f.setProperty(rtf::ChordId, id); }
+    });
+    return true;
+}
+
+const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "bold", "italic", "underline", "strike", "caps", "superscript", "color",
+                               "highlight", "kerning", "kerning.delta", "tstroke.enable", "tstroke.width", "tstroke.color",
+                               "ul.style", "ul.pattern", "ul.byWord", "ul.color", "st.style", "st.pattern", "st.byWord", "st.color"};
+const QStringList kBlockKeys = {"align", "lineMult", "lineSpacing", "minLine", "maxLine", "spaceBefore", "spaceAfter", "firstIndent", "headIndent", "tailIndent"};
 
 } // namespace
 
 bool EditorOps::applyTextFormat(QTextDocument *d, int s, int e, const QString &key, const QVariant &v)
 {
+    if (key == "chord") return setChord(d, s, v.toString().trimmed());
     if (s >= e) { s = 0; e = d->characterCount(); }
     if (kCharKeys.contains(key)) {
         eachFragment(d, s, e, [&](QTextCharFormat &f) {
@@ -185,9 +229,28 @@ bool EditorOps::applyTextFormat(QTextDocument *d, int s, int e, const QString &k
             } else if (key == "italic") {
                 f.setFontItalic(v.toBool());
                 if (!v.toBool() && (ps.contains("Italic") || ps.contains("Oblique"))) f.clearProperty(rtf::PsFontName);
-            } else if (key == "underline") f.setFontUnderline(v.toBool());
-            else if (key == "strike") f.setFontStrikeOut(v.toBool());
-            else if (key == "capsRtf") f.setFontCapitalization(v.toBool() ? QFont::AllUppercase : QFont::MixedCase);
+            } else if (key == "underline") { f.setFontUnderline(v.toBool()); f.clearProperty(rtf::UnderlineLook); }
+            else if (key == "strike") { f.setFontStrikeOut(v.toBool()); f.clearProperty(rtf::StrikeLook); }
+            else if (key == "caps") {
+                const int k = std::clamp(v.toInt(), 0, 4);
+                f.setProperty(rtf::Caps, k);
+                f.setFontCapitalization(k == 1 ? QFont::AllUppercase : k == 2 ? QFont::SmallCaps : QFont::MixedCase);
+            } else if (key == "superscript") {
+                f.setVerticalAlignment(v.toInt() > 0 ? QTextCharFormat::AlignSuperScript : v.toInt() < 0 ? QTextCharFormat::AlignSubScript : QTextCharFormat::AlignNormal);
+                f.clearProperty(QTextFormat::TextBaselineOffset);
+            } else if (key.startsWith("ul.") || key.startsWith("st.")) {
+                const bool ul = key.startsWith("ul.");
+                if (key.endsWith("color")) { ul ? f.setUnderlineColor(v.value<QColor>()) : f.setProperty(rtf::StrikeColor, v.value<QColor>()); return; }
+                const int prop = ul ? rtf::UnderlineLook : rtf::StrikeLook;
+                int look = (ul ? f.fontUnderline() : f.fontStrikeOut()) ? std::max(1, f.intProperty(prop)) : 0;
+                if (key.endsWith("style")) look = (look & ~15) | std::clamp(v.toInt(), 0, 3);
+                else if (!look) return;  // pattern of a line that is not there
+                else if (key.endsWith("pattern")) look = (look & ~0xf0) | std::clamp(v.toInt(), 0, 4) << 4;
+                else look = (look & 0xff) | int(v.toBool()) << 8;
+                const bool on = look & 15;
+                ul ? f.setFontUnderline(on) : f.setFontStrikeOut(on);
+                if (on && look > 1) f.setProperty(prop, look); else f.clearProperty(prop);
+            }
             else if (key == "color") {
                 QColor c = v.value<QColor>();
                 f.setForeground(c);
@@ -222,6 +285,10 @@ bool EditorOps::applyTextFormat(QTextDocument *d, int s, int e, const QString &k
                 static const Qt::Alignment al[] = {Qt::AlignLeft, Qt::AlignHCenter, Qt::AlignRight, Qt::AlignJustify};
                 bf.setAlignment(al[std::clamp(v.toInt(), 0, 3)]);
             } else if (key == "lineMult") bf.setLineHeight(v.toDouble() * 100, QTextBlockFormat::ProportionalHeight);
+            else if (key == "lineSpacing" || key == "minLine" || key == "maxLine") {
+                const int prop = key == "lineSpacing" ? rtf::LineLead : key == "minLine" ? rtf::LineMin : rtf::LineMax;
+                if (v.toDouble() != 0) bf.setProperty(prop, v.toDouble()); else bf.clearProperty(prop);
+            }
             else if (key == "spaceBefore") bf.setTopMargin(v.toDouble());
             else if (key == "spaceAfter") bf.setBottomMargin(v.toDouble());
             else if (key == "firstIndent") bf.setTextIndent(v.toDouble());
@@ -425,10 +492,8 @@ void EditorOps::refresh()
             bool overflow = false;
             if (hasText && e.text().scale_behavior() == Graphics::Text::SCALE_BEHAVIOR_NONE) {
                 QTextDocument d;
-                rtf::toDocument(rtfOf(e), &d);
-                d.setDocumentMargin(0);
                 const auto &m = e.text().margins();
-                d.setTextWidth(std::max(1.0, r.width() - m.left() - m.right()));
+                render::layoutText(e.text(), &d, std::max(1.0, r.width() - m.left() - m.right()));
                 overflow = d.size().height() > r.height() - m.top() - m.bottom() + 1;
             }
             m_elements << QVariantMap{{"x", r.x()}, {"y", r.y()}, {"w", r.width()}, {"h", r.height()}, {"rotation", e.rotation()},
@@ -463,7 +528,7 @@ void EditorOps::refresh()
             guides << QVariantMap{{"vertical", g.orientation() == AlignmentGuide::GUIDELINE_ORIENTATION_VERTICAL}, {"location", g.location()}};
         p["slide.guides"] = guides;
         QVariantList order;
-        for (const auto &id : b.element_build_order())
+        for (const auto &id : *buildOrder(ps->mutable_base_slide()))
             for (const auto &se : b.elements()) {
                 const bool in = pro::uuid(se.build_in().uuid()) == pro::uuid(id), out = pro::uuid(se.build_out().uuid()) == pro::uuid(id);
                 if ((in && se.has_build_in()) || (out && se.has_build_out()))
@@ -486,8 +551,8 @@ void EditorOps::refresh()
         p["pres.ccli.number"] = c.song_number();
         p["pres.ccli.display"] = c.display();
         p["pres.ccli.album"] = QString::fromStdString(c.album());
-        p["pres.key.original"] = QString::fromStdString(d->music().original_music_key());
-        p["pres.key.user"] = QString::fromStdString(d->music().user_music_key());
+        p["pres.key.original"] = chords::keyName(d->music(), false);
+        p["pres.key.user"] = chords::keyName(d->music(), true);
         p["pres.dest"] = int(d->content_destination());
         p["pres.duration"] = d->slide_show_duration();
         p["pres.chordChart"] = pro::resolveUrl(d->chord_chart());
@@ -558,25 +623,13 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se) const
     const auto &t = e.text();
     p["hasText"] = e.has_text();
     QTextDocument d;
-    rtf::toDocument(rtfOf(e), &d);
+    rtf::load(t, &d);
     QTextCursor c(&d);
     c.movePosition(QTextCursor::End);
     p.insert(textProps(c, d.isEmpty()));
     const auto &at = t.attributes();
-    p["caps"] = int(at.capitalization());
-    p["superscript"] = at.superscript();
     p["ligature"] = int(at.ligature_style());
-    p["ul.style"] = int(at.underline_style().style());
-    p["ul.pattern"] = int(at.underline_style().pattern());
-    p["ul.byWord"] = at.underline_style().by_word();
-    p["ul.color"] = at.has_underline_color() ? pro::color(at.underline_color()) : QColor(Qt::white);
-    p["st.style"] = int(at.strikethrough_style().style());
-    p["st.pattern"] = int(at.strikethrough_style().pattern());
-    p["st.color"] = at.has_strikethrough_color() ? pro::color(at.strikethrough_color()) : QColor(Qt::white);
     const auto &para = at.paragraph_style();
-    p["lineSpacing"] = para.line_spacing();
-    p["minLine"] = para.minimum_line_height();
-    p["maxLine"] = para.maximum_line_height();
     p["tabInterval"] = para.default_tab_interval();
     p["list.enable"] = para.text_list().is_enabled();
     p["list.type"] = int(para.text_list().number_type());
@@ -640,7 +693,7 @@ void EditorOps::setProp(const QString &key, const QVariant &value)
 {
     if (key.startsWith("slide.")) { if (!slide()) return; snap(key); setSlideProp(key.mid(6), value); edited(); return; }
     if (key.startsWith("pres.")) { if (!doc()) return; snap(key); setPresProp(key.mid(5), value); edited(); return; }
-    if (m_editDoc && m_editIndex >= 0 && (kCharKeys.contains(key) || kBlockKeys.contains(key))) {
+    if (m_editDoc && m_editIndex >= 0 && (key == "chord" || kCharKeys.contains(key) || kBlockKeys.contains(key))) {
         applyTextFormat(m_editDoc->textDocument(), m_selStart, m_selEnd, key, value);
         setTextSelection(m_selStart, m_selEnd); // refresh the inspector
         return;
@@ -758,10 +811,10 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
     else if (kCharKeys.contains(k) || kBlockKeys.contains(k)) {
         auto *t = e.mutable_text();
         QTextDocument d;
-        rtf::toDocument(rtfOf(e), &d);
+        rtf::load(*t, &d);
         if (d.isEmpty()) return;
         applyTextFormat(&d, 0, d.characterCount(), k, v);
-        t->set_rtf_data(rtf::fromDocument(&d).toStdString());
+        rtf::store(&d, t);
         auto *at = t->mutable_attributes();
         if (k == "font.family") { at->mutable_font()->set_family(v.toString().toStdString()); at->mutable_font()->set_name(v.toString().toStdString()); }
         else if (k == "font.size") at->mutable_font()->set_size(v.toDouble());
@@ -782,29 +835,21 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
         else if (k == "firstIndent") at->mutable_paragraph_style()->set_first_line_head_indent(v.toDouble());
         else if (k == "headIndent") at->mutable_paragraph_style()->set_head_indent(v.toDouble());
         else if (k == "tailIndent") at->mutable_paragraph_style()->set_tail_indent(v.toDouble());
+        else if (k == "lineSpacing") at->mutable_paragraph_style()->set_line_spacing(v.toDouble());
+        else if (k == "minLine") at->mutable_paragraph_style()->set_minimum_line_height(v.toDouble());
+        else if (k == "maxLine") at->mutable_paragraph_style()->set_maximum_line_height(v.toDouble());
+        else if (k == "superscript") at->set_superscript(v.toInt());
+        else if (k.startsWith("ul.") || k.startsWith("st.")) {
+            const bool ul = k.startsWith("ul.");
+            auto *u = ul ? at->mutable_underline_style() : at->mutable_strikethrough_style();
+            if (k.endsWith("style")) u->set_style(Graphics::Text::Attributes::Underline::Style(std::clamp(v.toInt(), 0, 3)));
+            else if (k.endsWith("pattern")) u->set_pattern(Graphics::Text::Attributes::Underline::Pattern(std::clamp(v.toInt(), 0, 4)));
+            else if (k.endsWith("byWord")) u->set_by_word(v.toBool());
+            else pro::setColor(ul ? at->mutable_underline_color() : at->mutable_strikethrough_color(), v.value<QColor>());
+        }
     }
     // Graphics.Text attributes the RTF can't carry
-    else if (k == "caps") {
-        e.mutable_text()->mutable_attributes()->set_capitalization(Graphics::Text::Attributes::Capitalization(v.toInt()));
-        setElementProp(s, se, "capsRtf", v.toInt() == Graphics::Text::Attributes::CAPITALIZATION_ALL_CAPS);
-    }
-    else if (k == "superscript") e.mutable_text()->mutable_attributes()->set_superscript(v.toInt());
     else if (k == "ligature") e.mutable_text()->mutable_attributes()->set_ligature_style(Graphics::Text::Attributes::LigatureStyle(v.toInt()));
-    else if (k.startsWith("ul.") || k.startsWith("st.")) {
-        auto *at = e.mutable_text()->mutable_attributes();
-        const bool ul = k.startsWith("ul.");
-        auto *u = ul ? at->mutable_underline_style() : at->mutable_strikethrough_style();
-        const QString f = k.mid(3);
-        if (f == "style") {
-            u->set_style(Graphics::Text::Attributes::Underline::Style(v.toInt()));
-            setElementProp(s, se, ul ? "underline" : "strike", v.toInt() != 0);
-        } else if (f == "pattern") u->set_pattern(Graphics::Text::Attributes::Underline::Pattern(v.toInt()));
-        else if (f == "byWord") u->set_by_word(v.toBool());
-        else if (f == "color") pro::setColor(ul ? at->mutable_underline_color() : at->mutable_strikethrough_color(), v.value<QColor>());
-    }
-    else if (k == "lineSpacing") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_line_spacing(v.toDouble());
-    else if (k == "minLine") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_minimum_line_height(v.toDouble());
-    else if (k == "maxLine") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_maximum_line_height(v.toDouble());
     else if (k == "tabInterval") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_default_tab_interval(v.toDouble());
     else if (k.startsWith("list.")) {
         auto *l = e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->mutable_text_list();
@@ -884,7 +929,6 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
     else if (k.startsWith("buildIn.") || k.startsWith("buildOut.")) {
         const bool in = k.startsWith("buildIn.");
         const QString f = k.mid(in ? 8 : 9);
-        auto *order = s.mutable_element_build_order();
         if (f == "enable") {
             const bool has = in ? se.has_build_in() : se.has_build_out();
             if (v.toBool() && !has) {
@@ -892,10 +936,10 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
                 pro::newUuid(b->mutable_uuid());
                 *b->mutable_elementuuid() = e.uuid();
                 initTransition(b->mutable_transition());
-                *order->Add() = b->uuid();
+                *s.add_element_build_order() = b->uuid();
+                if (s.element_build_order_v2_size()) *s.add_element_build_order_v2() = b->uuid();
             } else if (!v.toBool() && has) {
-                const QString id = pro::uuid((in ? se.build_in() : se.build_out()).uuid());
-                for (int i = order->size() - 1; i >= 0; --i) if (pro::uuid(order->Get(i)) == id) order->DeleteSubrange(i, 1);
+                dropBuild(&s, UUID((in ? se.build_in() : se.build_out()).uuid()));
                 in ? se.clear_build_in() : se.clear_build_out();
             }
             return;
@@ -940,8 +984,8 @@ void EditorOps::setPresProp(const QString &k, const QVariant &v)
     else if (k == "ccli.number") d->mutable_ccli()->set_song_number(v.toUInt());
     else if (k == "ccli.display") d->mutable_ccli()->set_display(v.toBool());
     else if (k == "ccli.album") d->mutable_ccli()->set_album(str());
-    else if (k == "key.original") d->mutable_music()->set_original_music_key(str());
-    else if (k == "key.user") d->mutable_music()->set_user_music_key(str());
+    else if (k == "key.original") chords::setKey(d->mutable_music(), false, v.toString());
+    else if (k == "key.user") chords::setKey(d->mutable_music(), true, v.toString());
     else if (k == "dest") d->set_content_destination(Action::ContentDestination(v.toInt()));
     else if (k == "duration") d->set_slide_show_duration(v.toDouble());
     else if (k == "chordChart") pro::setFileUrl(d->mutable_chord_chart(), localFile(v.toString()));
@@ -1080,11 +1124,10 @@ void EditorOps::removeSelected()
     if (!s || idx.isEmpty()) return;
     endText(false);
     snap();
-    auto *order = s->mutable_element_build_order();
     for (int k = idx.size() - 1; k >= 0; --k) {
         const auto &se = s->elements(idx[k]);
-        QStringList ids{pro::uuid(se.build_in().uuid()), pro::uuid(se.build_out().uuid())};
-        for (int i = order->size() - 1; i >= 0; --i) if (ids.contains(pro::uuid(order->Get(i)))) order->DeleteSubrange(i, 1);
+        if (se.has_build_in()) dropBuild(s, se.build_in().uuid());
+        if (se.has_build_out()) dropBuild(s, se.build_out().uuid());
         s->mutable_elements()->DeleteSubrange(idx[k], 1);
     }
     m_sel.clear();
@@ -1245,11 +1288,9 @@ void EditorOps::fitTextHeight(int index)
     if (!s || index < 0 || index >= s->elements_size()) return;
     GE *e = s->mutable_elements(index)->mutable_element();
     QTextDocument d;
-    rtf::toDocument(rtfOf(*e), &d);
-    d.setDocumentMargin(0);
     const auto &m = e->text().margins();
     QRectF r = rectOf(*e);
-    d.setTextWidth(std::max(1.0, r.width() - m.left() - m.right()));
+    render::layoutText(e->text(), &d, std::max(1.0, r.width() - m.left() - m.right()));
     snap();
     r.setHeight(std::ceil(d.size().height() + m.top() + m.bottom()));
     setRect(e, r);
@@ -1260,7 +1301,7 @@ void EditorOps::moveBuild(int from, int to)
 {
     auto *s = slide();
     if (!s) return;
-    auto *order = s->mutable_element_build_order();
+    auto *order = buildOrder(s);
     if (from < 0 || to < 0 || from >= order->size() || to >= order->size() || from == to) return;
     snap();
     for (int i = from; i != to; i += (to > from ? 1 : -1)) order->SwapElements(i, i + (to > from ? 1 : -1));
@@ -1296,7 +1337,7 @@ void EditorOps::beginText(QQuickTextDocument *qd, int index)
     if (!qd || !s || index < 0 || index >= s->elements_size()) return;
     if (m_editIndex >= 0) endText(true);
     QTextDocument src;
-    rtf::toDocument(rtfOf(s->elements(index).element()), &src);
+    rtf::load(s->elements(index).element().text(), &src);
     // copied block by block: a fragment insert drops the first block's format and keeps the 72 dpi device out
     QTextDocument *d = qd->textDocument();
     d->clear();
@@ -1320,7 +1361,9 @@ void EditorOps::beginText(QQuickTextDocument *qd, int index)
     m_editDoc = qd;
     m_editIndex = index;
     m_selStart = m_selEnd = 0;
-    m_editBaseline = rtf::fromDocument(d).toStdString();
+    Graphics::Text t = s->elements(index).element().text();
+    rtf::store(d, &t);
+    m_editBaseline = t.SerializeAsString();
     emit editingChanged();
 }
 
@@ -1334,6 +1377,8 @@ void EditorOps::setTextSelection(int start, int end)
     QTextCursor c(d);
     c.setPosition(std::min(end > start ? start + 1 : start, d->characterCount() - 1));
     m_props.insert(textProps(c, false));
+    c.setPosition(std::min(start + 1, d->characterCount() - 1));
+    m_props["chord"] = c.charFormat().stringProperty(rtf::Chord);
     emit propsChanged();
 }
 
@@ -1349,12 +1394,13 @@ void EditorOps::endText(bool commit)
             if (f.fontPointSize() <= 0) f.setFontPointSize(72);
             if (f.fontFamilies().toStringList().isEmpty()) f.setFontFamilies(QStringList{"Arial"});
         });
-        const std::string data = rtf::fromDocument(d).toStdString();
         GE *e = s->mutable_elements(index)->mutable_element();
-        if (data != m_editBaseline) {
+        Graphics::Text t = e->text();
+        rtf::store(d, &t);
+        if (t.SerializeAsString() != m_editBaseline) {
             snap();
             const bool hadText = e->has_text();
-            e->mutable_text()->set_rtf_data(data);
+            *e->mutable_text() = t;
             if (!hadText) // text typed into a plain shape
                 e->mutable_text()->set_vertical_alignment(Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE);
             edited();
@@ -1390,7 +1436,7 @@ void EditorSlideView::paint(QPainter *p)
     const Slide &s = ps->base_slide();
     if (doc->background().is_enabled() && doc->background().has_color()) p->fillRect(r, pro::color(doc->background().color()));
     const QSizeF size = render::slideSize(s);
-    render::Context ctx = store->renderContext();
+    render::Context ctx = store->renderContext(ops->path());
     p->save();
     p->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     p->scale(width() / size.width(), height() / size.height());

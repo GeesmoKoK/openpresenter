@@ -1,10 +1,14 @@
 #include "slidesmodel.h"
+#include "actions.h"
 #include "docstore.h"
+#include "keymap.h"
+#include "settings.h"
 #include "rtf.h"
 
 SlidesModel::SlidesModel(QObject *parent) : QAbstractListModel(parent)
 {
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_path) rebuild(); });
+    connect(Prefs::instance(), &Prefs::groupsChanged, this, &SlidesModel::rebuild);
 }
 
 void SlidesModel::setPath(const QString &p)
@@ -65,7 +69,11 @@ QVariant SlidesModel::data(const QModelIndex &index, int role) const
     case GroupColorRole: return r.groupColor.isValid() ? r.groupColor : QColor(0x55, 0x55, 0x55);
     case LabelRole: return r.label;
     case LabelColorRole: return r.labelColor;
-    case HotKeyRole: return r.hotKey;
+    case HotKeyRole: { // the slide's own key, or its group's on the group's first slide
+        const auto *doc = DocStore::instance()->get(m_path);
+        const bool first = !index.row() || m_rows[index.row() - 1].groupName != r.groupName;
+        return !r.hotKey.isEmpty() || !first || !doc || r.groupName.isEmpty() ? r.hotKey : hotkey::name(Prefs::instance()->groupHotKey(*doc, r.groupName));
+    }
     case GroupIdRole: return m_groupIds.value(index.row());
     default: break;
     }
@@ -76,6 +84,12 @@ QVariant SlidesModel::data(const QModelIndex &index, int role) const
     case EnabledRole: return cue.isenabled() || !cue.actions_size();
     case TextRole: { auto *s = pro::slideOf(cue); return s ? pro::slideText(s->base_slide()) : QString(); }
     case NotesRole: { auto *s = pro::slideOf(cue); return s ? rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) : QString(); }
+    case ActionsRole: { // types of the attached actions, for the icons on the label bar
+        QStringList t;
+        for (const auto &a : cue.actions()) if (!a.has_slide()) if (const QString k = Actions::toMap(a)["type"].toString(); !t.contains(k)) t << k;
+        return t;
+    }
+    case AdvanceRole: return Actions::autoAdvanceSeconds(cue, doc->slide_show_duration());
     }
     return {};
 }
@@ -84,7 +98,7 @@ QHash<int, QByteArray> SlidesModel::roleNames() const
 {
     return {{CueRole, "cue"}, {NumberRole, "number"}, {GroupRole, "group"}, {GroupColorRole, "groupColor"},
             {LabelRole, "label"}, {LabelColorRole, "labelColor"}, {HotKeyRole, "hotKey"}, {TextRole, "text"},
-            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}};
+            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}, {ActionsRole, "actions"}, {AdvanceRole, "advance"}};
 }
 
 QVariantList SlidesModel::arrangements() const

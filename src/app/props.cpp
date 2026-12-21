@@ -1,6 +1,7 @@
 #include "props.h"
 #include "ctlconfig.h"
 #include "docstore.h"
+#include "mediaprobe.h"
 #include "prodoc.h"
 #include <QTimer>
 
@@ -208,8 +209,15 @@ void Props::show(const QString &uuid, double autoClear)
     int gen = m_active.value(id) + 1;
     m_active[id] = gen;
     auto *ps = propSlide(*m_doc.mutable_cues(i));
-    double secs = autoClear >= 0 ? autoClear : (ps->auto_clear_enabled() ? ps->auto_clear_duration() : 0);
-    if (secs > 0) QTimer::singleShot(int(secs * 1000), this, [this, id, gen] { if (m_active.value(id) == gen) hide(id); });
+    auto hideAfter = [this, id, gen](double secs) { if (secs > 0) QTimer::singleShot(int(secs * 1000), this, [this, id, gen] { if (m_active.value(id) == gen) hide(id); }); };
+    const double own = ps->auto_clear_enabled() ? ps->auto_clear_duration() : 0;
+    QString video;
+    if (autoClear == VideoLength)
+        for (const auto &e : ps->base_slide().elements())
+            if (const QString f = pro::resolveUrl(e.element().fill().media().url(), DocStore::instance()->mediaDirs()); AppController::isVideoFile(f)) video = f;
+    if (video.isEmpty()) hideAfter(autoClear >= 0 ? autoClear : own);
+    else MediaProbe::instance()->get(video, this, [hideAfter, own](const MediaProbe::Info &i) { hideAfter(i.ms > 0 ? i.ms / 1000.0 : own); });
+    emit shown(id, QString::fromStdString(m_doc.cues(i).name()));
     emit activeChanged();
     emit propsChanged();
 }

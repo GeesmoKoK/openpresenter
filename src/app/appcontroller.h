@@ -1,6 +1,10 @@
 #pragma once
+#include <QDateTime>
+#include <QDir>
+#include <QFileSystemWatcher>
 #include <QObject>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
 #include "prodoc.h"
 
@@ -24,10 +28,12 @@ class AppController : public QObject {
     // live state
     Q_PROPERTY(QString livePath READ livePath NOTIFY liveChanged)
     Q_PROPERTY(int liveCue READ liveCue NOTIFY liveChanged)
+    Q_PROPERTY(int liveRow READ liveRow NOTIFY liveChanged)   // position in play order: an arrangement may repeat a slide
     Q_PROPERTY(QString liveText READ liveText NOTIFY liveChanged)
     Q_PROPERTY(QString nextText READ nextText NOTIFY liveChanged)
     Q_PROPERTY(int nextCue READ nextCue NOTIFY liveChanged)
     Q_PROPERTY(QString liveNotes READ liveNotes NOTIFY liveChanged)
+    Q_PROPERTY(QString copyrightText READ copyrightText NOTIFY liveChanged)   // Settings > General > Copyright Display
     Q_PROPERTY(QString mediaSource READ mediaSource NOTIFY layersChanged)
     Q_PROPERTY(bool mediaIsVideo READ mediaIsVideo NOTIFY layersChanged)
     Q_PROPERTY(bool mediaLoop READ mediaLoop NOTIFY layersChanged)
@@ -60,8 +66,11 @@ public:
     QVariantList playlistItems() const;
     Q_INVOKABLE QString createPlaylist(const QString &name, bool folder = false, const QString &parentUuid = {});
     Q_INVOKABLE void renamePlaylist(const QString &uuid, const QString &name);
+    Q_INVOKABLE void setPlaylistHotKey(const QString &uuid, const QString &key);
     Q_INVOKABLE void deletePlaylist(const QString &uuid);
     Q_INVOKABLE void addToPlaylist(const QString &docPath, int index = -1, const QString &playlistUuid = {});
+    Q_INVOKABLE void addMediaToPlaylist(const QVariantList &files, int index = -1, const QString &playlistUuid = {});
+    Q_INVOKABLE void triggerItem(int index);         // media item: shows or plays it
     Q_INVOKABLE void addHeader(const QString &name, const QColor &color, int index = -1);
     Q_INVOKABLE void addPlaceholder(const QString &name, int index = -1);
     Q_INVOKABLE void removePlaylistItem(int index);
@@ -81,10 +90,12 @@ public:
 
     QString livePath() const { return m_livePath; }
     int liveCue() const { return m_liveCue; }
+    int liveRow() const { return m_liveCue < 0 ? -1 : m_liveRow; }
     QString liveText() const;
     QString nextText() const;
     int nextCue() const;
     QString liveNotes() const;
+    QString copyrightText() const;
     QString mediaSource() const { return m_mediaSource; }
     bool mediaIsVideo() const { return m_mediaIsVideo; }
     bool mediaLoop() const { return m_mediaLoop; }
@@ -93,8 +104,9 @@ public:
     bool outputsEnabled() const { return m_outputsEnabled; }
     void setOutputsEnabled(bool e) { m_outputsEnabled = e; emit layersChanged(); }
 
-    Q_INVOKABLE void trigger(const QString &path, int cue);
+    Q_INVOKABLE void trigger(const QString &path, int cue, int row = -1);
     Q_INVOKABLE void next();
+    void restart() { m_liveRow = -1; emit liveChanged(); }   // the next slide is the first one again
     Q_INVOKABLE void previous();
     Q_INVOKABLE void triggerMedia(const QString &file, bool loop = false);
     Q_INVOKABLE void triggerAudio(const QString &file);
@@ -104,6 +116,8 @@ public:
     Q_INVOKABLE void clearAudio();
     Q_INVOKABLE static bool isVideoFile(const QString &file);
     Q_INVOKABLE static bool isAudioFile(const QString &file);
+    Q_INVOKABLE static bool isImageFile(const QString &file);
+    Q_INVOKABLE static bool isMediaFile(const QString &f) { return isVideoFile(f) || isAudioFile(f) || isImageFile(f); }
     Q_INVOKABLE static QString toLocalFile(const QString &fileOrUrl);
 
 signals:
@@ -121,19 +135,26 @@ signals:
 private:
     explicit AppController(QObject *parent = nullptr);
     void loadPlaylists();
-    QString playlistFile() const;
+    QString playlistFile() const { return QDir(m_root).filePath("Playlists/Library"); }   // one document for all libraries
+    void setupRoot();
+    void watchFolders();
+    void foldersChanged();       // files added, changed or removed by another program
     rv::data::Playlist *findPlaylist(const QString &uuid, rv::data::Playlist *node = nullptr);
-    void runCueActions(const rv::data::Cue &cue);
     QVector<int> liveOrder() const;
+    int step(int dir) const;   // next enabled row in play order, or -1
     void playlistEdited();
 
     QString m_root, m_library;
+    QFileSystemWatcher m_watcher;
+    bool m_cueNext = false;     // a media item is selected and not shown yet: Next shows it
+    QTimer m_rescan;
+    QDateTime m_playlistTime;    // of the version in memory
     QVariantList m_documents;
     rv::data::PlaylistDocument m_playlists;
     QString m_playlist, m_selectedPath;
     int m_selectedItem = -1;
     QString m_livePath;
-    int m_liveCue = -1;
+    int m_liveCue = -1, m_liveRow = -1;
     QString m_mediaSource, m_audioSource, m_stageMessage;
     bool m_mediaIsVideo = false, m_mediaLoop = false, m_outputsEnabled = true;
 };

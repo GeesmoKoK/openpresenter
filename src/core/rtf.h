@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QString>
+#include "graphicsData.pb.h"
 
 class QTextDocument;
 
@@ -14,7 +15,24 @@ QString toPlainText(const QByteArray &rtf);
 QByteArray fromDocument(const QTextDocument *doc);
 // Replaces the text of an existing RTF keeping the style of its first run.
 QByteArray replaceText(const QByteArray &rtf, const QString &text);
-constexpr int PsFontName = 0x100001; // QTextFormat::UserProperty + 1
+// Whole text of an element: the RTF plus the per-range attributes it can't carry (capitalization, chords).
+void load(const rv::data::Graphics::Text &t, QTextDocument *doc);
+void store(const QTextDocument *doc, rv::data::Graphics::Text *t);
+// Changes only the characters that differ, so formats and chords of the rest stay where they are.
+void setPlainText(rv::data::Graphics::Text *t, const QString &text);
+
+// Format properties for what QTextFormat has no name for (QTextFormat::UserProperty + n).
+enum Property {
+    PsFontName = 0x100001,
+    Caps,                       // char: Graphics.Text.Attributes.Capitalization
+    UnderlineLook,              // char: style | pattern << 4 | by word << 8 (Graphics.Text.Attributes.Underline)
+    StrikeLook,                 // char: same
+    StrikeColor,                // char: QColor
+    Chord, ChordId,             // char: chord name; the id tells two equal neighbours apart
+    LineLead, LineMin, LineMax, // block: extra spacing / limits of the line height, slide units
+    TabInterval,                // block: default tab stop distance
+    ListMark,                   // block: marker text of a list paragraph
+};
 // A paint device with 72 dpi so that point sizes equal slide units.
 void setSlideMetrics(QTextDocument *doc);
 }

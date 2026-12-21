@@ -1,4 +1,5 @@
 #include "actions.h"
+#include <QScopeGuard>
 #include "appcontroller.h"
 #include "audiobin.h"
 #include "cleargroups.h"
@@ -6,6 +7,7 @@
 #include "macros.h"
 #include "mediaengine.h"
 #include "messages.h"
+#include "midi.h"
 #include "prodoc.h"
 #include "props.h"
 #include "screens.h"
@@ -48,7 +50,13 @@ QVariantMap Actions::toMap(const Action &a)
             m["type"] = "audio";
             m["sound"] = md.audio().audio_type() == AT::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND;
             m["loop"] = md.audio().playback_behavior() == AT::MediaType::PLAYBACK_BEHAVIOR_LOOP;
-        } else if (md.has_live_video()) m["type"] = "videoInput";
+        } else if (md.has_live_video()) {
+            m["type"] = "videoInput";
+            const auto &lv = md.element().live_video().live_video();
+            m["inputDevice"] = qs(lv.video_device().unique_id());
+            m["inputName"] = a.name().empty() ? qs(lv.video_device().name()) : qs(a.name());
+            m["inputIndex"] = lv.live_video_index();
+        }
         else {
             m["type"] = "media";
             m["foreground"] = md.layer_type() == AT::LAYER_TYPE_FOREGROUND;
@@ -161,10 +169,11 @@ Action Actions::fromMap(const QVariantMap &m)
         const auto beh = m.value("loop").toBool() ? AT::MediaType::PLAYBACK_BEHAVIOR_LOOP : AT::MediaType::PLAYBACK_BEHAVIOR_STOP;
         if (t == "audio") {
             md->mutable_audio()->set_audio_type(m.value("sound").toBool() ? AT::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND : AT::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_TUNE);
-            md->mutable_audio()->set_playback_behavior(beh);
+            if (m.value("loop").toBool() != (md->audio().playback_behavior() == AT::MediaType::PLAYBACK_BEHAVIOR_LOOP)) md->mutable_audio()->set_playback_behavior(beh);
         } else {
             md->set_layer_type(m.value("foreground").toBool() ? AT::LAYER_TYPE_FOREGROUND : AT::LAYER_TYPE_BACKGROUND);
-            if (AppController::isVideoFile(f)) md->mutable_video()->set_playback_behavior(beh);
+            // "loop" is a tick box here: leave Loop for Count / Time (Media Inspector) alone unless it changed
+            if (AppController::isVideoFile(f)) { if (!md->has_video() || m.value("loop").toBool() != (md->video().playback_behavior() == AT::MediaType::PLAYBACK_BEHAVIOR_LOOP)) md->mutable_video()->set_playback_behavior(beh); }
             else if (!md->has_video()) md->mutable_image();
         }
     } else if (t == "timer") {
@@ -248,7 +257,18 @@ Action Actions::fromMap(const QVariantMap &m)
         a.set_type(AT::ACTION_TYPE_CAPTURE);
         if (m.value("start").toBool()) a.mutable_capture()->mutable_start(); else a.mutable_capture()->mutable_stop();
     } else if (t == "audioInput") { a.set_type(AT::ACTION_TYPE_AUDIO_INPUT); a.mutable_audio_input()->set_index(m.value("index").toInt()); }
-    else if (t == "videoInput") { a.set_type(AT::ACTION_TYPE_MEDIA); a.mutable_media()->mutable_live_video(); }
+    else if (t == "videoInput") {
+        a.set_type(AT::ACTION_TYPE_MEDIA);
+        a.mutable_media()->mutable_live_video();
+        a.mutable_media()->set_layer_type(AT::LAYER_TYPE_INPUT);
+        auto *lv = a.mutable_media()->mutable_element()->mutable_live_video()->mutable_live_video();
+        if (m.contains("inputDevice") && qs(lv->video_device().unique_id()) != m["inputDevice"].toString()) {
+            lv->mutable_video_device()->set_unique_id(m["inputDevice"].toString().toStdString());
+            lv->mutable_video_device()->set_name(m["inputName"].toString().toStdString());
+            a.set_name(m["inputName"].toString().toStdString());
+        }
+        if (m.contains("inputIndex")) lv->set_live_video_index(m["inputIndex"].toInt());
+    }
     return a;
 }
 
@@ -263,7 +283,7 @@ QVariantList Actions::actionTypes()
             e("clear", tr("Clear"), tr("Layers")), e("clearGroup", tr("Clear Group"), tr("Layers")), e("prop", tr("Prop"), tr("Layers")),
             e("message", tr("Message"), tr("Layers")), e("mask", tr("Mask"), tr("Layers")), e("look", tr("Audience Look"), tr("Screens")),
             e("stageLayout", tr("Stage Layout"), tr("Screens")), e("timer", tr("Timer"), tr("Control")), e("macro", tr("Macro"), tr("Control")),
-            e("audioInput", tr("Audio Input"), tr("Control")), e("communication", tr("Communication (MIDI)"), tr("Control")),
+            e("communication", tr("Communication (MIDI)"), tr("Control")),
             e("capture", tr("Capture"), tr("Control"))};
 }
 
@@ -274,7 +294,7 @@ QVariantMap Actions::newAction(const QString &type)
     if (type == "timer") m["duration"] = "00:05:00";
     if (type == "capture") m["start"] = true;
     if (type == "transport") m["command"] = "play";
-    if (type == "communication") { m["noteOn"] = true; m["velocity"] = 127; }
+    if (type == "communication") { m["noteOn"] = true; m["velocity"] = 127; m["channel"] = 1; }
     return toMap(fromMap(m));
 }
 
@@ -282,6 +302,10 @@ QString Actions::describe(const QVariantMap &m)
 {
     const QString t = m.value("type").toString();
     const QString target = m.value("targetName").toString();
+    // kept in the file, but Ambón cannot run them
+    static const QHash<QString, QString> foreign = {{"audioInput", tr("Audio Input")}, {"background", tr("Background")}, {"multiScreen", tr("Multi Screen")},
+                                                    {"externalPresentation", tr("External Presentation")}, {"unknown", tr("Unknown Action")}};
+    if (foreign.contains(t)) return tr("%1 (not supported)").arg(foreign[t]);
     QString typeName = t;
     for (const auto &v : actionTypes()) if (v.toMap()["type"] == t) typeName = v.toMap()["name"].toString();
     static const QStringList timerOps = {tr("Start"), tr("Stop"), tr("Reset"), tr("Reset and Start"), tr("Stop and Reset"), tr("Increment")};
@@ -312,24 +336,50 @@ Actions::Actions(QObject *parent) : QObject(parent)
     connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue); scheduleAdvance(path, cue); });
     connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "all" || l == "slide") cancelAutoAdvance(); });
     m_advance.setSingleShot(true);
-    connect(&m_advance, &QTimer::timeout, this, [this] {
-        auto *app = AppController::instance();
-        auto *doc = DocStore::instance()->get(m_advancePath);
-        if (!doc || app->livePath() != m_advancePath || app->liveCue() != m_advanceCue) { cancelAutoAdvance(); return; }
-        QVector<int> order; QVector<bool> enabled;
-        for (const auto &r : pro::slidesInOrder(*doc)) { order << r.cueIndex; enabled << doc->cues(r.cueIndex).isenabled(); }
-        const auto &cue = doc->cues(m_advanceCue);
-        auto type = cue.completion_target_type() == rv::data::Cue::COMPLETION_TARGET_TYPE_NONE ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : cue.completion_target_type();
-        int explicitCue = -1;
-        for (int i = 0; i < doc->cues_size(); ++i) if (pro::uuid(doc->cues(i).uuid()) == pro::uuid(cue.completion_target_uuid())) explicitCue = i;
-        int target = autoAdvanceTarget(order, enabled, m_advanceCue, type, explicitCue);
-        cancelAutoAdvance();
-        if (target >= 0) app->trigger(m_advancePath, target);
-    });
+    connect(&m_advance, &QTimer::timeout, this, &Actions::advance);
+    connect(MediaEngine::instance(), &MediaEngine::mediaEnded, this, [this] { onMediaEnded(false); });
+    connect(MediaEngine::instance(), &MediaEngine::audioEnded, this, [this] { onMediaEnded(true); });
     m_advanceTick.setInterval(100);
     connect(&m_advanceTick, &QTimer::timeout, this, &Actions::autoAdvanceChanged);
     // make sure every show-controls module is alive (they listen to clears, startup macros, calendar)
     Timers::instance(); Messages::instance(); Props::instance(); Macros::instance(); ClearGroups::instance(); AudioPlaylists::instance(); CalendarSchedule::instance();
+}
+
+void Actions::advance()
+{
+    auto *app = AppController::instance();
+    auto *doc = DocStore::instance()->get(m_advancePath);
+    if (!doc || app->livePath() != m_advancePath || app->liveCue() != m_advanceCue) { cancelAutoAdvance(); return; }
+    QVector<int> order; QVector<bool> enabled;
+    for (const auto &r : pro::slidesInOrder(*doc)) { order << r.cueIndex; enabled << doc->cues(r.cueIndex).isenabled(); }
+    const auto &cue = doc->cues(m_advanceCue);
+    auto type = cue.completion_target_type() == rv::data::Cue::COMPLETION_TARGET_TYPE_NONE ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : cue.completion_target_type();
+    int explicitCue = -1;
+    for (int i = 0; i < doc->cues_size(); ++i) if (pro::uuid(doc->cues(i).uuid()) == pro::uuid(cue.completion_target_uuid())) explicitCue = i;
+    int target = autoAdvanceTarget(order, enabled, m_advanceCue, type, explicitCue);
+    cancelAutoAdvance();
+    if (target >= 0) app->trigger(m_advancePath, target);
+}
+
+// Cues that go on "after action": the end of the slide's own video or audio, whichever the cue names (or the first one).
+void Actions::onMediaEnded(bool audio)
+{
+    auto *app = AppController::instance();
+    auto *doc = DocStore::instance()->get(app->livePath());
+    if (!doc || app->liveCue() < 0 || app->liveCue() >= doc->cues_size()) return;
+    const auto &cue = doc->cues(app->liveCue());
+    using C = rv::data::Cue;
+    if (cue.completion_target_type() == C::COMPLETION_TARGET_TYPE_NONE || cue.completion_action_type() != C::COMPLETION_ACTION_TYPE_AFTER_ACTION) return;
+    const QString playing = QFileInfo(audio ? QUrl(app->audioSource()).toLocalFile() : QUrl(app->mediaSource()).toLocalFile()).fileName();
+    for (const auto &a : cue.actions()) {
+        if (!a.has_media() || !a.isenabled() || a.media().has_audio() != audio) continue;
+        if (cue.has_completion_action_uuid() && !cue.completion_action_uuid().string().empty() && pro::uuid(a.uuid()) != pro::uuid(cue.completion_action_uuid())) continue;
+        if (QFileInfo(pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs())).fileName() != playing) continue; // something else was playing
+        m_advancePath = app->livePath();
+        m_advanceCue = app->liveCue();
+        advance();
+        return;
+    }
 }
 
 double Actions::autoAdvanceSeconds(const rv::data::Cue &cue, double slideShowDuration)
@@ -437,12 +487,13 @@ void Actions::runNow(const Action &a)
 {
     const QVariantMap m = toMap(a);
     const QString t = m["type"].toString();
+    ++m_busy;
+    const auto done = qScopeGuard([this] { --m_busy; });
     emit actionRun(m);
     auto *app = AppController::instance();
     if (t == "audio") AudioPlaylists::instance()->playAction(a);
     else if (t == "media") {
-        QString f = m["file"].toString();
-        if (!f.isEmpty() && QFileInfo::exists(f)) app->triggerMedia(f, m["loop"].toBool());
+        if (QFileInfo::exists(m["file"].toString())) MediaEngine::instance()->playCue(a);
     } else if (t == "timer") {
         auto *timers = Timers::instance();
         const QString id = timers->resolve(a.timer().timer_identification());
@@ -464,7 +515,7 @@ void Actions::runNow(const Action &a)
         if (a.prop().has_clear()) props->hide(id);
         else {
             const auto &tr = a.prop().trigger();
-            props->show(id, tr.auto_clear_enabled() && !tr.auto_clear_follows_prop_duration() ? tr.auto_clear_duration() : -1);
+            props->show(id, !tr.auto_clear_enabled() ? Props::OwnAutoClear : tr.auto_clear_follows_prop_duration() ? Props::VideoLength : tr.auto_clear_duration());
         }
     } else if (t == "message") Messages::instance()->show(Messages::instance()->resolve(a.message().message_identificaton()), a.message().content());
     else if (t == "macro") {
@@ -502,6 +553,8 @@ void Actions::runNow(const Action &a)
         if (m["command"] == "play") { if (!me->playing()) me->togglePlay("media"); }
         else if (m["command"] == "pause") { if (me->playing()) me->togglePlay("media"); }
         else me->seek("media", qint64(m["time"].toDouble() * 1000));
+    } else if (t == "communication") {
+        midi::send(m["targetName"].toString(), midi::note(m["noteOn"].toBool(), m["channel"].toInt(), m["note"].toInt(), m["velocity"].toInt()));
     } else if (t == "slide" || t == "propSlide") {
         // the slide itself is shown by AppController
     } else emit externalAction(t == "presentation" ? "announcementsPresentation" : t, m);
@@ -537,21 +590,29 @@ void Actions::setSlideActions(const QString &path, int cue, const QVariantList &
     saveCue(path);
 }
 
+void Actions::addToSlide(const QString &path, int cue, const QString &type)
+{
+    setSlideActions(path, cue, slideActions(path, cue) << newAction(type));
+}
+
+QVariantList Actions::midiDevices() { return midi::devices(); }
+
 QVariantMap Actions::goToNext(const QString &path, int cue) const
 {
     auto *c = cueAt(path, cue);
     if (!c) return {};
     const auto t = c->completion_target_type();
-    return {{"seconds", autoAdvanceSeconds(*c, 0)}, {"target", t == rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST ? "first" : t == rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM ? "random" : "next"}};
+    return {{"seconds", autoAdvanceSeconds(*c, 0)}, {"afterMedia", t != rv::data::Cue::COMPLETION_TARGET_TYPE_NONE && c->completion_action_type() == rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_ACTION}, {"target", t == rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST ? "first" : t == rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM ? "random" : "next"}};
 }
 
-void Actions::setGoToNext(const QString &path, int cue, double seconds, const QString &target)
+void Actions::setGoToNext(const QString &path, int cue, double seconds, const QString &target, bool afterMedia)
 {
     auto *c = cueAt(path, cue);
     if (!c) return;
-    if (seconds > 0) {
+    if (seconds > 0 || afterMedia) {
         c->set_completion_target_type(target == "first" ? rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST : target == "random" ? rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM : rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT);
-        c->set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_TIME);
+        c->set_completion_action_type(afterMedia ? rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_ACTION : rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_TIME);
+        c->clear_completion_action_uuid();
         c->set_completion_time(seconds);
     } else {
         c->set_completion_target_type(rv::data::Cue::COMPLETION_TARGET_TYPE_NONE);

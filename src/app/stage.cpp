@@ -1,8 +1,12 @@
 #include "stage.h"
+#include "actions.h"
+#include "timeline.h"
+#include "capture.h"
 #include "appcontroller.h"
 #include "docstore.h"
 #include "mediaengine.h"
 #include "rtf.h"
+#include "themedoc.h"
 #include "renderer.h"
 #include "screens.h"
 #include "timers.h"
@@ -57,7 +61,7 @@ static const struct { const char *kind, *label; } kKinds[] = {
     {"slideLabel", "Slide Label"}, {"slideCount", "Slide Count"}, {"presentation", "Presentation Name"},
     {"playlistItem", "Playlist Item"}, {"nextPlaylistItem", "Next Playlist Item"}, {"arrangement", "Group / Arrangement Strip"},
     {"ccli", "CCLI"}, {"chordChart", "Chord Chart"}, {"autoAdvance", "Auto Advance Time Remaining"},
-    {"captureStatus", "Capture Status"}, {"timecode", "Timecode"}, {"screen", "Screen Preview"},
+    {"captureStatus", "Capture Status"}, {"captureColor", "Capture Status Color"}, {"playbackMarker", "Next Playback Marker"}, {"timecode", "Timecode"}, {"screen", "Screen Preview"},
     {"text", "Text"}, {"shape", "Shape"},
 };
 
@@ -98,6 +102,12 @@ static Slide::Element makeObject(const QString &kind, QRectF r, double fontSize 
     else if (kind == "chordChart") dl->mutable_chord_chart();
     else if (kind == "autoAdvance") dl->mutable_auto_advance_time_remaining();
     else if (kind == "captureStatus") dl->mutable_capture_status_text();
+    else if (kind == "captureColor") { dl->mutable_capture_status_color(); se.mutable_element()->clear_text(); }
+    else if (kind == "playbackMarker") {
+        dl->mutable_playback_marker_text()->mutable_identifier()->set_type(DL::PlaybackMarkerIdentifier::PLAYBACK_MARKER_IDENTIFIER_NEXT);
+        dl->mutable_playback_marker_text()->mutable_name();
+        dl->mutable_playback_marker_text()->set_should_use_marker_color(true);
+    }
     else if (kind == "timecode") dl->mutable_timecode_text();
     else if (kind == "screen") { dl->mutable_output_screen(); se.mutable_element()->clear_text(); }
     else se.clear_data_links();
@@ -130,6 +140,8 @@ QString StageLayouts::kindOf(const Slide::Element &e)
         case DL::kChordChart: case DL::kChordProChart: return "chordChart";
         case DL::kAutoAdvanceTimeRemaining: return "autoAdvance";
         case DL::kCaptureStatusText: return "captureStatus";
+        case DL::kCaptureStatusColor: return "captureColor";
+        case DL::kPlaybackMarkerText: return "playbackMarker";
         case DL::kTimecodeText: return "timecode";
         case DL::kOutputScreen: return "screen";
         case DL::kPresentationNotes: return "presentationNotes";
@@ -309,7 +321,9 @@ QVariantList StageLayouts::elements(const QString &layoutUuid) const
         }
         for (const auto &dl : se.data_links()) {
             if (dl.has_stage_message()) { m["flash"] = dl.stage_message().should_flash(); m["flashColor"] = pro::color(dl.stage_message().flash_color()); }
-            if (dl.has_timer_text()) m["timer"] = QString::fromStdString(dl.timer_text().timer_name());
+            if (dl.has_timer_text()) { m["timer"] = QString::fromStdString(dl.timer_text().timer_name()); m["triggers"] = timermath::triggersText(dl.timer_text().color_triggers()); }
+            if (dl.has_video_countdown()) m["triggers"] = timermath::triggersText(dl.video_countdown().color_triggers());
+            if (dl.has_audio_countdown()) m["triggers"] = timermath::triggersText(dl.audio_countdown().color_triggers());
             if (dl.has_clock_text()) m["format"] = QString::fromStdString(dl.clock_text().clock_format_string());
             if (dl.has_output_screen()) m["screen"] = pro::uuid(dl.output_screen().screen_id());
         }
@@ -378,6 +392,12 @@ void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &k
         const QString id = Timers::instance()->uuidByName(v.toString());
         if (!id.isEmpty()) t->mutable_timer_uuid()->set_string(id.toStdString()); else t->clear_timer_uuid();
     }
+    else if (key == "triggers") {
+        for (auto &dl : *se->mutable_data_links())
+            if (dl.has_timer_text()) timermath::parseTriggers(v.toString(), dl.mutable_timer_text()->mutable_color_triggers());
+            else if (dl.has_video_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_video_countdown()->mutable_color_triggers());
+            else if (dl.has_audio_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_audio_countdown()->mutable_color_triggers());
+    }
     else if (key == "format") link(&DL::has_clock_text, &DL::mutable_clock_text)->set_clock_format_string(v.toString().toStdString());
     else if (key == "screen") {
         auto *o = link(&DL::has_output_screen, &DL::mutable_output_screen);
@@ -427,12 +447,13 @@ QString mmss(double sec)
                      : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QChar('0'));
 }
 
-QString timerText(const DL::TimerText &t)
+QString timerText(const DL::TimerText &t, QColor *color)
 {
     auto *timers = Timers::instance();
     QString id = t.has_timer_uuid() ? pro::uuid(t.timer_uuid()) : QString();
     if (!timers->find(id)) id = timers->uuidByName(QString::fromStdString(t.timer_name()));
     if (id.isEmpty()) return {};
+    *color = timermath::triggerColor(t.color_triggers(), timers->seconds(id), timermath::isCountdown(timers->find(id)->configuration()));
     return t.has_timer_format() ? timers->text(id, t.timer_format()) : timers->text(id);
 }
 
@@ -469,7 +490,7 @@ bool visible(const DL::VisibilityLink &v)
             default: ok = !timers->isRunning(id); break;
             }
         } else if (c.has_capture_session_visibility()) {
-            ok = c.capture_session_visibility().visibility_criterion() != 0; // capture never active (yet)
+            ok = (c.capture_session_visibility().visibility_criterion() == 0) == Capture::instance()->active();
         }
         pass += ok;
     }
@@ -496,6 +517,7 @@ StageView::StageView(QQuickItem *parent) : QQuickPaintedItem(parent)
     connect(AppController::instance(), &AppController::stageMessageChanged, this, up);
     connect(StageLayouts::instance(), &StageLayouts::changed, this, up);
     connect(DocStore::instance(), &DocStore::documentChanged, this, up);
+    connect(Capture::instance(), &Capture::stateChanged, this, up);
 }
 
 QRectF StageView::contentRect() const
@@ -531,6 +553,7 @@ void StageView::paint(QPainter *p)
         const QString kind = StageLayouts::kindOf(se);
         auto *e = se.mutable_element();
         QString text;
+        QColor color;    // of a passed Color Trigger
         bool replace = true;
         const auto *dl = se.data_links_size() ? &se.data_links(0) : nullptr;
         for (const auto &d : se.data_links()) if (!d.has_visibility_link()) { dl = &d; break; }
@@ -543,7 +566,7 @@ void StageView::paint(QPainter *p)
             const QString f = QString::fromStdString(dl->clock_text().clock_format_string());
             text = f.isEmpty() ? Timers::instance()->clockText() : QTime::currentTime().toString(QString(f).replace("a", "AP"));
         }
-        else if (kind == "timer") text = timerText(dl->timer_text());
+        else if (kind == "timer") text = timerText(dl->timer_text(), &color);
         else if (kind == "stageMessage") {
             text = app->property("stageMessage").toString();
             const auto &m = dl->stage_message();
@@ -551,6 +574,8 @@ void StageView::paint(QPainter *p)
         }
         else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? mmss((me->duration() - me->position()) / 1000.0) : QString();
         else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? mmss((me->audioDuration() - me->audioPosition()) / 1000.0) : QString();
+        if (kind == "videoCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->video_countdown().color_triggers(), (me->duration() - me->position()) / 1000.0, true);
+        else if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->audioDuration() - me->audioPosition()) / 1000.0, true);
         else if (kind == "groupName" && li.pos >= 0) text = li.order[li.pos].groupName;
         else if (kind == "nextGroupName" && li.pos >= 0) {
             const bool nextSlide = dl->group_name().groupsource() == DL::GROUP_SOURCE_TYPE_NEXT_SLIDE;
@@ -585,15 +610,60 @@ void StageView::paint(QPainter *p)
                                c.copyright_year() ? QStringLiteral("© %1 %2").arg(c.copyright_year()).arg(QString::fromStdString(c.publisher())) : QString(),
                                c.song_number() ? QStringLiteral("CCLI Song #%1").arg(c.song_number()) : QString()}.filter(QRegularExpression(".")).join('\n');
         }
-        else if (kind == "chordChart") text = slideTextOf(li.path, li.cue, false);
-        else if (kind == "captureStatus") text = tr("Not Capturing");
+        else if (kind == "chordChart") {   // the words of the slide with their chords; an image chart is painted over them
+            const auto *cur = DocStore::instance()->slide(li.path, li.cue);
+            for (int j = 0; cur && e->has_text() && j < cur->base_slide().elements_size(); ++j) {
+                const auto &t = cur->base_slide().elements(j).element().text();
+                if (rtf::toPlainText(QByteArray::fromStdString(t.rtf_data())).trimmed().isEmpty()) continue;
+                theme::restyle(e->mutable_text(), t);
+                auto *look = e->mutable_text()->mutable_chord_pro();
+                if (!look->has_color()) { if (t.chord_pro().has_color()) *look->mutable_color() = t.chord_pro().color(); else pro::setColor(look->mutable_color(), QColor("#FDC208")); }
+                if (!look->enabled()) look->set_notation(t.chord_pro().notation());
+                look->set_enabled(true);
+                replace = false;
+                break;
+            }
+            const QString file = li.doc ? pro::resolveUrl(li.doc->chord_chart(), DocStore::instance()->mediaDirs()) : QString();
+            if (!file.isEmpty() && !DocStore::instance()->image(file).isNull()) { extras.prepend({map(e->bounds()), kind, li.cue}); if (e->has_text()) e->clear_text(); replace = false; }
+        }
+        else if (kind == "captureStatus") {
+            const auto *cap = Capture::instance();
+            bool elapsed = false;
+            for (const auto &dl : se.data_links()) elapsed = elapsed || dl.capture_status_text().has_elapsed_time();
+            text = elapsed ? cap->elapsedText() : cap->active() ? tr("Capturing") : tr("Not Capturing");
+        }
+        else if (kind == "autoAdvance") { const double left = Actions::instance()->autoAdvanceRemaining(); text = left >= 0 ? mmss(std::ceil(left)) : QString(); }
+        else if (kind == "timecode") {
+            const QVariantMap t = Timeline::instance()->state(li.path);   // the live presentation's timeline
+            const double sec = t["offset"].toDouble() + t["position"].toDouble();
+            text = t["timecode"].toBool() ? QTime(0, 0).addMSecs(int(std::fmod(sec, 86400) * 1000)).toString("HH:mm:ss") + QString(":%1").arg(int(std::fmod(sec, 1) * 30), 2, 10, QChar('0')) : QString();
+        }
+        else if (kind == "captureColor") { replace = false; e->mutable_fill()->set_enable(true); pro::setColor(e->mutable_fill()->mutable_color(), Capture::instance()->statusColor()); }
+        else if (kind == "playbackMarker") {
+            const auto &mt = dl->playback_marker_text();
+            using ID = DL::PlaybackMarkerIdentifier;
+            const auto &id = mt.identifier();
+            const double pos = me->position() / 1000.0;
+            QVariantMap mk;
+            const QVariantList marks = id.destination() == ID::PLAYBACK_MARKER_DESTINATION_PRESENTATION ? me->current().value("markers").toList() : QVariantList();
+            for (const auto &v : marks) {      // sorted by time
+                const QVariantMap m = v.toMap();
+                const double at = m["time"].toDouble();
+                if (id.type() == ID::PLAYBACK_MARKER_IDENTIFIER_FIRST) { mk = m; break; }
+                if (id.type() == ID::PLAYBACK_MARKER_IDENTIFIER_LAST || (id.type() == ID::PLAYBACK_MARKER_IDENTIFIER_PREVIOUS && at <= pos)) mk = m;
+                if ((id.type() == ID::PLAYBACK_MARKER_IDENTIFIER_NEXT && at > pos) || (id.type() == ID::PLAYBACK_MARKER_IDENTIFIER_NAME && m["name"].toString().toStdString() == id.name())) { mk = m; break; }
+            }
+            if (!mk.isEmpty()) text = mt.has_time() ? mmss(std::abs(mk["time"].toDouble() - pos)) : mk["name"].toString();
+            if (mt.should_use_marker_color() && !mk.isEmpty()) color = mk["color"].value<QColor>();
+        }
         else if (kind == "arrangement" || kind == "screen") { extras.prepend({map(e->bounds()), kind, -1}); replace = false; }
         else if (kind == "keyValue") replace = false;
         else if (kind == "text" || kind == "shape") replace = false;
         if (replace && m_editing && text.isEmpty()) text = QString::fromStdString(e->name());
         if (replace && e->has_text()) e->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(e->text().rtf_data()), text).toStdString());
+        if (color.isValid() && e->has_text()) styleText(e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setForeground(color); });
     }
-    render::Context ctx = DocStore::instance()->renderContext();
+    render::Context ctx = DocStore::instance()->renderContext(li.path);
     render::paintSlide(p, target, s, ctx);
 
     for (const auto &x : extras) {
@@ -610,6 +680,11 @@ void StageView::paint(QPainter *p)
             }
             p->setPen(QPen(x.kind == "currentSlide" ? QColor("#F5A623") : QColor("#555"), 2));
             p->drawRect(x.r.adjusted(1, 1, -1, -1));
+        } else if (x.kind == "chordChart") {
+            const QImage img = DocStore::instance()->image(pro::resolveUrl(li.doc->chord_chart(), DocStore::instance()->mediaDirs()));
+            const QSizeF s = QSizeF(img.size()).scaled(x.r.size(), Qt::KeepAspectRatio);
+            p->setRenderHint(QPainter::SmoothPixmapTransform);
+            p->drawImage(QRectF(x.r.center() - QPointF(s.width() / 2, s.height() / 2), s), img);
         } else if (x.kind == "arrangement" && !li.order.isEmpty()) {
             // one chip per group run; the live one highlighted
             struct Run { QString name; QColor color; bool live; };

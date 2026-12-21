@@ -70,6 +70,7 @@ public:
 signals:
     void messagesChanged();
     void activeChanged();
+    void shown(const QString &uuid, const QString &name);   // timeline recording
 
 private:
     explicit Messages(QObject *parent = nullptr);

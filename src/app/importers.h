@@ -1,6 +1,7 @@
 #pragma once
 #include <QColor>
 #include <QObject>
+#include <QUrl>
 #include <QQmlEngine>
 #include <QVariantList>
 #include <functional>
@@ -15,7 +16,7 @@ using ColorFor = std::function<QColor(const QString &groupName)>;
 bool fromPro6(const QByteArray &xml, const QString &name, rv::data::Presentation &out);
 // "[Chorus]" lines start a group, blank lines split slides.
 rv::data::Presentation fromText(const QString &name, const QString &text, const ColorFor &colorFor = {});
-bool fromPptx(const QByteArray &zipData, const QString &name, rv::data::Presentation &out);
+bool fromPptx(const QByteArray &zipData, const QString &name, rv::data::Presentation &out, const QString &mediaDir = {});   // pictures are written to mediaDir (none if empty)
 
 QString reflowText(const rv::data::Presentation &p);
 // Reuses existing cues in order (keeping their formatting), clones the last one for extra
@@ -68,6 +69,8 @@ public:
     Q_INVOKABLE bool exportText(const QString &path, const QString &dest);
     Q_INVOKABLE QVariantMap exportPlaylist(const QString &uuid, const QString &dest, const QString &outside = "ask");
     Q_INVOKABLE int exportLibrary(const QString &library, const QString &destDir);
+    // suggested file for a Save dialog: <Documents>/<name of the presentation>.<extension>
+    Q_INVOKABLE static QUrl saveUrl(const QString &path, const QString &extension);
     // reflow
     Q_INVOKABLE QString reflowText(const QString &path);
     Q_INVOKABLE void applyReflow(const QString &path, const QString &text);
@@ -95,5 +98,6 @@ signals:
     void importFailed(const QStringList &files);
 
 private:
+    static void makeRoom(const QString &name);
     QString finishImport(rv::data::Presentation &p, const QString &name);
 };

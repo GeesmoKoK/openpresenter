@@ -206,7 +206,7 @@ ScreensToolWindow {
                 ColumnLayout {
                     id: opts
                     Layout.fillWidth: true
-                    visible: win.el && ["stageMessage", "timer", "clock", "screen"].indexOf(win.el.kind) >= 0
+                    visible: win.el && ["stageMessage", "timer", "clock", "screen", "videoCountdown", "audioCountdown"].indexOf(win.el.kind) >= 0
                     ScreensField { visible: win.el && win.el.kind === "stageMessage"; label: qsTr("Flash"); CheckBox { checked: win.el ? !!win.el.flash : false; onToggled: win.set("flash", checked) } }
                     ScreensField {
                         visible: win.el && win.el.kind === "stageMessage"; label: qsTr("Flash Color")
@@ -220,6 +220,8 @@ ScreensToolWindow {
                                    currentIndex: win.el ? win.timers.findIndex(t => t.name === win.el.timer) + 1 : 0
                                    onActivated: (i) => win.set("timer", i > 0 ? win.timers[i - 1].name : "") }
                     }
+                    ScreensField { visible: win.el && ["timer", "videoCountdown", "audioCountdown"].indexOf(win.el.kind) >= 0; label: qsTr("Color Triggers")
+                        TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "1:00 yellow, 0:10 red"; text: win.el ? win.el.triggers || "" : ""; onEditingFinished: win.set("triggers", text) } }
                     ScreensField { visible: win.el && win.el.kind === "clock"; label: qsTr("Format"); TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "h:mm:ss AP"; text: win.el ? win.el.format || "" : ""; onEditingFinished: win.set("format", text) } }
                     ScreensField {
                         visible: win.el && win.el.kind === "screen"; label: qsTr("Screen")

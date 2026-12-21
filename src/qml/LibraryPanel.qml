@@ -25,6 +25,21 @@ Rectangle {
     readonly property string appPlaylist: App.currentPlaylist
     onAppPlaylistChanged: selection = appPlaylist ? "playlist:" + appPlaylist : "library:" + App.currentLibrary
     function selectPlaylist(uuid) { App.currentPlaylist = uuid; selection = "playlist:" + uuid }
+    // media files or a Media Bin cue dropped on a playlist become media items; false: something else
+    function dropMedia(d, index) {
+        const bin = d.formats.indexOf("application/x-ambon-media") >= 0
+        const files = bin ? [MediaPlaylists.items[Number(d.getDataAsString("application/x-ambon-media"))].file]
+                          : d.hasUrls ? d.urls.map(String).filter(u => App.isMediaFile(u)) : []
+        if (!files.length) return bin
+        if (root.playlistMode) App.addMediaToPlaylist(files, index)
+        return bin || files.length === d.urls.length
+    }
+    function reveal(path) {   // Presentation > Reveal in Library
+        const lib = path.split("/").slice(-2, -1)[0]
+        if (App.libraries.indexOf(lib) < 0) return
+        App.currentLibrary = lib; selection = "library:" + lib; App.selectedPath = path
+        Qt.callLater(() => detail.positionViewAtIndex(libraryModel.findIndex(d => d.path === path), ListView.Contain))
+    }
     function rename(title, text, fn) { renameDialog.title = title; renameField.text = text; renameDialog.apply = fn; renameDialog.open() }
     function fail(text) { errorText.text = text; errorDialog.open() }
     function fmtDate(d) { return d ? Qt.formatDate(d, Locale.ShortFormat) : "" }
@@ -259,7 +274,7 @@ Rectangle {
                         Icon {
                             id: dic
                             visible: !drow.isHeader
-                            name: modelData.kind === "placeholder" ? "placeholder" : modelData.missing ? "warning" : modelData.kind === "cue" ? "media" : "doc"
+                            name: modelData.kind === "placeholder" ? "placeholder" : modelData.missing ? "warning" : modelData.kind === "cue" ? (/\.(mp3|wav|aac|m4a|flac|ogg|aiff?|wma|opus)$/i.test(modelData.file || "") ? "audio" : "media") : "doc"
                             size: 14; x: 16; anchors.verticalCenter: parent.verticalCenter
                             color: modelData.missing ? Theme.warn : drow.sel ? "white" : drow.live ? Theme.live : Theme.textDim
                         }
@@ -298,14 +313,16 @@ Rectangle {
                                 itemMenu.arrangement = modelData.arrangement || ""
                                 itemMenu.popup()
                             }
-                            onDoubleClicked: if (drow.isHeader || modelData.kind === "placeholder") root.rename(qsTr("Rename"), modelData.name, t => { App.removePlaylistItem(index); drow.isHeader ? App.addHeader(t, modelData.color, index) : App.addPlaceholder(t, index) })
+                            onDoubleClicked: if (modelData.kind === "cue") App.triggerItem(index)
+                                             else if (drow.isHeader || modelData.kind === "placeholder") root.rename(qsTr("Rename"), modelData.name, t => { App.removePlaylistItem(index); drow.isHeader ? App.addHeader(t, modelData.color, index) : App.addPlaceholder(t, index) })
                         }
                         DropArea {
                             id: rowDrop
                             anchors.fill: parent
                             enabled: root.playlistMode
-                            keys: ["doc", "item"]
+                            keys: ["doc", "item", "text/uri-list", "application/x-ambon-media"]
                             onDropped: (d) => {
+                                if (root.dropMedia(d, index)) return
                                 if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, d.source.payload < index ? index - 1 : index)
                                 else App.addToPlaylist(d.source.payload, index)
                             }
@@ -315,8 +332,9 @@ Rectangle {
                     DropArea {
                         anchors.left: parent.left; anchors.right: parent.right
                         y: detail.contentHeight; height: Math.max(Theme.rowHeight, detail.height - detail.contentHeight)
-                        keys: ["doc", "item", "text/uri-list"]
+                        keys: ["doc", "item", "text/uri-list", "application/x-ambon-media"]
                         onDropped: (d) => {
+                            if (root.dropMedia(d, -1)) return
                             if (d.hasUrls) { LibraryOps.importFiles(d.urls.map(String), root.playlistMode); return }
                             if (!root.playlistMode) return
                             if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, App.playlistItems.length - 1)
@@ -372,6 +390,7 @@ Rectangle {
         MenuItem { text: qsTr("New Header"); onTriggered: App.addHeader(qsTr("Header"), "#5164E1", App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }
         MenuItem { text: qsTr("New Placeholder"); onTriggered: App.addPlaceholder(qsTr("Placeholder"), App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }
         MenuItem { text: qsTr("Add Presentation…"); onTriggered: porter.importFiles(true) }
+        MenuItem { text: qsTr("Add Media…"); onTriggered: porter.addMedia() }
     }
     Menu {
         id: libraryMenu
@@ -390,6 +409,7 @@ Rectangle {
         MenuItem { text: qsTr("New Folder"); visible: playlistMenu.folder; height: visible ? implicitHeight : 0
                    onTriggered: App.createPlaylist(qsTr("New Folder"), true, playlistMenu.uuid) }
         MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Playlist"), playlistMenu.name, t => App.renamePlaylist(playlistMenu.uuid, t)) }
+        MenuItem { text: qsTr("Hot Key…"); enabled: !playlistMenu.folder; onTriggered: hotKeys.ask(playlistMenu.name, (App.playlists.find(p => p.uuid === playlistMenu.uuid) || {}).hotKey || "", (k) => App.setPlaylistHotKey(playlistMenu.uuid, k)) }
         MenuItem { text: qsTr("Duplicate"); onTriggered: LibraryOps.duplicatePlaylist(playlistMenu.uuid) }
         MenuItem { text: qsTr("Delete"); onTriggered: App.deletePlaylist(playlistMenu.uuid) }
         Menu {
@@ -434,11 +454,12 @@ Rectangle {
             MenuItem { text: qsTr("Announcements"); checkable: true; checked: itemMenu.announcements; onTriggered: LibraryOps.setItemDestination(itemMenu.index, true) }
         }
         MenuSeparator {}
+        MenuItem { text: qsTr("Play"); visible: itemMenu.kind === "cue"; height: visible ? implicitHeight : 0; onTriggered: App.triggerItem(itemMenu.index) }
         MenuItem { text: qsTr("Rename"); enabled: itemMenu.isPres
                    onTriggered: root.rename(qsTr("Rename Presentation"), itemMenu.name, t => App.renamePresentation(itemMenu.path, t)) }
         MenuItem { text: qsTr("Duplicate"); enabled: itemMenu.isPres; onTriggered: App.duplicatePresentation(itemMenu.path) }
         MenuItem { text: qsTr("Reveal in Library"); enabled: itemMenu.isPres && root.playlistMode
-                   onTriggered: { const lib = itemMenu.path.split("/").slice(-2, -1)[0]; App.currentLibrary = lib; root.selection = "library:" + lib; App.selectedPath = itemMenu.path } }
+                   onTriggered: root.reveal(itemMenu.path) }
         MenuItem { text: qsTr("Reveal in File Manager"); enabled: itemMenu.isPres; onTriggered: LibraryOps.reveal(itemMenu.path) }
         MenuItem { text: root.playlistMode ? qsTr("Remove from Playlist") : qsTr("Delete")
                    onTriggered: {

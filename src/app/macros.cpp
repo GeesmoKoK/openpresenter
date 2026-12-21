@@ -1,5 +1,6 @@
 #include "macros.h"
 #include "actions.h"
+#include "settings.h"
 #include "ctlconfig.h"
 #include "prodoc.h"
 #include <QTimer>
@@ -15,6 +16,7 @@ Macros::Macros(QObject *parent) : QObject(parent)
     ctl::load("Macros", m_doc);
     // Trigger on Startup
     QTimer::singleShot(1500, this, [this] {
+        if (Prefs::instance()->value("advanced/suppressAutoStart").toBool()) return;
         for (const auto &m : m_doc.macros()) if (m.trigger_on_startup()) trigger(pro::uuid(m.uuid()));
     });
 }

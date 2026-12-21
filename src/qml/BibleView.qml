@@ -9,7 +9,9 @@ import Ambon
 Rectangle {
     id: root
     color: Theme.window
-    property var opts: ({ versesPerSlide: 1, verseNumbers: true, reference: "each", translation: true })
+    property var opts: Object.assign({ versesPerSlide: 1, verseNumbers: true, reference: "each", translation: true, redLetters: true, secondary: [], theme: "" }, Bibles.savedOptions())
+    readonly property string mainAbbreviation: (Bibles.translations[Bibles.current] || {}).abbreviation || ""
+    function toggleSecondary(a) { const l = (opts.secondary || []).slice(); const i = l.indexOf(a); if (i >= 0) l.splice(i, 1); else l.push(a); setOpt("secondary", l) }
     property var results: []
 
     function go(text) {
@@ -43,9 +45,18 @@ Rectangle {
                         Text { id: ab; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.abbreviation; color: Theme.textDim; font.pixelSize: Theme.tiny }
                         MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     onClicked: (m) => { Bibles.current = index; if (m.button === Qt.RightButton) { transMenu.index = index; transMenu.popup() } } }
+                        // "+": also on the slides, under the main translation
+                        ToolButtonPP {
+                            anchors.right: ab.left; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                            readonly property bool on: (root.opts.secondary || []).indexOf(modelData.abbreviation) >= 0
+                            visible: index !== Bibles.current && (on || tma.containsMouse || hovered)
+                            iconName: on ? "check" : "plus"; showLabel: false; implicitWidth: 22; implicitHeight: 20
+                            onClicked: root.toggleSecondary(modelData.abbreviation)
+                            ToolTip.text: on ? qsTr("Remove from the slides") : qsTr("Add to the slides as a second translation")
+                        }
                     }
                     Text { anchors.centerIn: parent; width: parent.width - 20; visible: transList.count === 0; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
-                           text: qsTr("No Bibles installed.\nImport a Zefania XML, OSIS XML or JSON Bible."); color: Theme.textDim; font.pixelSize: Theme.small }
+                           text: qsTr("No Bibles installed.\nImport a Zefania XML, OSIS XML, USFM (files or .zip) or JSON Bible."); color: Theme.textDim; font.pixelSize: Theme.small }
                 }
                 Rectangle {
                     Layout.fillWidth: true; Layout.preferredHeight: Theme.footerHeight; color: Theme.toolbar
@@ -165,10 +176,23 @@ Rectangle {
             Label { text: qsTr("Slide Options"); font.bold: true; color: Theme.text }
             RowLayout {
                 Label { text: qsTr("Verses per slide"); color: Theme.text }
-                SpinBox { from: 1; to: 20; value: root.opts.versesPerSlide; onValueModified: root.setOpt("versesPerSlide", value) }
+                SpinBox { from: 1; to: 20; enabled: !(root.opts.secondary || []).length; value: root.opts.versesPerSlide; onValueModified: root.setOpt("versesPerSlide", value) }
             }
             CheckBox { text: qsTr("Show Verse Numbers"); checked: root.opts.verseNumbers; onToggled: root.setOpt("verseNumbers", checked) }
             CheckBox { text: qsTr("Display Translation"); checked: root.opts.translation; onToggled: root.setOpt("translation", checked) }
+            CheckBox { text: qsTr("Preserve Font Color (words of Jesus in red)"); checked: root.opts.redLetters; onToggled: root.setOpt("redLetters", checked) }
+            RowLayout {
+                Label { text: qsTr("Theme"); color: Theme.text }
+                ComboBox {
+                    objectName: "bibleTheme"
+                    Layout.preferredWidth: 220
+                    readonly property var choices: [{ id: "", name: qsTr("None") }].concat(...Themes.themes.map(t => t.slides.map((s, i) => ({ id: t.path + "#" + i, name: t.name + " ▸ " + (s || (i + 1)) }))))
+                    model: choices.map(c => c.name)
+                    currentIndex: Math.max(0, choices.findIndex(c => c.id === root.opts.theme))
+                    onActivated: (i) => root.setOpt("theme", choices[i].id)
+                    ToolTip.visible: hovered; ToolTip.text: qsTr("Its text boxes take the translations in order; one with “reference” in its name takes the reference")
+                }
+            }
             Label { text: qsTr("References"); color: Theme.textDim }
             Repeater {
                 model: [{ k: "verse", t: qsTr("Verse References") }, { k: "each", t: qsTr("Passage Each") }, { k: "last", t: qsTr("Passage Last") }, { k: "none", t: qsTr("No Reference") }]
@@ -184,8 +208,16 @@ Rectangle {
     FileDialog {
         id: bibleFile
         title: qsTr("Import Bible")
-        nameFilters: [qsTr("Bibles (*.xml *.osis *.json)")]
-        onAccepted: Bibles.importFile(String(selectedFile))
+        nameFilters: [qsTr("Bibles (*.xml *.osis *.json *.usfm *.sfm *.zip)")]
+        fileMode: FileDialog.OpenFiles
+        onAccepted: if (!Bibles.importFiles(selectedFiles.map(String))) importError.open()
+    }
+    Dialog {
+        id: importError
+        title: qsTr("Import Failed")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        standardButtons: Dialog.Ok
+        Label { text: qsTr("At least one file is not a Bible in a format Ambón reads.") }
     }
     Dialog {
         id: bibleError

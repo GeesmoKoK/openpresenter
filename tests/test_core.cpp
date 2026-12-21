@@ -5,6 +5,8 @@
 #include "prodoc.h"
 #include "renderer.h"
 #include "rtf.h"
+#include "chords.h"
+#include "themedoc.h"
 
 static const rv::data::Slide &slideWith(const rv::data::Presentation &p, const QString &needle)
 {
@@ -143,6 +145,172 @@ private slots:
             for (int x = 0; x < img.width(); ++x) lit += qGray(img.pixel(x, y)) > 128;
         img.save(QDir::temp().filePath("ambon_render_test.png"));
         QVERIFY2(lit > 300, qPrintable(QString::number(lit)));
+    }
+
+    void paragraphMetricsInSlideUnits() // tolerances: Qt rounds line heights to pixels
+    {
+        auto height = [](const QByteArray &para, const char *text = "a\\\nb\\\nc") {
+            rv::data::Graphics::Text t;
+            t.set_rtf_data(("{\\rtf1{\\fonttbl\\f0 Arial;}\\pard" + para + "\\f0\\fs100 " + text + "}").toStdString());
+            QTextDocument d;
+            render::layoutText(t, &d, 1000);
+            return d.size().height();
+        };
+        const double plain = height("");
+        QCOMPARE(height("\\sl20\\slmult0"), plain);          // "normal" of the Windows app
+        QVERIFY(std::abs(height("\\sl480\\slmult1") - 2 * plain) < 6);
+        QVERIFY(std::abs(height("\\sl-800") - 120) < 4);         // exactly 40 per line
+        QVERIFY(std::abs(height("\\slleading200") - plain - 30) < 4);
+        QVERIFY(std::abs(height("\\sb200\\sa400") - plain - 60) < 4); // spaces add up between paragraphs only
+    }
+
+    void textAttributesSurviveEditing()
+    {
+        rv::data::Graphics::Text t;
+        t.set_rtf_data("{\\rtf1{\\fonttbl\\f0 Arial;}{\\colortbl;\\red255\\green0\\blue0;}\\pard\\tx2000\\slminimum800\\f0\\fs100 one {\\ulthdash\\ulc1 two}{\\super 3}{\\scaps x}{\\strike\\strikestyle9 y}}");
+        auto *a = t.mutable_attributes();
+        auto chord = [&](int s, int e, const char *c) { auto *x = a->add_custom_attributes(); x->mutable_range()->set_start(s); x->mutable_range()->set_end(e); x->set_chord(c); };
+        chord(0, 4, "G"); chord(4, 6, "G"); chord(4000, 2000000000, "Z"); chord(-5, -1, "Y"); // out of range: ignored
+        QTextDocument d;
+        rtf::load(t, &d);
+        rtf::store(&d, &t);
+        const std::string once = t.SerializeAsString();
+        rtf::load(t, &d);
+        rtf::store(&d, &t);
+        QCOMPARE(t.SerializeAsString(), once);
+        QTextCursor c(&d);
+        c.setPosition(5);
+        QCOMPARE(c.charFormat().intProperty(rtf::UnderlineLook), 2 | 2 << 4);
+        QCOMPARE(c.charFormat().underlineColor(), QColor(Qt::red));
+        QCOMPARE(d.begin().blockFormat().doubleProperty(rtf::LineMin), 40.0);
+        QCOMPARE(d.begin().blockFormat().tabPositions().size(), 1);
+        rtf::setPlainText(&t, "one more two3xy");               // text typed before the second chord moves it
+        QVector<std::pair<int, int>> g;
+        for (const auto &x : a->custom_attributes()) if (x.chord() == "G") g.push_back({x.range().start(), x.range().end()});
+        QCOMPARE(g.size(), 2);
+        QCOMPARE(g[1].first, 9);
+        QVERIFY(QByteArray::fromStdString(t.rtf_data()).contains("ulthdash"));
+    }
+
+    void themeRestylesButKeepsWords()
+    {
+        auto text = [](const char *name, const QString &t, int size) {
+            auto e = pro::defaultTextElement(t);
+            e.set_name(name);
+            e.mutable_text()->set_rtf_data(QByteArray::fromStdString(e.text().rtf_data()).replace("fs120", "fs" + QByteArray::number(size)).toStdString());
+            return e;
+        };
+        rv::data::Slide t, s;
+        auto shape = pro::defaultTextElement({}); shape.clear_text(); shape.set_name("Band");
+        *t.add_elements()->mutable_element() = shape;
+        *t.add_elements()->mutable_element() = text("Title", "sample", 200);
+        *t.add_elements()->mutable_element() = text("Body", "sample", 100);
+        t.mutable_elements(2)->mutable_element()->mutable_bounds()->mutable_origin()->set_y(777);
+        t.mutable_size()->set_width(1280); t.mutable_size()->set_height(720);
+        *s.add_elements()->mutable_element() = text("Body", "plain words {\\b bold} end", 60);
+        s.mutable_elements(0)->mutable_element()->mutable_text()->set_rtf_data("{\\rtf1{\\fonttbl\\f0 Arial;}\\pard\\f0\\fs60 plain words {\\b bold} end}");
+        const auto id = pro::uuid(s.elements(0).element().uuid());
+        theme::apply(t, &s);
+        QCOMPARE(s.elements_size(), 3);
+        QCOMPARE(pro::uuid(s.elements(2).element().uuid()), id);              // matched by name although it is the second box
+        QCOMPARE(s.elements(2).element().bounds().origin().y(), 777.0);
+        QCOMPARE(s.size().width(), 1280.0);
+        QCOMPARE(pro::slideText(s).trimmed(), QString("plain words bold end"));
+        QTextDocument d;
+        rtf::load(s.elements(2).element().text(), &d);
+        QTextCursor c(&d);
+        c.setPosition(3);
+        QCOMPARE(c.charFormat().fontPointSize(), 50.0);
+        QVERIFY(c.charFormat().fontWeight() < QFont::Bold);
+        c.setPosition(14);
+        QCOMPARE(c.charFormat().fontPointSize(), 50.0);
+        QVERIFY(c.charFormat().fontWeight() >= QFont::Bold);                  // the special run stays
+        auto own = shape; pro::newUuid(own.mutable_uuid()); own.set_name("Mine");
+        *s.add_elements()->mutable_element() = own;
+        theme::apply(t, &s);                                                  // no second band, own shape stays
+        QCOMPARE(s.elements_size(), 4);
+        rv::data::Slide bare;
+        *bare.add_elements()->mutable_element() = text("X", "", 80);
+        theme::apply(bare, &s);
+        QCOMPARE(s.elements_size(), 2);
+        QCOMPARE(pro::slideText(s).trimmed(), QString("plain words bold end"));
+
+        // theme file <-> presentation
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("Themes/A");
+        const QString f = dir.filePath("Themes/A/Theme");
+        QVERIFY(theme::isTheme(f));
+        auto p = pro::newPresentation("A");
+        *pro::mutableSlideOf(p.mutable_cues(pro::addTextSlide(p, {})))->mutable_base_slide() = t;
+        p.mutable_cues(0)->mutable_actions(0)->mutable_label()->set_text("Lyrics");
+        QVERIFY(theme::save(f, p));
+        rv::data::Presentation back;
+        QVERIFY(theme::load(f, back));
+        QCOMPARE(back.cues_size(), 1);
+        QCOMPARE(back.cues(0).actions(0).label().text(), std::string("Lyrics"));
+        QCOMPARE(pro::slideOf(back.cues(0))->base_slide().SerializeAsString(), t.SerializeAsString());
+    }
+
+    void chordNames()
+    {
+        using chords::display;
+        QCOMPARE(display("F#m7/C#", 0, "", ""), QString("F#m7/C#"));
+        QCOMPARE(display("G/B", 0, "G", "Bb"), QString("Bb/D"));
+        QCOMPARE(display("F#m", 0, "A", "Bb"), QString("Gm"));
+        QCOMPARE(display("C", 0, "C", "F#"), QString("F#"));
+        QCOMPARE(display("F", 0, "C", "F#"), QString("B"));
+        QCOMPARE(display("Bm", 0, "Am", "Em"), QString("F#m"));
+        QCOMPARE(display("Em7", 1, "G", "C"), QString("6m7"));
+        QCOMPARE(display("D/F#", 1, "G", ""), QString("5/7"));
+        QCOMPARE(display("F", 1, "G", ""), QString("b7"));
+        QCOMPARE(display("Em7", 2, "G", ""), QString("vi7"));
+        QCOMPARE(display("Cmaj7", 2, "G", ""), QString("IVmaj7"));
+        QCOMPARE(display("Bbm", 3, "", ""), QString("Sibm"));
+        QCOMPARE(display("N.C.", 1, "G", ""), QString("N.C."));
+        rv::data::Presentation::Music m;
+        QVERIFY(chords::setKey(&m, true, "F#m"));
+        QCOMPARE(m.user().music_key(), rv::data::MusicKeyScale::MUSIC_KEY_F_SHARP);
+        QCOMPARE(chords::keyName(m, true), QString("F#m"));
+        QVERIFY(!chords::setKey(&m, true, "H"));
+    }
+
+    void buildsPlayInStoredOrder()
+    {
+        using B = rv::data::Slide::Element::Build;
+        rv::data::Slide s;
+        for (int i = 0; i < 3; ++i) { *s.add_elements()->mutable_element() = pro::defaultTextElement("a\nb\nc"); }
+        auto build = [](B *b, const char *id, B::Start start, double delay) {
+            b->mutable_uuid()->set_string(id); b->set_start(start); b->set_delaytime(delay); b->mutable_transition()->set_duration(1);
+        };
+        build(s.mutable_elements(0)->mutable_build_in(), "A", B::START_ON_CLICK, 0);
+        build(s.mutable_elements(0)->mutable_build_out(), "AO", B::START_WITH_SLIDE, 2);
+        build(s.mutable_elements(1)->mutable_build_in(), "B", B::START_AFTER_PREVIOUS, 0.5);
+        s.mutable_elements(2)->set_reveal_type(rv::data::Slide::Element::TEXT_REVEAL_TYPE_BULLET);
+        s.mutable_elements(2)->set_reveal_from_index(1);
+        for (const char *id : {"A", "B", "nope", "B"}) s.add_element_build_order()->set_string(id);
+        const auto steps = render::buildSteps(s);
+        QCOMPARE(steps.size(), 4);                       // slide, A+B, bullet 2, bullet 3
+        QCOMPARE(steps[0].size(), 1);
+        QVERIFY(steps[0][0].out && steps[0][0].start == 2);
+        QCOMPARE(steps[1].size(), 2);
+        QCOMPARE(steps[1][1].element, 1);
+        QCOMPARE(steps[1][1].start, 1.5);                // after A's second, plus its delay
+        QCOMPARE(steps[2][0].reveal, 1);
+        QCOMPARE(steps[3][0].reveal, 2);
+        // hidden element paints nothing; a half revealed text paints less than the whole one
+        auto lit = [&](const QHash<int, render::ElementAnim> &anim) {
+            render::Context ctx; ctx.anim = &anim;
+            const QImage img = render::slideImage(s, {480, 270}, ctx);
+            int n = 0;
+            for (int y = 0; y < 270; ++y) for (int x = 0; x < 480; ++x) n += qGray(img.pixel(x, y)) > 40;
+            return n;
+        };
+        s.mutable_elements()->DeleteSubrange(0, 2);
+        render::ElementAnim none, half;
+        none.shown = 0;
+        half.revealType = 1; half.reveal = {1, 0, 0};
+        QCOMPARE(lit({{0, none}}), 0);
+        QVERIFY(lit({{0, half}}) > 0 && lit({{0, half}}) < lit({}) / 2);
     }
 
     void createSaveReload()
