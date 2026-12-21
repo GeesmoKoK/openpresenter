@@ -1,4 +1,8 @@
 #include <QtTest>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickTextDocument>
+#include <QQuickView>
 #include <QTextDocument>
 #include <QTextCursor>
 #include "docstore.h"
@@ -82,6 +86,12 @@ private slots:
         ops->setProp("buildIn.enable", true);
         QCOMPARE(slide().element_build_order_size(), before + 1);
         QVERIFY(slide().elements(0).has_build_in());
+        ops->setProp("buildIn.duration", 2.5);
+        ops->setProp("buildIn.effect", "push");
+        ops->setProp("buildIn.direction", "right");
+        QCOMPARE(ops->props().value("buildIn.effect").toString(), QString("push"));
+        QCOMPARE(ops->props().value("buildIn.direction").toString(), QString("right"));
+        QCOMPARE(ops->props().value("buildIn.duration").toDouble(), 2.5);
         ops->setProp("buildIn.enable", false);
         QCOMPARE(slide().element_build_order_size(), before);
     }
@@ -116,6 +126,156 @@ private slots:
         QCOMPARE(c.blockFormat().textIndent(), -6.0);
         QCOMPARE(c.blockFormat().lineHeight(), 150.0);
         QVERIFY(rtf::fromDocument(&r).contains("ArialMT"));
+    }
+
+    // Insert an image; scaling, flip and crop reach the renderer.
+    void mediaObject()
+    {
+        QImage img(200, 100, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        for (int y = 0; y < 100; ++y) for (int x = 100; x < 200; ++x) img.setPixelColor(x, y, Qt::blue);
+        const QString png = dir.filePath("two halves.png");
+        QVERIFY(img.save(png));
+        const int i = ops->insert("media", QUrl::fromLocalFile(png).toString());
+        QVERIFY(slide().elements(i).element().fill().media().has_image());
+        QCOMPARE(ops->props().value("media.file").toString(), png);
+        ops->setGeometry(i, 0, 0, 400, 400);
+        auto px = [&](int x, int y) {
+            rv::data::Slide only;
+            *only.add_elements() = slide().elements(i);
+            return render::slideImage(only, {1920, 1080}).pixelColor(x, y);
+        };
+        QCOMPARE(px(50, 200), QColor(Qt::red));
+        QCOMPARE(px(50, 20), QColor(Qt::black)); // Fit leaves bars
+        ops->setProp("media.align", 2);
+        QCOMPARE(px(50, 20), QColor(Qt::red));   // top centre
+        ops->setProp("media.scale", 2);
+        QCOMPARE(px(350, 390), QColor(Qt::blue));
+        ops->setProp("media.flipH", true);
+        QCOMPARE(px(350, 390), QColor(Qt::red));
+        ops->setProp("media.crop", true);
+        ops->setProp("media.cropL", 100);
+        QCOMPARE(px(350, 390), QColor(Qt::blue));
+        ops->removeSelected();
+    }
+
+    // Our snapshots hold the whole document, so an edit made by another view must invalidate them.
+    void externalEditDropsUndo()
+    {
+        ops->setSelection({0});
+        ops->setProp("rotation", 10);
+        QVERIFY(ops->canUndo());
+        QTest::qWait(600); // autosave touches the document but keeps the history
+        QVERIFY(!DocStore::instance()->isDirty(file));
+        QVERIFY(ops->canUndo());
+        ops->undo();
+        QTest::qWait(600);
+        ops->beginSlideOp();
+        DocStore::instance()->touch(file);
+        ops->endSlideOp();
+        QVERIFY(ops->canUndo());
+        DocStore::instance()->touch(file);
+        QVERIFY(!ops->canUndo());
+        rv::data::Presentation saved;
+        QVERIFY(pro::loadPresentation(file, saved));
+        QCOMPARE(saved.cues_size(), DocStore::instance()->get(file)->cues_size());
+    }
+
+    // Real mouse/keyboard events on EditorCanvas.qml: move, resize, rotate, marquee, on-canvas text.
+    void canvasInteraction()
+    {
+        const QString qml = QML_DIR;
+        qmlRegisterSingletonInstance("Ambon", 1, 0, "EditorOps", ops);
+        qmlRegisterType<EditorSlideView>("Ambon", 1, 0, "EditorSlideView");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(qml + "/Theme.qml"), "Ambon", 1, 0, "Theme");
+        QQuickView v;
+        v.engine()->setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)}); // not the app module next to the binary
+        v.setResizeMode(QQuickView::SizeRootObjectToView);
+        v.setSource(QUrl::fromLocalFile(qml + "/EditorCanvas.qml"));
+        QVERIFY2(v.status() == QQuickView::Ready, qPrintable(v.errors().isEmpty() ? QString() : v.errors().first().toString()));
+        v.resize(1200, 760);
+        v.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&v));
+        auto *canvas = v.rootObject();
+        auto *page = canvas->findChild<QQuickItem *>("editCanvas");
+        QVERIFY(page);
+        QTRY_VERIFY(canvas->property("zoom").toDouble() > 0.5);
+        const double z = canvas->property("zoom").toDouble();
+        auto at = [&](double x, double y) { return page->mapToScene(QPointF(x * z, y * z)).toPoint(); };
+        auto drag = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m) {
+            QTest::mousePress(&v, Qt::LeftButton, m, a);
+            for (int i = 1; i <= 5; ++i) { QTest::mouseMove(&v, a + (b - a) * i / 5); QTest::qWait(5); }
+            QTest::mouseRelease(&v, Qt::LeftButton, m, b);
+            QTest::qWait(20);
+        };
+        auto geo = [&](int i) { const auto &b = slide().elements(i).element().bounds(); return QRectF(b.origin().x(), b.origin().y(), b.size().width(), b.size().height()); };
+        const int text = 0;
+        const QRectF full = geo(text);
+
+        // the painted canvas shows the slide's text
+        const QImage shot = v.grabWindow();
+        int bright = 0;
+        for (int y = 0; y < shot.height(); y += 2) for (int x = shot.width() / 4; x < shot.width() * 3 / 4; x += 2) bright += qGray(shot.pixel(x, y)) > 240;
+        QVERIFY2(bright > 100, qPrintable(QString::number(bright)));
+
+        ops->setSelection({});
+        ops->beginGesture();
+        ops->insert("shape", 1);
+        const int i = slide().elements_size() - 1;
+        ops->setGeometry(i, 300, 300, 200, 100);
+        QTest::qWait(20);
+        // move: 100,60 slide units, away from every snap line
+        drag(at(400, 350), at(533, 413), Qt::NoModifier);
+        QVERIFY2(std::abs(geo(i).x() - 433) < 4 && std::abs(geo(i).y() - 363) < 4, qPrintable(QString("%1,%2").arg(geo(i).x()).arg(geo(i).y())));
+        QCOMPARE(geo(i).size(), QSizeF(200, 100));
+        QCOMPARE(ops->selection(), QVariantList{i});
+        // one drag = one undo step
+        ops->undo();
+        QCOMPARE(geo(i).topLeft(), QPointF(300, 300));
+        ops->redo();
+        // snapping: drop near the slide's left edge
+        ops->setGeometry(i, 200, 300, 200, 100);
+        QTest::qWait(20);
+        drag(at(300, 350), at(104, 350), Qt::NoModifier);
+        QVERIFY2(std::abs(geo(i).x() - 0) < 0.01 || std::abs(geo(i).x() - full.x()) < 0.01, qPrintable(QString::number(geo(i).x())));
+        // bottom-right handle
+        ops->setGeometry(i, 300, 300, 200, 100);
+        QTest::qWait(20);
+        drag(at(500, 400), at(600, 480), Qt::NoModifier);
+        QVERIFY2(std::abs(geo(i).width() - 300) < 4 && std::abs(geo(i).height() - 180) < 4, qPrintable(QString("%1x%2").arg(geo(i).width()).arg(geo(i).height())));
+        QCOMPARE(geo(i).topLeft(), QPointF(300, 300));
+        // rotation handle to the right of the centre = 90 degrees
+        const QPoint knob = at(450, 300) - QPoint(0, 26);
+        drag(knob, at(900, 390), Qt::NoModifier);
+        QVERIFY2(std::abs(slide().elements(i).element().rotation() - 90) < 1, qPrintable(QString::number(slide().elements(i).element().rotation())));
+        // click on empty area deselects
+        QTest::mouseClick(&v, Qt::LeftButton, Qt::NoModifier, at(20, 20));
+        QTRY_VERIFY(ops->selection().isEmpty());
+
+        // double-click a text box, type, Escape commits; styles are kept
+        QTest::qWait(600);
+        QTest::mouseDClick(&v, Qt::LeftButton, Qt::NoModifier, at(1500, 540));
+        QTRY_COMPARE(ops->editingIndex(), text);
+        const double size = ops->props().value("font.size").toDouble();
+        for (QChar ch : QString("Hello canvas")) QTest::keyClick(&v, ch.toLatin1());
+        ops->setProp("italic", true);
+        QTest::keyClick(&v, Qt::Key_Escape);
+        QTRY_COMPARE(ops->editingIndex(), -1);
+        const QByteArray out = QByteArray::fromStdString(slide().elements(text).element().text().rtf_data());
+        QCOMPARE(rtf::toPlainText(out), QString("Hello canvas"));
+        QCOMPARE(ops->props().value("font.size").toDouble(), size);
+        QVERIFY(ops->props().value("italic").toBool());
+        ops->undo();
+        QVERIFY(rtf::toPlainText(QByteArray::fromStdString(slide().elements(text).element().text().rtf_data())) != "Hello canvas");
+
+        // opening and closing the text editor without typing leaves the document untouched
+        const std::string untouched = slide().SerializeAsString(); // (autosave stamps the document date)
+        QTest::qWait(600);
+        QTest::mouseDClick(&v, Qt::LeftButton, Qt::NoModifier, at(1500, 540));
+        QTRY_COMPARE(ops->editingIndex(), text);
+        QTest::keyClick(&v, Qt::Key_Escape);
+        QTRY_COMPARE(ops->editingIndex(), -1);
+        QVERIFY(slide().SerializeAsString() == untouched);
     }
 };
 

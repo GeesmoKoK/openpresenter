@@ -33,9 +33,9 @@ Rectangle {
                 anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
                 Text { text: root.path ? DocStore.name(root.path) : qsTr("No presentation selected"); color: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                 Text { text: root.dirty ? qsTr("Editing…") : qsTr("%1 slides").arg(slides.count); color: Theme.textDim; font.pixelSize: Theme.small }
-                Button { text: qsTr("Insert Slide Break"); enabled: !!root.path; onClicked: { editor.insert(editor.cursorPosition, "\n\n"); editor.forceActiveFocus() } ToolTip.text: "Alt+Return"; ToolTip.visible: hovered }
-                Button { text: qsTr("Insert Group…"); enabled: !!root.path; onClicked: groupMenu.popup() }
-                Button { text: qsTr("Revert"); enabled: root.dirty; onClicked: { debounce.stop(); root.load() } }
+                Button { implicitHeight: 26; text: qsTr("Insert Slide Break"); enabled: !!root.path; onClicked: { editor.insert(editor.cursorPosition, "\n\n"); editor.forceActiveFocus() } ToolTip.text: "Alt+Return"; ToolTip.visible: hovered }
+                Button { implicitHeight: 26; text: qsTr("Insert Group…"); enabled: !!root.path; onClicked: groupMenu.popup() }
+                Button { implicitHeight: 26; text: qsTr("Revert"); enabled: root.dirty; onClicked: { debounce.stop(); root.load() } }
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
         }

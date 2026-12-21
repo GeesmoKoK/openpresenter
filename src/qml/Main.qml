@@ -10,6 +10,7 @@ ApplicationWindow {
     minimumWidth: 1280; minimumHeight: 720
     visible: true
     title: "Ambón" + (App.selectedPath ? " — " + DocStore.name(App.selectedPath) : "")
+    onClosing: Qt.quit()   // output windows would otherwise keep the app alive without its operator UI
     color: Theme.window
     font.family: Theme.font
     font.pixelSize: Theme.body
@@ -17,6 +18,7 @@ ApplicationWindow {
     palette.windowText: Theme.text
     palette.base: Theme.control
     palette.text: Theme.text
+    palette.placeholderText: Theme.textDim
     palette.button: Theme.control
     palette.buttonText: Theme.text
     palette.highlight: Theme.select
@@ -96,7 +98,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- outputs (SPEC §4.1; Screens ▸ Configure Screens)
     ScreensOutputs { anchors.fill: parent }
     // library module: import/export dialogs, Quick Search (Ctrl+F), Settings window (Ctrl+,)
-    ImportExport { id: porter }
+    ImportExport { id: porter; reportImports: true }
     SearchWindow { id: quickSearch }
     SettingsWindow { id: settingsWindow }
     Component.onCompleted: { const d = Prefs.value("media/searchPaths", []); if (d && d.length) DocStore.mediaDirs = d }

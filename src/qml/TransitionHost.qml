@@ -42,8 +42,9 @@ Item {
 
     function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
 
-    onContentChanged: Qt.callLater(swap)
-    Component.onCompleted: swap()
+    property bool ready: false
+    onContentChanged: if (ready) swap()
+    Component.onCompleted: { ready = true; swap() }
     function swap() {
         if (same(host.content, host.shown)) return
         const old = host.shown

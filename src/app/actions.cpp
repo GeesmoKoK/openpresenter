@@ -8,6 +8,7 @@
 #include "messages.h"
 #include "prodoc.h"
 #include "props.h"
+#include "screens.h"
 #include "schedule.h"
 #include "timers.h"
 #include <QFileInfo>
@@ -88,7 +89,17 @@ QVariantMap Actions::toMap(const Action &a)
     case Action::kMacro: m["type"] = "macro"; putTarget(m, a.macro().identification()); break;
     case Action::kAudienceLook: m["type"] = "look"; putTarget(m, a.audience_look().identification()); break;
     case Action::kMask: m["type"] = "mask"; putTarget(m, a.mask().identification()); break;
-    case Action::kStage: m["type"] = "stageLayout"; m["slideTarget"] = int(a.stage().slide_target()); break;
+    case Action::kStage: {
+        m["type"] = "stageLayout"; m["slideTarget"] = int(a.stage().slide_target());
+        QVariantList l;
+        for (const auto &s : a.stage().stage_screen_assignments()) {
+            QVariantMap scr, lay;
+            putTarget(scr, s.screen()); putTarget(lay, s.layout());
+            l << QVariantMap{{"screen", scr}, {"layout", lay}};
+        }
+        m["assignments"] = l;
+        break;
+    }
     case Action::kSlideDestination: m["type"] = "slideDestination"; m["slideTarget"] = int(a.slide_destination().slide_target()); break;
     case Action::kPlaylistItem:
         m["type"] = a.type() == AT::ACTION_TYPE_AUDIO_BIN_PLAYLIST ? "audioBinPlaylist" : a.type() == AT::ACTION_TYPE_MEDIA_BIN_PLAYLIST ? "mediaBinPlaylist" : "libraryPlaylist";
@@ -196,7 +207,16 @@ Action Actions::fromMap(const QVariantMap &m)
     } else if (t == "macro") { a.set_type(AT::ACTION_TYPE_MACRO); getTarget(m, a.mutable_macro()->mutable_identification()); }
     else if (t == "look") { a.set_type(AT::ACTION_TYPE_AUDIENCE_LOOK); getTarget(m, a.mutable_audience_look()->mutable_identification()); }
     else if (t == "mask") { a.set_type(AT::ACTION_TYPE_MASK); getTarget(m, a.mutable_mask()->mutable_identification()); }
-    else if (t == "stageLayout") { a.set_type(AT::ACTION_TYPE_STAGE_LAYOUT); a.mutable_stage()->set_slide_target(AT::StageLayoutType::SlideTarget(m.value("slideTarget").toInt())); }
+    else if (t == "stageLayout") {
+        a.set_type(AT::ACTION_TYPE_STAGE_LAYOUT);
+        a.mutable_stage()->set_slide_target(AT::StageLayoutType::SlideTarget(m.value("slideTarget").toInt()));
+        a.mutable_stage()->clear_stage_screen_assignments();
+        for (const auto &v : m.value("assignments").toList()) {
+            auto *s = a.mutable_stage()->add_stage_screen_assignments();
+            getTarget(v.toMap().value("screen").toMap(), s->mutable_screen());
+            getTarget(v.toMap().value("layout").toMap(), s->mutable_layout());
+        }
+    }
     else if (t == "slideDestination") { a.set_type(AT::ACTION_TYPE_SLIDE_DESTINATION); a.mutable_slide_destination()->set_slide_target(AT::StageLayoutType::SlideTarget(m.value("slideTarget").toInt())); }
     else if (t == "audioBinPlaylist" || t == "mediaBinPlaylist" || t == "libraryPlaylist") {
         a.set_type(t == "audioBinPlaylist" ? AT::ACTION_TYPE_AUDIO_BIN_PLAYLIST : t == "mediaBinPlaylist" ? AT::ACTION_TYPE_MEDIA_BIN_PLAYLIST : AT::ACTION_TYPE_LIBRARY_PLAYLIST);
@@ -343,6 +363,7 @@ int Actions::autoAdvanceTarget(const QVector<int> &order, const QVector<bool> &e
 
 void Actions::scheduleAdvance(const QString &path, int cue)
 {
+    if (Screens::instance()->isAnnouncement(path)) return; // the announcements layer runs its own timer
     cancelAutoAdvance();
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
@@ -484,6 +505,60 @@ void Actions::runNow(const Action &a)
     } else if (t == "slide" || t == "propSlide") {
         // the slide itself is shown by AppController
     } else emit externalAction(t == "presentation" ? "announcementsPresentation" : t, m);
+}
+
+static rv::data::Cue *cueAt(const QString &path, int cue)
+{
+    auto *doc = DocStore::instance()->get(path);
+    return doc && cue >= 0 && cue < doc->cues_size() ? doc->mutable_cues(cue) : nullptr;
+}
+
+static void saveCue(const QString &path)
+{
+    DocStore::instance()->touch(path);
+    DocStore::instance()->save(path);
+}
+
+QVariantList Actions::slideActions(const QString &path, int cue) const
+{
+    QVariantList out;
+    if (auto *c = cueAt(path, cue)) for (const auto &a : c->actions()) if (!a.has_slide()) out << toMap(a);
+    return out;
+}
+
+void Actions::setSlideActions(const QString &path, int cue, const QVariantList &list)
+{
+    auto *c = cueAt(path, cue);
+    if (!c) return;
+    google::protobuf::RepeatedPtrField<Action> out;
+    for (const auto &a : c->actions()) if (a.has_slide()) *out.Add() = a;
+    for (const auto &v : list) *out.Add() = fromMap(v.toMap());
+    c->mutable_actions()->Swap(&out);
+    saveCue(path);
+}
+
+QVariantMap Actions::goToNext(const QString &path, int cue) const
+{
+    auto *c = cueAt(path, cue);
+    if (!c) return {};
+    const auto t = c->completion_target_type();
+    return {{"seconds", autoAdvanceSeconds(*c, 0)}, {"target", t == rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST ? "first" : t == rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM ? "random" : "next"}};
+}
+
+void Actions::setGoToNext(const QString &path, int cue, double seconds, const QString &target)
+{
+    auto *c = cueAt(path, cue);
+    if (!c) return;
+    if (seconds > 0) {
+        c->set_completion_target_type(target == "first" ? rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST : target == "random" ? rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM : rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT);
+        c->set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_TIME);
+        c->set_completion_time(seconds);
+    } else {
+        c->set_completion_target_type(rv::data::Cue::COMPLETION_TARGET_TYPE_NONE);
+        c->set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_LAST);
+        c->set_completion_time(0);
+    }
+    saveCue(path);
 }
 
 void Actions::demo()

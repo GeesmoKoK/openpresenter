@@ -18,7 +18,7 @@ struct Ref {
     int book = -1;
     int chapter = 0, verse = 0;       // verse 0 = whole chapter
     int endChapter = 0, endVerse = 0; // endVerse 0 = to the end of endChapter
-    bool valid() const { return book >= 0 && chapter > 0; }
+    bool valid() const { return book >= 0 && book < BookCount && chapter >= 1 && verse >= 0 && endVerse >= 0 && endChapter >= chapter; }
 };
 // "John 3:16-18", "Jn 3:16-4:2", "Matt 1 2 3" (= 1:2-3), "1 Cor 13", "Juan 3:16", "Salmos 23"
 Ref parse(const QString &text);
@@ -31,6 +31,9 @@ bool load(const QString &file, Translation &out);
 bool loadData(const QByteArray &data, Translation &out);
 
 struct Verse { int book, chapter, verse; QString text; };
+// The one gate between references (typed or read from a file) and Translation indices: an invalid
+// Ref if the start does not exist in t, otherwise r with its end clamped to what t contains.
+Ref checked(const Translation &t, Ref r);
 QVector<Verse> passage(const Translation &t, const Ref &r);
 QString format(const Ref &r, bool spanish = false); // canonical "John 3:16-18"
 // The passage of the same length right after (delta > 0) or before (delta < 0), crossing chapters.
@@ -64,7 +67,7 @@ public:
     QString reference() const { return m_reference; }
 
     Q_INVOKABLE bool importFile(const QString &fileOrUrl);
-    Q_INVOKABLE void removeTranslation(int index);
+    Q_INVOKABLE bool removeTranslation(int index);
     Q_INVOKABLE int chapterCount(int book) const;
     Q_INVOKABLE QString normalize(const QString &ref) const; // "" if invalid
     // generates the preview presentation; options: versesPerSlide, verseNumbers, reference, translation

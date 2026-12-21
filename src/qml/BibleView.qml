@@ -66,7 +66,7 @@ Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: 40; color: Theme.toolbar
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 6; spacing: 6
-                    Button { text: qsTr("Book ▾"); onClicked: bookMenu.popup() }
+                    Button { implicitHeight: 28; text: qsTr("Book ▾"); onClicked: bookMenu.popup() }
                     TextField {
                         id: passage
                         objectName: "biblePassage"
@@ -78,7 +78,7 @@ Rectangle {
                     ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 30; implicitHeight: 28; enabled: !!Bibles.reference; onClicked: { Bibles.step("", -1); passage.text = Bibles.reference } ToolTip.text: qsTr("Previous Verse") }
                     ToolButtonPP { iconName: "end"; showLabel: false; implicitWidth: 30; implicitHeight: 28; enabled: !!Bibles.reference; onClicked: { Bibles.step("", 1); passage.text = Bibles.reference } ToolTip.text: qsTr("Next Verse") }
                     Item { Layout.fillWidth: true }
-                    Button { text: qsTr("Options ▾"); onClicked: optionsPopup.open() }
+                    Button { implicitHeight: 28; text: qsTr("Options ▾"); onClicked: optionsPopup.open() }
                     TextField {
                         Layout.preferredWidth: 200
                         placeholderText: qsTr("Search words")
@@ -124,25 +124,29 @@ Rectangle {
 
     Menu {
         id: bookMenu
-        Repeater {
+        // submenus are not Items, so a Repeater cannot create them
+        Instantiator {
             model: Bibles.books
-            Menu {
+            delegate: Menu {
                 id: bm
                 required property int index
                 required property string modelData
+                readonly property int chapters: { if (Bibles.current < -1 || !Bibles.translations) return 0; return Bibles.chapterCount(index) }
                 title: modelData
-                enabled: Bibles.chapterCount(index) > 0
+                enabled: chapters > 0
                 Repeater {
-                    model: Bibles.chapterCount(bm.index)
+                    model: bm.chapters
                     MenuItem { text: String(index + 1); onTriggered: root.go(bm.modelData + " " + (index + 1)) }
                 }
             }
+            onObjectAdded: (i, o) => bookMenu.insertMenu(i, o)
+            onObjectRemoved: (i, o) => bookMenu.removeMenu(o)
         }
     }
     Menu {
         id: transMenu
         property int index
-        MenuItem { text: qsTr("Remove Translation"); onTriggered: Bibles.removeTranslation(transMenu.index) }
+        MenuItem { text: qsTr("Remove Translation"); onTriggered: if (!Bibles.removeTranslation(transMenu.index)) bibleError.open() }
     }
     Menu {
         id: cogMenu
@@ -182,5 +186,12 @@ Rectangle {
         title: qsTr("Import Bible")
         nameFilters: [qsTr("Bibles (*.xml *.osis *.json)")]
         onAccepted: Bibles.importFile(String(selectedFile))
+    }
+    Dialog {
+        id: bibleError
+        title: qsTr("Could Not Complete")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        standardButtons: Dialog.Ok
+        Label { text: qsTr("The translation could not be moved to the trash. The file was kept.") }
     }
 }

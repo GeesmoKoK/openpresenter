@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QXmlStreamReader>
 
@@ -213,9 +214,18 @@ static int verseCount(const Translation &t, int b, int c)
     return b >= 0 && b < BookCount && c >= 1 && c <= t.books[b].size() ? int(t.books[b][c - 1].size()) : 0;
 }
 
-QVector<Verse> passage(const Translation &t, const Ref &r)
+Ref checked(const Translation &t, Ref r)
+{
+    if (!r.valid() || r.chapter > t.books[r.book].size() || r.verse > verseCount(t, r.book, r.chapter)) return {};
+    if (r.endChapter > t.books[r.book].size()) { r.endChapter = int(t.books[r.book].size()); r.endVerse = 0; }
+    r.endVerse = qMin(r.endVerse, verseCount(t, r.book, r.endChapter));
+    return r;
+}
+
+QVector<Verse> passage(const Translation &t, const Ref &ref)
 {
     QVector<Verse> out;
+    const Ref r = checked(t, ref);
     if (!r.valid()) return out;
     for (int c = r.chapter; c <= r.endChapter; ++c) {
         const int n = verseCount(t, r.book, c);
@@ -227,8 +237,9 @@ QVector<Verse> passage(const Translation &t, const Ref &r)
     return out;
 }
 
-Ref shift(const Translation &t, const Ref &r, int delta)
+Ref shift(const Translation &t, const Ref &ref, int delta)
 {
+    const Ref r = checked(t, ref);
     QVector<Verse> cur = passage(t, r);
     if (cur.isEmpty() || !delta) return r;
     if (!r.verse && !r.endVerse && r.chapter == r.endChapter) { // whole chapter -> neighbouring chapter
@@ -266,8 +277,10 @@ static rv::data::Graphics::Element textBox(const QString &name, const QString &t
     return e;
 }
 
-rv::data::Presentation build(const Translation &t, const Ref &r, const Options &o)
+rv::data::Presentation build(const Translation &t, const Ref &ref, const Options &o)
 {
+    const Ref r = checked(t, ref);
+    if (!r.valid()) return pro::newPresentation({});
     const QVector<Verse> vs = passage(t, r);
     const QString abbr = o.translation ? " " + t.abbreviation : QString();
     rv::data::Presentation p = pro::newPresentation(format(r) + " (" + t.abbreviation + ")");
@@ -358,16 +371,22 @@ bool Bibles::importFile(const QString &fileOrUrl)
     if (!load(src, t)) return false;
     QDir().mkpath(dir());
     const QString dst = QDir(dir()).filePath(QFileInfo(src).fileName());
-    if (QFileInfo(src).absoluteFilePath() != QFileInfo(dst).absoluteFilePath()) { QFile::remove(dst); QFile::copy(src, dst); }
+    if (QFileInfo(src).absoluteFilePath() != QFileInfo(dst).absoluteFilePath()) {
+        QFile in(src);
+        QSaveFile out(dst); // atomic: a failed copy keeps the installed translation
+        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) return false;
+        const QByteArray data = in.readAll();
+        if (out.write(data) != data.size() || !out.commit()) return false;
+    }
     scan();
     return true;
 }
 
-void Bibles::removeTranslation(int index)
+bool Bibles::removeTranslation(int index)
 {
-    if (index < 0 || index >= m_list.size()) return;
-    QFile::moveToTrash(m_list[index].file);
+    if (index < 0 || index >= m_list.size() || !QFile::moveToTrash(m_list[index].file)) return false;
     scan();
+    return true;
 }
 
 int Bibles::chapterCount(int b) const
@@ -502,7 +521,10 @@ bool Bibles::step(const QString &path, int delta)
     int ti = m_current;
     for (int i = 0; i < m_list.size(); ++i)
         if (m_list[i].abbreviation.toStdString() == br.translation_display_abbreviation()) ti = i;
-    Ref r{int(br.book_index()) - 1, br.chapter_range().start(), br.verse_range().start(), br.chapter_range().end(), br.verse_range().end()};
+    const int book = br.book_index() >= 1 && br.book_index() <= uint32_t(BookCount) ? int(br.book_index()) - 1 : -1;
+    Ref r{book, br.chapter_range().start(), br.verse_range().start(), br.chapter_range().end(), br.verse_range().end()};
+    r = checked(m_list[ti], r);
+    if (!r.valid()) return false; // damaged reference, or a passage this translation lacks
     Ref n = shift(m_list[ti], r, delta);
     if (n.chapter == r.chapter && n.verse == r.verse && n.endChapter == r.endChapter && n.endVerse == r.endVerse) return false;
     rv::data::Presentation np = build(m_list[ti], n, options({}));

@@ -5,11 +5,10 @@ import QtQuick.Window
 import Ambon
 
 // Configure Clear Groups (SPEC §4.4): list (left) + name, icon, tint and the layers each group clears.
-Window {
+ShowControlsWindow {
     id: win
     width: 640; height: 440
     title: qsTr("Configure Clear Groups")
-    color: Theme.panel
     property string selected: ClearGroups.list.length ? (ClearGroups.list.find(g => g.uuid === pick) ? pick : ClearGroups.list[0].uuid) : ""
     property string pick
     readonly property var group: ClearGroups.list.find(g => g.uuid === selected) || null
@@ -61,16 +60,16 @@ Window {
             GridLayout {
                 columns: 2; columnSpacing: 8; rowSpacing: 6
                 Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
-                TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.group ? win.group.name : ""; onEditingFinished: ClearGroups.rename(win.selected, text) }
+                ShowControlsField { Layout.fillWidth: true; implicitHeight: 24; text: win.group ? win.group.name : ""; onEditingFinished: ClearGroups.rename(win.selected, text) }
                 Text { text: qsTr("Icon"); color: Theme.textDim; font.pixelSize: Theme.small }
                 RowLayout {
                     Rectangle { implicitWidth: 30; implicitHeight: 30; radius: 4; color: Theme.control
                         MacrosGlyph { anchors.centerIn: parent; size: 18; kind: win.group ? ClearGroups.iconNames[win.group.imageType] : ""; color: win.group && win.group.tinted ? win.group.tint : Theme.text } }
-                    ComboBox { implicitHeight: 24; Layout.fillWidth: true; font.pixelSize: Theme.small; model: ClearGroups.iconNames; currentIndex: win.group ? win.group.imageType : 0; onActivated: ClearGroups.setIcon(win.selected, currentIndex) }
+                    ShowControlsCombo { implicitHeight: 24; Layout.fillWidth: true; font.pixelSize: Theme.small; model: ClearGroups.iconNames; currentIndex: win.group ? win.group.imageType : 0; onActivated: ClearGroups.setIcon(win.selected, currentIndex) }
                 }
                 Text { text: qsTr("Tint"); color: Theme.textDim; font.pixelSize: Theme.small }
                 RowLayout {
-                    CheckBox { checked: win.group ? win.group.tinted : false; onToggled: ClearGroups.setTint(win.selected, checked, win.group.tint) }
+                    ShowControlsCheck { checked: win.group ? win.group.tinted : false; onToggled: ClearGroups.setTint(win.selected, checked, win.group.tint) }
                     Repeater {
                         model: win.tints
                         Rectangle { implicitWidth: 16; implicitHeight: 16; radius: 8; color: modelData
@@ -85,7 +84,7 @@ Window {
                 Repeater {
                     model: win.elements
                     RowLayout {
-                        CheckBox { text: modelData[1]; font.pixelSize: Theme.small; checked: win.group ? !!win.group.elements[modelData[0]] : false; onToggled: ClearGroups.setElement(win.selected, modelData[0], checked) }
+                        ShowControlsCheck { text: modelData[1]; font.pixelSize: Theme.small; checked: win.group ? !!win.group.elements[modelData[0]] : false; onToggled: ClearGroups.setElement(win.selected, modelData[0], checked) }
                         ShowControlsButton {
                             visible: modelData[0] === "presentation" || modelData[0] === "announcements"
                             iconName: "gear"
@@ -97,13 +96,13 @@ Window {
                     }
                 }
             }
-            CheckBox { text: qsTr("Hide button under preview"); font.pixelSize: Theme.small; checked: win.group ? win.group.hidden : false; onToggled: ClearGroups.setHidden(win.selected, checked) }
-            CheckBox { text: qsTr("Next slide click re-shows presentation from start"); font.pixelSize: Theme.small; checked: win.group ? win.group.nextSlide : false; onToggled: ClearGroups.setNextSlide(win.selected, checked) }
+            ShowControlsCheck { text: qsTr("Hide button under preview"); font.pixelSize: Theme.small; checked: win.group ? win.group.hidden : false; onToggled: ClearGroups.setHidden(win.selected, checked) }
+            ShowControlsCheck { text: qsTr("Next slide click re-shows presentation from start"); font.pixelSize: Theme.small; checked: win.group ? win.group.nextSlide : false; onToggled: ClearGroups.setNextSlide(win.selected, checked) }
             Item { Layout.fillHeight: true }
             RowLayout {
-                Button { text: qsTr("Test"); onClicked: ClearGroups.trigger(win.selected) }
+                Button { implicitHeight: 24; text: qsTr("Test"); onClicked: ClearGroups.trigger(win.selected) }
                 Item { Layout.fillWidth: true }
-                Button { text: qsTr("Done"); onClicked: win.close() }
+                Button { implicitHeight: 24; text: qsTr("Done"); onClicked: win.close() }
             }
         }
     }

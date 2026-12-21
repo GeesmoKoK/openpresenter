@@ -12,7 +12,7 @@ ScreensToolWindow {
     readonly property var patterns: [["videoSync", qsTr("Audio Video Sync")], ["blendGrid", qsTr("Blend Grid")], ["colorBars", qsTr("Color Bars")],
         ["focus", qsTr("Focus")], ["grayScale", qsTr("Greyscale")], ["lines", qsTr("Lines")], ["bounce", qsTr("Bouncing Square")],
         ["radar", qsTr("Radar")], ["black", qsTr("Solid Color: Black")], ["white", qsTr("Solid Color: White")], ["customColor", qsTr("Solid Color: Custom")], ["text", qsTr("Text")]]
-    readonly property var screens: { Screens.revision; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
+    readonly property var screens: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
     function set(k, v) { const m = Object.assign({}, Screens.testPattern); m[k] = v; Screens.testPattern = m }
     onClosing: Screens.showTestPattern(false)
 
@@ -59,7 +59,7 @@ ScreensToolWindow {
                     onActivated: (i) => win.set("screen", i > 0 ? win.screens[i - 1].uuid : "")
                 }
                 Item { Layout.fillWidth: true }
-                Button { objectName: "testPatternShow"; text: win.tp.active ? qsTr("Hide") : qsTr("Show"); highlighted: !!win.tp.active; onClicked: Screens.showTestPattern(!win.tp.active) }
+                Button { implicitHeight: 26; objectName: "testPatternShow"; text: win.tp.active ? qsTr("Hide") : qsTr("Show"); highlighted: !!win.tp.active; onClicked: Screens.showTestPattern(!win.tp.active) }
             }
         }
     }

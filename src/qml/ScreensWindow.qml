@@ -11,7 +11,7 @@ ScreensToolWindow {
     title: qsTr("Screens")
     property string sel: Screens.firstScreen("audience")
     property int outIdx: 0
-    readonly property var cur: { Screens.revision; return sel ? Screens.screen(sel) : ({}) }
+    readonly property var cur: { if (Screens.revision < 0) return undefined; return sel ? Screens.screen(sel) : ({}) }
     readonly property var outs: cur.outputs || []
     readonly property var o: outs[Math.min(outIdx, outs.length - 1)] || null
     readonly property var displays: Screens.displays
@@ -75,7 +75,7 @@ ScreensToolWindow {
                                 ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 24; implicitHeight: 22; onClicked: { addMenu.type = sect.type; addMenu.popup() } ToolTip.text: qsTr("Add Screen") }
                             }
                             Repeater {
-                                model: { Screens.revision; return Screens.screens.filter(s => s.type === sect.type) }
+                                model: { if (Screens.revision < 0) return undefined; return Screens.screens.filter(s => s.type === sect.type) }
                                 delegate: Rectangle {
                                     required property var modelData
                                     width: listCol.width; height: 40; radius: 4
@@ -169,12 +169,12 @@ ScreensToolWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: 40; color: Theme.toolbar
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 8
-                    Button { text: qsTr("Test Patterns…"); onClicked: Screens.openWindow("testPatterns") }
-                    Button { text: qsTr("Edit Looks…"); onClicked: Screens.openWindow("looks") }
-                    Button { text: win.cur.windowed ? qsTr("Close Windowed Output") : qsTr("Open Windowed Output"); enabled: !!win.sel; onClicked: Screens.toggleWindowedOutput(win.sel) }
+                    Button { implicitHeight: 26; text: qsTr("Test Patterns…"); onClicked: Screens.openWindow("testPatterns") }
+                    Button { implicitHeight: 26; text: qsTr("Edit Looks…"); onClicked: Screens.openWindow("looks") }
+                    Button { implicitHeight: 26; text: win.cur.windowed ? qsTr("Close Windowed Output") : qsTr("Open Windowed Output"); enabled: !!win.sel; onClicked: Screens.toggleWindowedOutput(win.sel) }
                     Item { Layout.fillWidth: true }
                     Text { text: Screens.screens.length > 16 ? qsTr("More than 16 screens may affect performance") : ""; color: Theme.warn; font.pixelSize: Theme.small }
-                    Button { text: qsTr("Done"); onClicked: win.close() }
+                    Button { implicitHeight: 26; text: qsTr("Done"); onClicked: win.close() }
                 }
             }
         }
@@ -182,7 +182,7 @@ ScreensToolWindow {
 
         // ---------------------------------------------------------------- inspector
         ColumnLayout {
-            Layout.preferredWidth: 330; Layout.fillHeight: true
+            Layout.fillWidth: false; Layout.preferredWidth: 330; Layout.fillHeight: true   // nested layouts fill by default
             spacing: 0
             enabled: win.o !== null
             TabBar {
@@ -195,11 +195,10 @@ ScreensToolWindow {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 contentWidth: availableWidth
                 StackLayout {
-                    width: parent.width
+                    x: 10; width: parent.width - 20
                     currentIndex: tabs.currentIndex
                     // Hardware
                     ColumnLayout {
-                        Layout.margins: 10
                         spacing: 6
                         Section { text: qsTr("Output") }
                         ScreensField {
@@ -227,7 +226,6 @@ ScreensToolWindow {
                     }
                     // Screen
                     ColumnLayout {
-                        Layout.margins: 10
                         spacing: 6
                         ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.cur.name || ""; onEditingFinished: if (text !== win.cur.name) win.setS("name", text) } }
                         ScreensField { label: qsTr("Output Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.o ? win.o.name : ""; onEditingFinished: win.setO("name", text) } }
@@ -257,7 +255,6 @@ ScreensToolWindow {
                     }
                     // Color adjustment
                     ColumnLayout {
-                        Layout.margins: 10
                         spacing: 6
                         Repeater {
                             model: [["gamma", qsTr("Gamma"), 0.1, 3, 1], ["blackLevel", qsTr("Black Level"), 0, 1, 0], ["red", qsTr("Red"), 0, 2, 1], ["green", qsTr("Green"), 0, 2, 1],
@@ -268,11 +265,10 @@ ScreensToolWindow {
                                 ScreensNumber { Layout.fillWidth: false; implicitWidth: 56; decimals: 2; value: win.o ? win.o[modelData[0]] : modelData[4]; onCommitted: (v) => win.setO(modelData[0], v) }
                             }
                         }
-                        Button { text: qsTr("Reset"); onClicked: { for (const k of [["gamma", 1], ["blackLevel", 0], ["red", 1], ["green", 1], ["blue", 1], ["brightness", 0], ["contrast", 1]]) win.setO(k[0], k[1]) } }
+                        Button { implicitHeight: 26; text: qsTr("Reset"); onClicked: { for (const k of [["gamma", 1], ["blackLevel", 0], ["red", 1], ["green", 1], ["blue", 1], ["brightness", 0], ["contrast", 1]]) win.setO(k[0], k[1]) } }
                     }
                     // Alpha key
                     ColumnLayout {
-                        Layout.margins: 10
                         spacing: 6
                         ScreensField { label: qsTr("Alpha Key"); Combo { model: [qsTr("None"), qsTr("Premultiplied"), qsTr("Straight")]; currentIndex: win.o ? Math.max(0, win.o.alphaMode - 1) : 0; onActivated: (i) => win.setO("alphaMode", i + 1) } }
                         ScreensField {
@@ -287,7 +283,6 @@ ScreensToolWindow {
                     }
                     // Edge blend
                     ColumnLayout {
-                        Layout.margins: 10
                         spacing: 6
                         Repeater {
                             model: win.cur.blends || []

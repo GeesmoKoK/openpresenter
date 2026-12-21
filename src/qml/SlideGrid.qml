@@ -47,8 +47,22 @@ Rectangle {
                     text: arrangementBar.arrangementName
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
                 }
-                ToolButtonPP { iconName: "target"; showLabel: false; implicitWidth: 30; ToolTip.text: qsTr("Destination") }
-                ToolButtonPP { iconName: "transition"; showLabel: false; implicitWidth: 30; tint: Theme.live; ToolTip.text: qsTr("Transition") }
+                ToolButtonPP {
+                    id: destBtn
+                    objectName: "destination"
+                    property bool ann: Screens.isAnnouncement(root.path)
+                    Connections { target: DocStore; function onDocumentChanged() { destBtn.ann = Screens.isAnnouncement(root.path) } }
+                    Connections { target: root; function onPathChanged() { destBtn.ann = Screens.isAnnouncement(root.path) } }
+                    iconName: "target"; showLabel: false; implicitWidth: 30; tint: ann ? Theme.announce : Theme.text
+                    ToolTip.text: qsTr("Destination: %1").arg(ann ? qsTr("Announcements") : qsTr("Presentation"))
+                    onClicked: destMenu.popup()
+                    Menu {
+                        id: destMenu
+                        MenuItem { text: qsTr("Presentation"); onTriggered: Screens.setDestination(root.path, false) }
+                        MenuItem { text: qsTr("Announcements"); onTriggered: Screens.setDestination(root.path, true) }
+                    }
+                }
+                ToolButtonPP { iconName: "transition"; showLabel: false; implicitWidth: 30; tint: Theme.live; ToolTip.text: qsTr("Transition"); onClicked: Screens.openWindow("transitions:presentation") }
                 ToolButtonPP { iconName: "arrangement"; showLabel: false; implicitWidth: 30; active: arrangementBar.visible; onClicked: arrangementBar.visible = !arrangementBar.visible; ToolTip.text: qsTr("Arrangements") }
                 ToolButtonPP { iconName: "timeline"; showLabel: false; implicitWidth: 30; ToolTip.text: qsTr("Timeline") }
             }
@@ -178,6 +192,7 @@ Rectangle {
             MenuSeparator {}
             MenuItem { text: qsTr("New Group…"); onTriggered: newGroup.open() }
         }
+        MenuItem { text: qsTr("Actions & Go to Next Timer…"); onTriggered: { slideActions.path = root.path; slideActions.cue = ctx.cue; slideActions.show(); slideActions.raise() } }
         MenuItem { text: qsTr("Enable / Disable Slide"); onTriggered: SlideOps.toggleEnabled(root.path, ctx.cue) }
         MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, ctx.cue) }
     }
@@ -193,4 +208,6 @@ Rectangle {
     }
 
     Keys.onPressed: (e) => { if (e.key === Qt.Key_Delete && selectedRow >= 0) SlideOps.deleteSlide(root.path, slides.cueAt(selectedRow)) }
+
+    ActionsSlideWindow { id: slideActions; objectName: "slideActions" }
 }

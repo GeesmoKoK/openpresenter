@@ -36,6 +36,12 @@ public:
     Q_INVOKABLE void showTab(const QString &tab) { emit tabRequested(tab); } // View ▸ Timers/Messages/... selects a Show Controls tab
     Q_INVOKABLE void demo();   // sample show-controls content (screenshots / first run)
 
+    // actions attached to a slide (everything but the slide content itself) and its Go To Next timer
+    Q_INVOKABLE QVariantList slideActions(const QString &path, int cue) const;
+    Q_INVOKABLE void setSlideActions(const QString &path, int cue, const QVariantList &actions);
+    Q_INVOKABLE QVariantMap goToNext(const QString &path, int cue) const;   // {seconds, loop, random}
+    Q_INVOKABLE void setGoToNext(const QString &path, int cue, double seconds, const QString &target); // next | first | random; 0 s = off
+
     void run(const rv::data::Action &a);                     // honours delay_time
     void runNow(const rv::data::Action &a);
     void runList(const google::protobuf::RepeatedPtrField<rv::data::Action> &list, bool skipSlides = false);

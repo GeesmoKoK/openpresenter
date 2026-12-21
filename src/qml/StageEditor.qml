@@ -10,13 +10,13 @@ ScreensToolWindow {
     minimumWidth: 960; minimumHeight: 560
     title: qsTr("Stage Editor")
     property string sel: StageLayouts.layouts.length ? StageLayouts.layouts[0].uuid : ""
-    property int elIdx: -1
-    readonly property var els: { StageLayouts.revision; return StageLayouts.elements(win.sel) }
+    property int elIdx: 0
+    readonly property var els: { if (StageLayouts.revision < 0) return undefined; return StageLayouts.elements(win.sel) }
     readonly property var el: elIdx >= 0 && elIdx < els.length ? els[elIdx] : null
     readonly property var timers: { try { return Timers.list } catch (e) { return [] } }
-    readonly property var screens: { Screens.revision; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
+    readonly property var screens: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
     function set(k, v) { StageLayouts.setElement(win.sel, win.elIdx, k, v) }
-    onSelChanged: elIdx = -1
+    onSelChanged: elIdx = 0   // same as the initial value: sel is first evaluated inside the el binding
 
     Shortcut { sequences: [StandardKey.Delete, "Backspace"]; enabled: win.active && win.elIdx >= 0 && !(win.activeFocusItem && win.activeFocusItem.hasOwnProperty("cursorPosition")); onActivated: { StageLayouts.removeElement(win.sel, win.elIdx); win.elIdx = -1 } }
 
@@ -39,7 +39,7 @@ ScreensToolWindow {
     Menu {
         id: showMenu
         Repeater {
-            model: { Screens.revision; return Screens.screensOfType("stage") }
+            model: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage") }
             MenuItem { text: modelData.name; checkable: true; checked: StageLayouts.layoutFor(modelData.uuid) === win.sel; onTriggered: Screens.setStageLayout(modelData.uuid, win.sel) }
         }
     }
@@ -67,7 +67,7 @@ ScreensToolWindow {
                         Text { x: 126; y: 8; width: parent.width - 132; text: modelData.name; color: Theme.text; wrapMode: Text.Wrap; font.pixelSize: Theme.small }
                         Text {
                             x: 6; y: 72; width: parent.width - 12; elide: Text.ElideRight; color: win.sel === modelData.uuid ? "#DDE" : Theme.textDim; font.pixelSize: Theme.tiny
-                            text: { Screens.revision; return Screens.screensOfType("stage").filter(s => StageLayouts.layoutFor(s.uuid) === modelData.uuid).map(s => s.name).join(", ") }
+                            text: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage").filter(s => StageLayouts.layoutFor(s.uuid) === modelData.uuid).map(s => s.name).join(", ") }
                         }
                         MouseArea {
                             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -97,10 +97,10 @@ ScreensToolWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: 40; color: Theme.toolbar
                 RowLayout {
                     anchors.fill: parent; anchors.margins: 6
-                    Button { objectName: "stageAddObject"; text: qsTr("+ Object"); onClicked: objectMenu.popup() }
+                    Button { implicitHeight: 26; objectName: "stageAddObject"; text: qsTr("+ Object"); onClicked: objectMenu.popup() }
                     ToolButtonPP { iconName: "trash"; showLabel: false; implicitWidth: 30; implicitHeight: 26; enabled: win.elIdx >= 0; onClicked: { StageLayouts.removeElement(win.sel, win.elIdx); win.elIdx = -1 } ToolTip.text: qsTr("Delete Object") }
-                    Button { text: qsTr("Bring to Front"); enabled: win.elIdx >= 0; onClicked: { StageLayouts.raiseElement(win.sel, win.elIdx, true); win.elIdx = win.els.length - 1 } }
-                    Button { text: qsTr("Send to Back"); enabled: win.elIdx >= 0; onClicked: { StageLayouts.raiseElement(win.sel, win.elIdx, false); win.elIdx = 0 } }
+                    Button { implicitHeight: 26; text: qsTr("Bring to Front"); enabled: win.elIdx >= 0; onClicked: { StageLayouts.raiseElement(win.sel, win.elIdx, true); win.elIdx = win.els.length - 1 } }
+                    Button { implicitHeight: 26; text: qsTr("Send to Back"); enabled: win.elIdx >= 0; onClicked: { StageLayouts.raiseElement(win.sel, win.elIdx, false); win.elIdx = 0 } }
                     Item { Layout.fillWidth: true }
                     Text { text: qsTr("Background"); color: Theme.textDim; font.pixelSize: Theme.small }
                     Repeater {
@@ -161,8 +161,8 @@ ScreensToolWindow {
                     anchors.fill: parent; anchors.margins: 6
                     Text { text: win.els.length + qsTr(" objects"); color: Theme.textDim; font.pixelSize: Theme.small }
                     Item { Layout.fillWidth: true }
-                    Button { objectName: "stageShow"; text: qsTr("Show ▾"); onClicked: showMenu.popup(); ToolTip.visible: hovered; ToolTip.text: qsTr("Show this layout on a stage screen") }
-                    Button { text: qsTr("Done"); onClicked: win.close() }
+                    Button { implicitHeight: 26; objectName: "stageShow"; text: qsTr("Show ▾"); onClicked: showMenu.popup(); ToolTip.visible: hovered; ToolTip.text: qsTr("Show this layout on a stage screen") }
+                    Button { implicitHeight: 26; text: qsTr("Done"); onClicked: win.close() }
                 }
             }
         }
@@ -191,7 +191,7 @@ ScreensToolWindow {
                 }
                 ScreensField {
                     visible: win.el && win.el.hasText; label: qsTr("Alignment")
-                    Repeater { model: [["left", qsTr("Left")], ["center", qsTr("Center")], ["right", qsTr("Right")]]; Button { text: modelData[1]; implicitHeight: 24; font.pixelSize: Theme.small; onClicked: win.set("align", modelData[0]) } }
+                    Repeater { model: [["left", qsTr("Left")], ["center", qsTr("Center")], ["right", qsTr("Right")]]; Button { text: modelData[1]; Layout.fillWidth: true; implicitWidth: 50; implicitHeight: 24; font.pixelSize: Theme.small; onClicked: win.set("align", modelData[0]) } }
                 }
                 Text { text: qsTr("FILL"); color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 6 }
                 ScreensField {
@@ -211,7 +211,7 @@ ScreensToolWindow {
                     ScreensField {
                         visible: win.el && win.el.kind === "stageMessage"; label: qsTr("Flash Color")
                         Repeater { model: ["#B00020", "#FF9500", "#FFCC00", "#3D8EF7"]
-                            Rectangle { width: 18; height: 18; radius: 3; color: modelData; border.color: win.el && Qt.colorEqual(win.el.flashColor, modelData) ? "white" : "transparent"; border.width: 2
+                            Rectangle { width: 18; height: 18; radius: 3; color: modelData; border.color: win.el && win.el.flashColor && Qt.colorEqual(win.el.flashColor, modelData) ? "white" : "transparent"; border.width: 2
                                         MouseArea { anchors.fill: parent; onClicked: win.set("flashColor", modelData) } } }
                     }
                     ScreensField {

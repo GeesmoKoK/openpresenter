@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Window
 import Ambon
 
@@ -11,7 +10,13 @@ Window {
     property int outputIndex: -1        // -1 = whole screen (windowed output)
     property string display             // QScreen name
     property bool windowed: outputIndex < 0
-    readonly property var scr: { Screens.revision; return Screens.screen(screenUuid) }
+    property bool keyOutput: false      // alpha-key signal of this output, on its key display
+    readonly property int alphaMode: windowed ? 1 : (out.alphaMode || 1)   // Screen.AlphaSettings.Mode: 1 off, 2 premultiplied, 3 straight
+    readonly property int effectMode: keyOutput ? 2 : alphaMode === 3 ? 1 : 0
+    function level(v) { return v === undefined ? 1 : v }
+    readonly property bool adjusted: level(out.gamma) !== 1 || level(out.contrast) !== 1 || level(out.red) !== 1 || level(out.green) !== 1
+                                     || level(out.blue) !== 1 || (out.brightness || 0) !== 0 || (out.blackLevel || 0) !== 0
+    readonly property var scr: { if (Screens.revision < 0) return undefined; return Screens.screen(screenUuid) }
     readonly property bool stage: scr.type === "stage"
     readonly property var out: scr.outputs && outputIndex >= 0 ? scr.outputs[outputIndex] : ({ ux: 0, uy: 0, uw: 1, uh: 1, gamma: 1, blackLevel: 0, brightness: 0, contrast: 1, rotation: 0, cornerPin: false })
     readonly property var targetScreen: { const s = Qt.application.screens; for (let i = 0; i < s.length; ++i) if (s[i].name === display) return s[i]; return null }
@@ -25,12 +30,22 @@ Window {
     visibility: windowed ? Window.Windowed : Window.FullScreen
     color: "black"
     title: (scr.name || "") + (windowed ? " — " + qsTr("Windowed Output") : "")
-    onClosing: if (windowed) Screens.toggleWindowedOutput(screenUuid)
+    // deferred: quitting also closes every window, and must not forget which outputs were open
+    onClosing: if (windowed) { const u = screenUuid; Qt.callLater(() => Screens.toggleWindowedOutput(u)) }
 
     Item {
         id: content
         anchors.fill: parent
-        visible: !adjust.visible
+        layer.enabled: w.effectMode > 0 || w.adjusted
+        layer.effect: ShaderEffect {
+            property real gamma: w.out.gamma || 1
+            property real blackLevel: w.out.blackLevel || 0
+            property real brightness: w.out.brightness || 0
+            property real contrast: w.out.contrast === undefined ? 1 : w.out.contrast
+            property real mode: w.effectMode
+            property vector3d levels: Qt.vector3d(w.level(w.out.red), w.level(w.out.green), w.level(w.out.blue))
+            fragmentShader: "qrc:/ambon/shaders/output.frag.qsb"
+        }
         rotation: w.out.rotation || 0
         transform: Matrix4x4 { matrix: w.out.cornerPin ? w.homography(content.width, content.height) : Qt.matrix4x4() }
 
@@ -39,7 +54,7 @@ Window {
             readonly property real cw: content.width / (w.out.uw || 1)
             readonly property real ch: content.height / (w.out.uh || 1)
             x: -(w.out.ux || 0) * cw; y: -(w.out.uy || 0) * ch; width: cw; height: ch
-            LayerStack { anchors.fill: parent; visible: !w.stage; screenUuid: w.screenUuid }
+            LayerStack { anchors.fill: parent; visible: !w.stage; screenUuid: w.screenUuid; keyed: w.alphaMode > 1 }
             StageDisplay { anchors.fill: parent; visible: w.stage; screenUuid: w.screenUuid }
         }
         // edge-blend ramps (overlap with the neighbour projectors)
@@ -62,19 +77,6 @@ Window {
                 }
             }
         }
-        // black level lift (Color Adjustment / blend compensation)
-        Rectangle { anchors.fill: parent; color: "white"; opacity: Math.min(0.5, (w.out.blackLevel || 0) * 0.25) }
-    }
-    MultiEffect {
-        id: adjust
-        anchors.fill: content
-        source: content
-        visible: (w.out.brightness || 0) !== 0 || (w.out.contrast === undefined ? 1 : w.out.contrast) !== 1
-                 || (w.out.red || 1) !== 1 || (w.out.green || 1) !== 1 || (w.out.blue || 1) !== 1
-        brightness: Math.max(-1, Math.min(1, w.out.brightness || 0))
-        contrast: Math.max(-1, Math.min(1, (w.out.contrast === undefined ? 1 : w.out.contrast) - 1))
-        colorization: Math.min(1, Math.abs(3 - (w.out.red || 1) - (w.out.green || 1) - (w.out.blue || 1)))
-        colorizationColor: Qt.rgba(Math.min(1, w.out.red || 1), Math.min(1, w.out.green || 1), Math.min(1, w.out.blue || 1), 1)
     }
     ScreensFindMouse { anchors.fill: parent }
 
@@ -82,7 +84,7 @@ Window {
     function ramp(t, b) {
         if (!b) return 0
         const k = b.mode === 0 ? t : b.mode === 1 ? t * t * (3 - 2 * t) : t * t
-        return Math.max(0, Math.min(1, k * (b.intensity || 1)))
+        return Math.max(0, Math.min(1, Math.pow(k, 1 / Math.max(0.1, b.radius)) * b.intensity))
     }
     // unit-square -> corner-pinned quad homography in item pixels
     function homography(W, H) {

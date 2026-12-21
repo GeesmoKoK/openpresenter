@@ -6,17 +6,18 @@ import Ambon
 
 // Props Editor (More ▸ Props Editor, SPEC §3.5/§4.7): the slide editor on the props document
 // (one slide per prop) plus prop options. Edits flow back into Configuration/Props.
-Window {
+ShowControlsWindow {
     id: win
     property string propUuid
-    readonly property var prop: { Props.list; return Props.allProps.find(p => p.index === editor.cue) || null }
+    readonly property var prop: { if (!Props.list) return null; return Props.allProps.find(p => p.index === editor.cue) || null }
     property string prevPath
     property int prevCue: -1
     width: 1280; height: 800
     title: qsTr("Props Editor") + (prop ? " — " + prop.name : "")
     color: Theme.window
 
-    Component.onCompleted: { prevPath = EditorOps.path; prevCue = EditorOps.cue; const i = Props.indexOf(propUuid); if (i >= 0) editor.cue = i }
+    modality: Qt.ApplicationModal   // EditorOps (the edited document) is shared with the main editor
+    Component.onCompleted: { const i = Props.indexOf(propUuid); if (i >= 0) editor.cue = i }
     onClosing: { EditorOps.path = prevPath; EditorOps.cue = prevCue; win.destroy() }
 
     ColumnLayout {
@@ -29,11 +30,11 @@ Window {
                 spacing: 6
                 Button { text: qsTr("New Prop"); font.pixelSize: Theme.small; implicitHeight: 24; onClicked: { const u = Props.add(); editor.cue = Props.indexOf(u) } }
                 Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
-                TextField { implicitWidth: 180; implicitHeight: 24; font.pixelSize: Theme.small; enabled: !!win.prop; text: win.prop ? win.prop.name : ""; onEditingFinished: Props.rename(win.prop.uuid, text) }
-                CheckBox { id: ac; text: qsTr("Auto Clear"); font.pixelSize: Theme.small; enabled: !!win.prop; checked: win.prop ? win.prop.autoClear : false; onToggled: Props.setAutoClear(win.prop.uuid, checked, dur.value) }
-                SpinBox { id: dur; implicitHeight: 24; implicitWidth: 90; font.pixelSize: Theme.small; from: 1; to: 3600; editable: true; enabled: ac.checked
-                          value: win.prop && win.prop.autoClearDuration > 0 ? win.prop.autoClearDuration : 10
-                          onValueModified: Props.setAutoClear(win.prop.uuid, ac.checked, value) }
+                ShowControlsField { implicitWidth: 180; implicitHeight: 24; font.pixelSize: Theme.small; enabled: !!win.prop; text: win.prop ? win.prop.name : ""; onEditingFinished: Props.rename(win.prop.uuid, text) }
+                ShowControlsCheck { id: ac; text: qsTr("Auto Clear"); font.pixelSize: Theme.small; enabled: !!win.prop; checked: win.prop ? win.prop.autoClear : false; onToggled: Props.setAutoClear(win.prop.uuid, checked, Number(dur.text)) }
+                ShowControlsField { id: dur; implicitWidth: 50; enabled: ac.checked; validator: DoubleValidator { bottom: 0.1 }
+                        text: win.prop && win.prop.autoClearDuration > 0 ? win.prop.autoClearDuration : 10
+                        onEditingFinished: Props.setAutoClear(win.prop.uuid, ac.checked, Number(text)) }
                 Text { text: qsTr("sec"); color: Theme.textDim; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }
                 Button { text: win.prop && win.prop.active ? qsTr("Hide") : qsTr("Show"); font.pixelSize: Theme.small; implicitHeight: 24; enabled: !!win.prop; onClicked: Props.toggle(win.prop.uuid) }

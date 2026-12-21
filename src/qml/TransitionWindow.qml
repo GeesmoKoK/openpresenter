@@ -11,7 +11,7 @@ ScreensToolWindow {
     property string which: "slide"
     property string path
     property int cue: -1
-    readonly property var current: { Transitions.revision
+    readonly property var current: { if (Transitions.revision < 0) return undefined
         return which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
              : which === "presentation" ? (Transitions.presentationTransition(path).type ? Transitions.presentationTransition(path) : Transitions.slide)
              : (Transitions.slideTransition(path, cue).type ? Transitions.slideTransition(path, cue) : Transitions.forSlide(path, cue)) }
@@ -96,8 +96,8 @@ ScreensToolWindow {
             Item { Layout.fillHeight: true }
             RowLayout {
                 TextField { id: favName; Layout.fillWidth: true; placeholderText: qsTr("Favorite name") }
-                Button { text: qsTr("★ Save Favorite"); onClicked: { Transitions.addFavorite(favName.text || Transitions.label(win.draft), win.draft); favName.text = "" } }
-                Button { text: qsTr("Done"); onClicked: win.close() }
+                Button { implicitHeight: 26; text: qsTr("★ Save Favorite"); onClicked: { Transitions.addFavorite(favName.text || Transitions.label(win.draft), win.draft); favName.text = "" } }
+                Button { implicitHeight: 26; text: qsTr("Done"); onClicked: win.close() }
             }
         }
     }

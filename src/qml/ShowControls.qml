@@ -34,9 +34,10 @@ Rectangle {
                 spacing: 2
                 Repeater {
                     model: root.tabs
-                    ToolButtonPP {
+                    ShowControlsButton {
+                        iconSize: 17
                         objectName: "showTab_" + modelData.i
-                        iconName: modelData.i; showLabel: false
+                        iconName: modelData.i
                         implicitWidth: 40; implicitHeight: 28
                         active: root.current === index
                         onClicked: root.current = index
@@ -45,10 +46,11 @@ Rectangle {
                 }
             }
             // "+" adds an item to the current tab (SPEC §1.7)
-            ToolButtonPP {
+            ShowControlsButton {
+                iconSize: 17
                 anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
                 objectName: "showControlsAdd"
-                iconName: "plus"; showLabel: false
+                iconName: "plus"
                 implicitWidth: 28; implicitHeight: 26
                 visible: !!stack.children[root.current] && typeof stack.children[root.current].addItem === "function"
                 onClicked: stack.children[root.current].addItem()

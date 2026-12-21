@@ -5,11 +5,10 @@ import QtQuick.Window
 import Ambon
 
 // Calendar (View ▸ Calendar, SPEC §4.20): enable, events, repeat rules, actions, Test.
-Window {
+ShowControlsWindow {
     id: win
     width: 900; height: 560
     title: qsTr("Calendar")
-    color: Theme.panel
     property string pick
     property bool upcomingOnly: false
     readonly property var shown: CalendarSchedule.events.filter(e => !upcomingOnly || e.upcoming)
@@ -29,9 +28,9 @@ Window {
         anchors.fill: parent; anchors.margins: 10
         spacing: 8
         RowLayout {
-            CheckBox { objectName: "calendarEnable"; text: qsTr("Enable Calendar"); checked: CalendarSchedule.active; onToggled: CalendarSchedule.active = checked }
+            ShowControlsCheck { objectName: "calendarEnable"; text: qsTr("Enable Calendar"); checked: CalendarSchedule.active; onToggled: CalendarSchedule.active = checked }
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Add"); onClicked: win.pick = CalendarSchedule.add() }
+            Button { implicitHeight: 24; text: qsTr("Add"); onClicked: win.pick = CalendarSchedule.add() }
         }
         RowLayout {
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -57,7 +56,7 @@ Window {
                     }
                     Text { anchors.centerIn: parent; visible: list.count === 0; text: qsTr("No events"); color: Theme.textDisabled }
                 }
-                CheckBox { text: qsTr("Upcoming only"); font.pixelSize: Theme.small; checked: win.upcomingOnly; onToggled: win.upcomingOnly = checked }
+                ShowControlsCheck { text: qsTr("Upcoming only"); font.pixelSize: Theme.small; checked: win.upcomingOnly; onToggled: win.upcomingOnly = checked }
             }
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true
@@ -65,38 +64,38 @@ Window {
                 GridLayout {
                     columns: 2; columnSpacing: 8; rowSpacing: 4
                     Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    TextField { id: nameField; Layout.fillWidth: true; implicitHeight: 24; text: win.ev ? win.ev.name : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: nameField; Layout.fillWidth: true; implicitHeight: 24; text: win.ev ? win.ev.name : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Description"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    TextField { id: descField; Layout.fillWidth: true; implicitHeight: 24; text: win.ev ? win.ev.description : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: descField; Layout.fillWidth: true; implicitHeight: 24; text: win.ev ? win.ev.description : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Date & Time"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    TextField { id: dateField; Layout.preferredWidth: 150; implicitHeight: 24; placeholderText: "yyyy-MM-dd HH:mm"; text: win.ev ? win.fmt(win.ev.date) : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: dateField; Layout.preferredWidth: 150; implicitHeight: 24; placeholderText: "yyyy-MM-dd HH:mm"; text: win.ev ? win.fmt(win.ev.date) : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Repeat"); color: Theme.textDim; font.pixelSize: Theme.small }
                     RowLayout {
                         spacing: 0
                         Repeater {
                             id: dayRep
                             model: 7
-                            CheckBox { text: win.dayNames[index]; font.pixelSize: Theme.tiny; checked: win.ev ? win.ev.days.indexOf(index + 1) >= 0 : false; onToggled: win.saveRepeat() }
+                            ShowControlsCheck { text: win.dayNames[index]; font.pixelSize: Theme.tiny; checked: win.ev ? win.ev.days.indexOf(index + 1) >= 0 : false; onToggled: win.saveRepeat() }
                         }
                     }
                     Text { text: qsTr("End Repeat"); color: Theme.textDim; font.pixelSize: Theme.small }
                     RowLayout {
-                        CheckBox { id: hasEnd; checked: win.ev ? win.ev.hasEnd : false; onToggled: win.saveRepeat() }
-                        TextField { id: endField; enabled: hasEnd.checked; Layout.preferredWidth: 150; implicitHeight: 24; text: win.ev && win.ev.hasEnd ? win.fmt(win.ev.end) : ""; onEditingFinished: win.saveRepeat() }
-                        Button { text: qsTr("Skip Next"); font.pixelSize: Theme.small; implicitHeight: 24; enabled: win.ev && win.ev.upcoming; onClicked: CalendarSchedule.excludeDate(win.selected, win.ev.next) }
+                        ShowControlsCheck { id: hasEnd; checked: win.ev ? win.ev.hasEnd : false; onToggled: win.saveRepeat() }
+                        ShowControlsField { id: endField; enabled: hasEnd.checked; Layout.preferredWidth: 150; implicitHeight: 24; text: win.ev && win.ev.hasEnd ? win.fmt(win.ev.end) : ""; onEditingFinished: win.saveRepeat() }
+                        Button { implicitHeight: 24; text: qsTr("Skip Next"); font.pixelSize: Theme.small; enabled: win.ev && win.ev.upcoming; onClicked: CalendarSchedule.excludeDate(win.selected, win.ev.next) }
                     }
                 }
                 Text { text: qsTr("Actions"); color: Theme.textDim; font.pixelSize: Theme.small }
                 ActionListEditor {
                     Layout.fillWidth: true; Layout.fillHeight: true
-                    actions: { CalendarSchedule.events; return CalendarSchedule.actions(win.selected) }
+                    actions: { if (!CalendarSchedule.events) return []; return CalendarSchedule.actions(win.selected) }
                     onEdited: (l) => CalendarSchedule.setActions(win.selected, l)
                 }
                 RowLayout {
-                    Button { text: qsTr("Test"); onClicked: CalendarSchedule.test(win.selected) }
-                    Button { text: qsTr("Delete"); onClicked: CalendarSchedule.remove(win.selected) }
+                    Button { implicitHeight: 24; text: qsTr("Test"); onClicked: CalendarSchedule.test(win.selected) }
+                    Button { implicitHeight: 24; text: qsTr("Delete"); onClicked: CalendarSchedule.remove(win.selected) }
                     Item { Layout.fillWidth: true }
-                    Button { text: qsTr("Done"); onClicked: win.close() }
+                    Button { implicitHeight: 24; text: qsTr("Done"); onClicked: win.close() }
                 }
             }
         }

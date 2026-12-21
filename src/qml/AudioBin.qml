@@ -118,7 +118,7 @@ Item {
                         MenuItem { text: qsTr("New Playlist Folder"); onTriggered: AudioPlaylists.createPlaylist(qsTr("New Folder"), true) }
                     }
                 }
-                ComboBox {
+                ShowControlsCombo {
                     objectName: "audioBehavior"
                     implicitHeight: 22; implicitWidth: 96; font.pixelSize: Theme.small
                     readonly property var keys: ["stop", "next", "repeat", "random", "loop"]
@@ -148,7 +148,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: renameField; width: 220; selectByMouse: true }
+        ShowControlsField { id: renameField; width: 220; selectByMouse: true }
         onAccepted: target.startsWith("track:") ? AudioPlaylists.renameTrack(Number(target.slice(6)), renameField.text) : AudioPlaylists.renamePlaylist(target, renameField.text)
     }
 }

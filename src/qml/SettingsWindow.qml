@@ -7,7 +7,7 @@ import QtMultimedia
 import Ambon
 
 // Edit ▸ Settings… (Ctrl+,) — sidebar-tab window, SPEC §4.22. Values persist through Prefs.
-Window {
+ScreensToolWindow {
     id: win
     title: qsTr("Settings")
     width: 860; height: 600

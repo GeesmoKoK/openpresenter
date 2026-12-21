@@ -75,12 +75,15 @@ static SlideRef refFor(const rv::data::Presentation &p, int cueIndex, const rv::
 {
     SlideRef r;
     r.cueIndex = cueIndex;
-    if (g) { r.groupName = QString::fromStdString(g->name()); r.groupColor = color(g->color(), true); }
+    if (g) { r.groupName = QString::fromStdString(g->name());
+        const auto &c = g->color(); // unset or fully zero colour = no colour, not black
+        if (c.alpha() > 0 || c.red() > 0 || c.green() > 0 || c.blue() > 0) r.groupColor = color(c, true);
+    }
     const auto &cue = p.cues(cueIndex);
     for (const auto &a : cue.actions())
         if (a.has_slide()) {
             r.label = QString::fromStdString(a.label().text());
-            if (a.label().has_color()) r.labelColor = color(a.label().color(), true);
+            if (a.label().has_color()) r.labelColor = color(a.label().color());
         }
     if (cue.has_hot_key() && cue.hot_key().code() != rv::data::KEY_CODE_UNKNOWN)
         r.hotKey = QString::fromStdString(rv::data::KeyCode_Name(cue.hot_key().code())).remove("KEY_CODE_").remove("ANSI_");

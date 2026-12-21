@@ -25,14 +25,24 @@ void applyReflow(rv::data::Presentation &p, const QString &text, const ColorFor 
 // Calls fn for every rv.data.URL anywhere inside msg.
 void forEachUrl(google::protobuf::Message &msg, const std::function<void(rv::data::URL &)> &fn);
 
+// A document may name any local file, and an imported one is untrusted: exports only take files with
+// a media extension whose canonical path (symlinks resolved) is below one of the roots.
+struct ExportOptions {
+    QStringList roots;
+    bool includeOutside = false; // set once the user confirmed ExportReport::outside
+};
+struct ExportReport { QStringList outside, rejected, missing; }; // files left out, for the UI
+
 // .probundle: deflate zip, media flat at the root (URLs -> ROOT_CURRENT_RESOURCE), .pro last.
-QByteArray exportBundle(const rv::data::Presentation &p, const QString &proName, const QStringList &mediaDirs);
+QByteArray exportBundle(const rv::data::Presentation &p, const QString &proName, const QStringList &mediaDirs,
+                        const ExportOptions &opts, ExportReport *report = nullptr);
 // Extracts media into mediaDir and repoints the URLs there.
 bool importBundle(const QByteArray &zipData, const QString &mediaDir, rv::data::Presentation &out, QString *proName = nullptr);
 
 // .proPlaylist: stored zip with "data" (rv.data.Playlist root "PLAYLIST" -> playlist), the .pro
 // files at the root and media at their absolute path without the leading slash.
-QByteArray exportPlaylist(const rv::data::Playlist &pl, const QStringList &libraryDirs, const QStringList &mediaDirs);
+QByteArray exportPlaylist(const rv::data::Playlist &pl, const QStringList &libraryDirs, const QStringList &mediaDirs,
+                          const ExportOptions &opts, ExportReport *report = nullptr);
 // Writes presentations into libraryDir and media under mediaDir; returns the playlists found
 // with document paths pointing at the written files.
 bool importPlaylist(const QByteArray &zipData, const QString &libraryDir, const QString &mediaDir,
@@ -52,9 +62,11 @@ public:
     Q_INVOKABLE QString importText(const QString &name, const QString &text);
     // export
     Q_INVOKABLE bool exportPresentation(const QString &path, const QString &dest);
-    Q_INVOKABLE bool exportBundle(const QString &path, const QString &dest);
+    // These two return {ok, confirm, outside, rejected, missing}. With outside == "ask", files outside
+    // the library/media folders write nothing and set confirm; call again with "include" or "skip".
+    Q_INVOKABLE QVariantMap exportBundle(const QString &path, const QString &dest, const QString &outside = "ask");
     Q_INVOKABLE bool exportText(const QString &path, const QString &dest);
-    Q_INVOKABLE bool exportPlaylist(const QString &uuid, const QString &dest);
+    Q_INVOKABLE QVariantMap exportPlaylist(const QString &uuid, const QString &dest, const QString &outside = "ask");
     Q_INVOKABLE int exportLibrary(const QString &library, const QString &destDir);
     // reflow
     Q_INVOKABLE QString reflowText(const QString &path);
@@ -78,6 +90,9 @@ public:
     Q_INVOKABLE bool saveAsPlaylistTemplate(const QString &uuid);
     Q_INVOKABLE QStringList playlistTemplates();
     Q_INVOKABLE QString newPlaylistFromTemplate(const QString &templateName);
+
+signals:
+    void importFailed(const QStringList &files);
 
 private:
     QString finishImport(rv::data::Presentation &p, const QString &name);

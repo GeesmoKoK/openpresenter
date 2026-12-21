@@ -10,9 +10,9 @@ ScreensToolWindow {
     minimumWidth: 760; minimumHeight: 420
     title: qsTr("Looks")
     property string sel: Screens.liveLook
-    readonly property var look: { Screens.revision; return Screens.looks.find(l => l.uuid === win.sel) || Screens.looks[0] || ({}) }
-    readonly property var audience: { Screens.revision; return Screens.screensOfType("audience", false) }
-    readonly property var masks: { Screens.revision; return Screens.masks }
+    readonly property var look: { if (Screens.revision < 0) return undefined; return Screens.looks.find(l => l.uuid === win.sel) || Screens.looks[0] || ({}) }
+    readonly property var audience: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience", false) }
+    readonly property var masks: { if (Screens.revision < 0) return undefined; return Screens.masks }
     readonly property var rows: [["mask", qsTr("Mask")], ["messages", qsTr("Messages")], ["props", qsTr("Props")], ["announcements", qsTr("Announcements")],
                                  ["slide", qsTr("Presentation")], ["media", qsTr("Media")], ["liveVideo", qsTr("Video Input")]]
 
@@ -75,7 +75,7 @@ ScreensToolWindow {
                         onEditingFinished: if (text !== win.look.name) Screens.renameLook(win.sel, text)
                     }
                     Item { Layout.fillWidth: true }
-                    Button { text: qsTr("Edit Masks…"); onClicked: Screens.openWindow("masks") }
+                    Button { implicitHeight: 26; text: qsTr("Edit Masks…"); onClicked: Screens.openWindow("masks") }
                 }
             }
             ScrollView {
@@ -95,7 +95,7 @@ ScreensToolWindow {
                             readonly property int col: index % (win.audience.length + 1) - 1
                             readonly property string key: win.rows[row][0]
                             readonly property var scr: col >= 0 ? win.audience[col] : null
-                            readonly property var layers: { Screens.revision; return scr ? Screens.lookLayers(win.sel, scr.uuid) : ({}) }
+                            readonly property var layers: { if (Screens.revision < 0) return undefined; return scr ? Screens.lookLayers(win.sel, scr.uuid) : ({}) }
                             sourceComponent: col < 0 ? labelC : key === "mask" ? maskC : checkC
                         }
                     }
@@ -135,8 +135,8 @@ ScreensToolWindow {
                     Text { text: dur.value === 0 ? qsTr("Cut") : dur.value.toFixed(1) + " s"; color: Theme.text; font.pixelSize: Theme.small; Layout.preferredWidth: 40 }
                     CheckBox { text: qsTr("Enable Identify"); checked: Screens.identify; onToggled: Screens.identify = checked; font.pixelSize: Theme.small }
                     Item { Layout.fillWidth: true }
-                    Button { text: Screens.liveLook === win.sel ? qsTr("Live") : qsTr("Make Live"); enabled: Screens.liveLook !== win.sel; onClicked: Screens.makeLookLive(win.sel) }
-                    Button { text: qsTr("Done"); onClicked: { Screens.identify = false; win.close() } }
+                    Button { implicitHeight: 26; text: Screens.liveLook === win.sel ? qsTr("Live") : qsTr("Make Live"); enabled: Screens.liveLook !== win.sel; onClicked: Screens.makeLookLive(win.sel) }
+                    Button { implicitHeight: 26; text: qsTr("Done"); onClicked: { Screens.identify = false; win.close() } }
                 }
             }
         }

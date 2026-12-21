@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Multimedia Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick QuickControls2 Multimedia ShaderTools Test)
 find_package(Protobuf REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 
@@ -48,6 +48,7 @@ file(GLOB_RECURSE QML_FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS src/q
 set_source_files_properties(src/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_executable(ambon src/main.cpp ${APP_SOURCES})
 qt_add_qml_module(ambon URI Ambon VERSION 1.0 QML_FILES ${QML_FILES} NO_RESOURCE_TARGET_PATH)
+qt_add_shaders(ambon "ambon_shaders" PREFIX "/ambon/shaders" BASE src/shaders FILES src/shaders/output.frag)
 target_include_directories(ambon PRIVATE src/app)
 target_link_libraries(ambon PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
 find_package(ZLIB REQUIRED)
@@ -68,10 +69,10 @@ target_compile_definitions(test_library PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/te
 add_test(NAME library COMMAND test_library)
 
 # presentation editor operations (EditorOps) on a fixture copy
-add_executable(test_editor tests/test_editor.cpp src/app/editorops.cpp src/app/docstore.cpp)
+add_executable(test_editor tests/test_editor.cpp src/app/editorops.cpp src/app/docstore.cpp src/app/transitions.cpp)
 target_include_directories(test_editor PRIVATE src/app)
 target_link_libraries(test_editor PRIVATE ambon_core Qt6::Quick Qt6::Test)
-target_compile_definitions(test_editor PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
+target_compile_definitions(test_editor PRIVATE QML_DIR="${CMAKE_SOURCE_DIR}/src/qml" FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME editor COMMAND test_editor)
 set_tests_properties(editor PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
@@ -82,3 +83,9 @@ target_link_libraries(test_outputs PRIVATE ambon_core Qt6::Quick Qt6::QuickContr
 target_compile_definitions(test_outputs PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME outputs COMMAND test_outputs)
 set_tests_properties(outputs PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# show controls: timers, messages, props, macros, action engine, clear groups, calendar
+add_executable(test_controls tests/test_controls.cpp ${APP_SOURCES})
+target_include_directories(test_controls PRIVATE src/app)
+target_link_libraries(test_controls PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test ZLIB::ZLIB)
+add_test(NAME controls COMMAND test_controls)

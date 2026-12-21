@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QTextBlock>
 #include <QTextDocument>
 #include <QTextCursor>
 #include "prodoc.h"
@@ -88,6 +89,28 @@ private slots:
         QByteArray r = rtf::replaceText(QByteArray::fromStdString(el.text().rtf_data()), "Hola\nmundo");
         QCOMPARE(rtf::toPlainText(r), QString("Hola\nmundo"));
         QVERIFY(r.contains("\\fs120"));
+    }
+
+    void strokeWidthIsTwentyTimesPercent()
+    {
+        auto outline = [](const char *head) {
+            QTextDocument d;
+            rtf::toDocument(QByteArray("{\\rtf1\\ansi") + head + "{\\fonttbl\\f0 Helvetica;}{\\colortbl;\\red255\\green255\\blue255;}\\f0\\fs200\\cf1\\strokewidth100\\strokec0 x}", &d);
+            return d.begin().begin().fragment().charFormat();
+        };
+        const QTextCharFormat win = outline(""), mac = outline("\\cocoartf2865");
+        QCOMPARE(win.textOutline().widthF(), 0.05 * win.fontPointSize());
+        QCOMPARE(win.foreground().color(), QColor(Qt::white));       // ProPresenter for Windows: fill + stroke
+        QCOMPARE(mac.foreground().color().alpha(), 0);               // Cocoa: positive = hollow
+    }
+
+    void unsetGroupColourIsNotBlack()
+    {
+        rv::data::Presentation p;
+        QVERIFY(pro::loadPresentation(path("Amazing Grace.pro"), p));
+        const auto refs = pro::slidesInOrder(p);
+        QVERIFY(!refs.isEmpty());
+        QVERIFY(!refs.first().groupColor.isValid());
     }
 
     void rendersText()

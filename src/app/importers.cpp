@@ -386,18 +386,46 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p)
 
 // ---------------------------------------------------------------- bundles
 
-QByteArray exportBundle(const Presentation &src, const QString &proName, const QStringList &mediaDirs)
+static bool isMedia(const QString &f)
 {
+    static const QStringList image = {"png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "tga"};
+    return image.contains(QFileInfo(f).suffix().toLower()) || AppController::isVideoFile(f) || AppController::isAudioFile(f);
+}
+static bool isPro(const QString &f) { return f.endsWith(".pro", Qt::CaseInsensitive); }
+static void note(QStringList &l, const QString &s) { if (!l.contains(s)) l << s; }
+
+// The canonical file to pack for u, or "" plus an entry in the report when it must stay out.
+static QString exportable(const URL &u, const QStringList &dirs, bool (*allowed)(const QString &), const ExportOptions &o, ExportReport &rep)
+{
+    const QString found = pro::resolveUrl(u, dirs);
+    if (found.isEmpty()) {
+        const QString n = urlPath(u);
+        if (!n.isEmpty()) note(rep.missing, n);
+        return {};
+    }
+    const QString f = QFileInfo(found).canonicalFilePath();
+    if (f.isEmpty() || !QFileInfo(f).isFile() || !allowed(f)) { note(rep.rejected, found); return {}; }
+    const bool inside = std::any_of(o.roots.begin(), o.roots.end(), [&](const QString &r) {
+        const QString root = QFileInfo(r).canonicalFilePath();
+        return !root.isEmpty() && f.startsWith(root.endsWith('/') ? root : root + '/');
+    });
+    if (!inside) note(rep.outside, f);
+    return inside || o.includeOutside ? f : QString();
+}
+
+QByteArray exportBundle(const Presentation &src, const QString &proName, const QStringList &mediaDirs, const ExportOptions &opts, ExportReport *report)
+{
+    ExportReport local, &rep = report ? *report : local;
     Presentation p = src;
     QList<zip::Entry> entries;
     QHash<QString, QString> nameOf; // local file -> entry name
     forEachUrl(p, [&](URL &u) {
-        const QString f = pro::resolveUrl(u, mediaDirs);
-        if (f.isEmpty() || !QFileInfo(f).isFile()) return;
+        const QString f = exportable(u, mediaDirs, isMedia, opts, rep);
+        if (f.isEmpty()) return;
         QString n = nameOf.value(f);
         if (n.isEmpty()) {
             QFile in(f);
-            if (!in.open(QIODevice::ReadOnly)) return;
+            if (!in.open(QIODevice::ReadOnly)) { note(rep.rejected, f); return; }
             n = QFileInfo(f).fileName();
             QStringList taken = nameOf.values();
             for (int i = 2; taken.contains(n); ++i) n = QString("%1 %2.%3").arg(QFileInfo(f).completeBaseName()).arg(i).arg(QFileInfo(f).suffix());
@@ -462,8 +490,9 @@ static void walkItems(rv::data::Playlist &pl, const std::function<void(rv::data:
     if (pl.has_playlists()) for (auto &c : *pl.mutable_playlists()->mutable_playlists()) walkItems(c, fn);
 }
 
-QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libraryDirs, const QStringList &mediaDirs)
+QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libraryDirs, const QStringList &mediaDirs, const ExportOptions &opts, ExportReport *report)
 {
+    ExportReport local, &rep = report ? *report : local;
     rv::data::Playlist root;
     pro::newUuid(root.mutable_uuid());
     root.set_name("PLAYLIST");
@@ -475,10 +504,10 @@ QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libr
     QSet<QString> mediaDone;
     auto addMedia = [&](google::protobuf::Message &m) {
         forEachUrl(m, [&](URL &u) {
-            const QString f = pro::resolveUrl(u, mediaDirs);
-            if (f.isEmpty() || mediaDone.contains(f) || !QFileInfo(f).isFile()) return;
+            const QString f = exportable(u, mediaDirs, isMedia, opts, rep);
+            if (f.isEmpty() || mediaDone.contains(f)) return;
             QFile in(f);
-            if (!in.open(QIODevice::ReadOnly)) return;
+            if (!in.open(QIODevice::ReadOnly)) { note(rep.rejected, f); return; }
             mediaDone.insert(f);
             QString n = QDir::fromNativeSeparators(f);
             while (n.startsWith('/')) n.remove(0, 1);
@@ -489,18 +518,17 @@ QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libr
         if (it.has_cue()) addMedia(*it.mutable_cue());
         if (!it.has_presentation()) return;
         auto *dp = it.mutable_presentation()->mutable_document_path();
-        const QString f = pro::resolveUrl(*dp, libraryDirs);
+        const QString f = exportable(*dp, libraryDirs, isPro, opts, rep);
         if (f.isEmpty()) return;
         QString n = proEntry.value(f);
         if (n.isEmpty()) {
             Presentation p;
-            if (!pro::loadPresentation(f, p)) return;
+            QFile in(f);
+            if (!in.open(QIODevice::ReadOnly) || !pro::loadPresentation(f, p)) { note(rep.rejected, f); return; }
             n = QFileInfo(f).fileName();
             for (int i = 2; std::any_of(pros.begin(), pros.end(), [&](const zip::Entry &e) { return e.name == n; }); ++i)
                 n = QString("%1 %2.pro").arg(QFileInfo(f).completeBaseName()).arg(i);
             proEntry.insert(f, n);
-            QFile in(f);
-            in.open(QIODevice::ReadOnly);
             pros << zip::Entry{n, in.readAll()};
             addMedia(p);
         }
@@ -601,14 +629,14 @@ QString LibraryOps::importText(const QString &name, const QString &text)
 
 QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylist)
 {
-    QStringList made;
+    QStringList made, failed;
     const QString mediaRoot = QDir(app()->proRoot()).filePath("Media/Imported");
     for (const QVariant &v : files) {
         const QString f = AppController::toLocalFile(v.toString());
         const QFileInfo fi(f);
         const QString ext = fi.suffix().toLower(), base = fi.completeBaseName();
         QFile in(f);
-        if (!in.open(QIODevice::ReadOnly)) continue;
+        if (!in.open(QIODevice::ReadOnly)) { failed << fi.fileName(); continue; }
         const QByteArray data = in.readAll();
         Presentation p;
         QString path;
@@ -620,21 +648,22 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
             QString name;
             if (imp::importBundle(data, QDir(mediaRoot).filePath(base), p, &name)) path = finishImport(p, name.isEmpty() ? base : name);
         } else if (ext == "proplaylist") {
-            if (!data.startsWith("PK")) { app()->importPlaylistFile(f); continue; }
+            if (!data.startsWith("PK")) { if (!app()->importPlaylistFile(f)) failed << fi.fileName(); continue; }
             QList<rv::data::Playlist> pls;
             QStringList written;
-            if (!imp::importPlaylist(data, app()->libraryDir(), QDir(mediaRoot).filePath(base), pls, &written)) continue;
+            if (!imp::importPlaylist(data, app()->libraryDir(), QDir(mediaRoot).filePath(base), pls, &written)) { failed << fi.fileName(); continue; }
             auto *dst = app()->playlistDocument().mutable_root_node()->mutable_playlists();
             for (const auto &pl : pls) *dst->add_playlists() = pl;
             app()->commitPlaylists();
             made << written;
             continue;
         }
-        if (path.isEmpty()) continue;
+        if (path.isEmpty()) { failed << fi.fileName(); continue; }
         made << path;
         if (addToPlaylist && !app()->currentPlaylist().isEmpty()) app()->addToPlaylist(path);
     }
     app()->refreshLibrary();
+    if (!failed.isEmpty()) emit importFailed(failed);
     return made;
 }
 
@@ -644,12 +673,29 @@ bool LibraryOps::exportPresentation(const QString &path, const QString &dest)
     return p && pro::savePresentation(AppController::toLocalFile(dest), *p);
 }
 
-bool LibraryOps::exportBundle(const QString &path, const QString &dest)
+static imp::ExportOptions exportOptions(const QString &outside)
+{
+    const QDir root(app()->proRoot());
+    return {QStringList{root.filePath("Libraries"), root.filePath("Media")} + DocStore::instance()->mediaDirs(), outside == "include"};
+}
+
+static QVariantMap finishExport(const QByteArray &data, const imp::ExportReport &rep, const QString &dest, const QString &outside)
+{
+    const bool confirm = outside == "ask" && !rep.outside.isEmpty();
+    bool ok = false;
+    if (!confirm && !data.isEmpty()) {
+        QSaveFile f(AppController::toLocalFile(dest));
+        ok = f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit();
+    }
+    return {{"ok", ok}, {"confirm", confirm}, {"outside", rep.outside}, {"rejected", rep.rejected}, {"missing", rep.missing}};
+}
+
+QVariantMap LibraryOps::exportBundle(const QString &path, const QString &dest, const QString &outside)
 {
     auto *p = DocStore::instance()->get(path);
-    if (!p) return false;
-    QSaveFile f(AppController::toLocalFile(dest));
-    return f.open(QIODevice::WriteOnly) && f.write(imp::exportBundle(*p, QFileInfo(path).completeBaseName(), DocStore::instance()->mediaDirs())) > 0 && f.commit();
+    imp::ExportReport rep;
+    const QByteArray data = p ? imp::exportBundle(*p, QFileInfo(path).completeBaseName(), DocStore::instance()->mediaDirs(), exportOptions(outside), &rep) : QByteArray();
+    return finishExport(data, rep, dest, outside);
 }
 
 bool LibraryOps::exportText(const QString &path, const QString &dest)
@@ -660,13 +706,13 @@ bool LibraryOps::exportText(const QString &path, const QString &dest)
     return f.open(QIODevice::WriteOnly) && f.write(imp::reflowText(*p).toUtf8() + '\n') >= 0 && f.commit();
 }
 
-bool LibraryOps::exportPlaylist(const QString &uuid, const QString &dest)
+QVariantMap LibraryOps::exportPlaylist(const QString &uuid, const QString &dest, const QString &outside)
 {
     auto *pl = app()->playlistNode(uuid);
-    if (!pl) return false;
     const QStringList libs{app()->libraryDir(), QDir(app()->proRoot()).filePath("Libraries")};
-    QSaveFile f(AppController::toLocalFile(dest));
-    return f.open(QIODevice::WriteOnly) && f.write(imp::exportPlaylist(*pl, libs, DocStore::instance()->mediaDirs())) > 0 && f.commit();
+    imp::ExportReport rep;
+    const QByteArray data = pl ? imp::exportPlaylist(*pl, libs, DocStore::instance()->mediaDirs(), exportOptions(outside), &rep) : QByteArray();
+    return finishExport(data, rep, dest, outside);
 }
 
 int LibraryOps::exportLibrary(const QString &library, const QString &destDir)
@@ -820,7 +866,7 @@ bool LibraryOps::deleteLibrary(const QString &name)
 {
     if (app()->libraries().size() <= 1) return false;
     const QString dir = app()->libraryDir(name);
-    if (!QFile::moveToTrash(dir) && !QDir(dir).removeRecursively()) return false;
+    if (!QFile::moveToTrash(dir)) return false; // never delete permanently: the caller shows the error
     if (app()->currentLibrary() == name) app()->setCurrentLibrary(app()->libraries().value(0));
     emit app()->librariesChanged();
     return true;

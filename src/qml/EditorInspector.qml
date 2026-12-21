@@ -15,7 +15,6 @@ Rectangle {
     property int objectTab: 0
     property int slideTab: 0
     signal openMediaFile()
-    readonly property var effects: ["Cut", "Dissolve", "Push", "Wipe", "Move In", "Reveal", "Zoom", "Blur", "Flip", "Cube", "Swap", "Ripple", "Text Animation"]
 
     // ---------------------------------------------------------------- field components
     component Sec: ColumnLayout {
@@ -35,9 +34,12 @@ Rectangle {
             Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: sec.title; color: Theme.text; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
             MouseArea { anchors.fill: parent; onClicked: sec.open = !sec.open }
             CheckBox {
+                id: secCheck
                 visible: sec.checkable
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                scale: 0.8
+                padding: 6
+                indicator: Tick { on: secCheck.checked; anchors.centerIn: parent }
+                implicitWidth: 28; implicitHeight: 26
                 checked: !!EditorOps.props[sec.checkKey]
                 onToggled: { EditorOps.setProp(sec.checkKey, checked); checked = Qt.binding(() => !!EditorOps.props[sec.checkKey]) }
             }
@@ -85,8 +87,20 @@ Rectangle {
             WheelHandler { onWheel: (w) => tf.commit(tf.value + (w.angleDelta.y > 0 ? num.step : -num.step)) }
         }
     }
+    component Tick: Rectangle {
+        property bool on
+        implicitWidth: 14; implicitHeight: 14; radius: 3
+        color: on ? Theme.select : Theme.control
+        border.color: on ? Theme.select : Theme.textDisabled
+        Icon { anchors.centerIn: parent; visible: parent.on; name: "check"; size: 12; stroke: 2.6; color: "white" }
+    }
     component Chk: CheckBox {
+        id: chk
         property string key
+        padding: 2
+        spacing: 6
+        indicator: Tick { on: chk.checked; x: 2; anchors.verticalCenter: chk.verticalCenter }
+        contentItem: Text { text: chk.text; font: chk.font; color: Theme.text; leftPadding: 20; verticalAlignment: Text.AlignVCenter }
         font.pixelSize: Theme.small
         checked: !!EditorOps.props[key]
         onToggled: { EditorOps.setProp(key, checked); checked = Qt.binding(() => !!EditorOps.props[key]) }
@@ -192,11 +206,20 @@ Rectangle {
         Num { label: qsTr("Offset"); key: ss.pre + "offset"; from: 0; to: 500 }
         Num { label: qsTr("Radius"); key: ss.pre + "radius"; from: 0; to: 500 }
     }
+    component EffectRows: ColumnLayout {
+        id: er
+        property string pre
+        Layout.fillWidth: true
+        Combo { label: qsTr("Effect"); key: er.pre + "effect"; options: Transitions.types.map(t => t.name); values: Transitions.types.map(t => t.type) }
+        Combo { label: qsTr("Direction"); key: er.pre + "direction"; visible: !!EditorOps.props[er.pre + "direction"]
+                options: [qsTr("Left"), qsTr("Right"), qsTr("Up"), qsTr("Down"), qsTr("Top Left"), qsTr("Top Right"), qsTr("Bottom Left"), qsTr("Bottom Right")]
+                values: ["left", "right", "up", "down", "topLeft", "topRight", "bottomLeft", "bottomRight"] }
+    }
     component BuildSec: Sec {
         id: bs
         property string pre
         checkable: true; checkKey: pre + "enable"
-        Combo { label: qsTr("Effect"); key: bs.pre + "effect"; options: insp.effects; values: insp.effects }
+        EffectRows { pre: bs.pre }
         Num { label: qsTr("Duration"); key: bs.pre + "duration"; decimals: 2; step: 0.1; from: 0; to: 60; suffix: " s" }
         Combo { label: qsTr("Start"); key: bs.pre + "start"; options: [qsTr("On Click"), qsTr("With Previous"), qsTr("After Previous"), qsTr("After Transition")] }
         Num { label: qsTr("Delay"); key: bs.pre + "delay"; decimals: 2; step: 0.1; from: 0; to: 600; suffix: " s" }
@@ -205,7 +228,7 @@ Rectangle {
         id: ts
         property string pre
         checkable: true; checkKey: pre + "enable"
-        Combo { label: qsTr("Effect"); key: ts.pre + "effect"; options: insp.effects; values: insp.effects }
+        EffectRows { pre: ts.pre }
         Num { label: qsTr("Duration"); key: ts.pre + "duration"; decimals: 2; step: 0.1; from: 0; to: 60; suffix: " s" }
     }
 

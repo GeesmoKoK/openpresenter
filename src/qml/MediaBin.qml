@@ -87,7 +87,8 @@ Rectangle {
                         Icon { visible: isVideo; anchors.centerIn: parent; name: "video"; size: 28; color: Theme.textDim }
                     }
                     Text { anchors.top: th.bottom; anchors.topMargin: 3; width: root.thumb; text: fileBaseName; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
-                    MouseArea { anchors.fill: parent; onClicked: App.triggerMedia(fileUrl.toString(), isVideo) }
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: (e) => { if (e.button === Qt.RightButton) { scalingMenu.file = fileUrl.toString(); scalingMenu.popup() } else App.triggerMedia(fileUrl.toString(), isVideo) } }
                 }
                 Text { anchors.centerIn: parent; visible: files.count === 0; text: qsTr("Drag images and videos here\n(%1)").arg(App.proRoot + "/Media"); color: Theme.textDisabled; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Theme.body }
             }
@@ -104,6 +105,16 @@ Rectangle {
                     Slider { implicitWidth: 100; from: 90; to: 300; value: root.thumb; onMoved: root.thumb = value }
                 }
             }
+        }
+    }
+
+    Menu {   // Scaling (SPEC §1.8)
+        id: scalingMenu
+        property string file
+        title: qsTr("Scaling")
+        Repeater {
+            model: [["fit", qsTr("Scale to Fit")], ["fill", qsTr("Scale to Fill")], ["stretch", qsTr("Stretch to Fill")], ["blur", qsTr("Scale + Blur")]]
+            MenuItem { text: modelData[1]; checkable: true; checked: { if (Screens.revision < 0) return undefined; return Screens.mediaScaling(scalingMenu.file) === modelData[0] } onTriggered: Screens.setMediaScaling(scalingMenu.file, modelData[0]) }
         }
     }
 }

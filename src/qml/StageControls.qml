@@ -7,7 +7,7 @@ import Ambon
 Item {
     id: root
     property string screenSel: Screens.firstScreen("stage")
-    readonly property var stageScreens: { Screens.revision; return Screens.screensOfType("stage") }
+    readonly property var stageScreens: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage") }
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 8
         spacing: 6
@@ -28,7 +28,7 @@ Item {
             model: StageLayouts.layouts
             delegate: Item {
                 width: grid.cellWidth; height: grid.cellHeight
-                readonly property bool live: { Screens.revision; return StageLayouts.layoutFor(root.screenSel) === modelData.uuid }
+                readonly property bool live: { if (Screens.revision < 0) return undefined; return StageLayouts.layoutFor(root.screenSel) === modelData.uuid }
                 Rectangle {
                     x: 3; y: 3; width: parent.width - 6; height: (parent.width - 6) * 9 / 16
                     color: "black"; border.color: parent.live ? Theme.live : Theme.separator; border.width: parent.live ? 2 : 1

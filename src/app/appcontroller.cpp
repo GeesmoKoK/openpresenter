@@ -23,6 +23,7 @@ AppController::AppController(QObject *parent) : QObject(parent)
     m_root = qEnvironmentVariableIsSet("AMBON_ROOT") ? qEnvironmentVariable("AMBON_ROOT") : s.value("library/root", def).toString();
     m_library = s.value("library/current", "Default").toString();
     QDir().mkpath(libraryDir());
+    QDir().mkpath(QDir(proRoot()).filePath("Media"));   // MediaBin lists the cwd if this is missing
     DocStore::instance()->setMediaDirs({QDir(m_root).filePath("Media"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
                                         QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)});
     refreshLibrary();
@@ -37,6 +38,7 @@ void AppController::setProRoot(const QString &r)
     m_root = toLocalFile(r);
     QSettings().setValue("library/root", m_root);
     QDir().mkpath(libraryDir());
+    QDir().mkpath(QDir(proRoot()).filePath("Media"));   // MediaBin lists the cwd if this is missing
     emit librariesChanged();
     refreshLibrary();
 }
@@ -125,11 +127,11 @@ bool AppController::renamePresentation(const QString &path, const QString &name)
 
 bool AppController::deletePresentation(const QString &path)
 {
+    if (!QFile::moveToTrash(path)) return false; // never delete permanently: the caller shows the error
     DocStore::instance()->forget(path);
-    bool ok = QFile::moveToTrash(path) || QFile::remove(path);
     if (m_selectedPath == path) { m_selectedPath.clear(); emit selectionChanged(); }
     refreshLibrary();
-    return ok;
+    return true;
 }
 
 QString AppController::duplicatePresentation(const QString &path)

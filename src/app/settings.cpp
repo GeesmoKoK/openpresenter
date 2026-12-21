@@ -119,8 +119,16 @@ int Prefs::syncDirs(const QString &from, const QString &to, bool replaceNewer)
         const QFileInfo d(dst);
         if (d.exists() && !(replaceNewer && it.fileInfo().lastModified() > d.lastModified())) continue;
         QDir().mkpath(d.absolutePath());
-        QFile::remove(dst);
-        n += QFile::copy(src, dst);
+        QFile in(src);
+        QSaveFile out(dst); // atomic: a failed copy never destroys the existing file
+        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) continue;
+        bool ok = true;
+        while (ok && !in.atEnd()) {
+            const QByteArray b = in.read(1 << 20);
+            ok = !b.isEmpty() && out.write(b) == b.size();
+        }
+        if (!ok) out.cancelWriting();
+        n += out.commit();
     }
     return n;
 }

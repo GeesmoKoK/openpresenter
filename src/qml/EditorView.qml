@@ -8,6 +8,8 @@ import Ambon
 Rectangle {
     id: root
     color: Theme.window
+    palette.dark: Theme.textDim
+    palette.placeholderText: Theme.textDisabled
     property string path
     property int cue: -1
     property bool active: visible
@@ -27,9 +29,18 @@ Rectangle {
         onTriggered: {
             EditorOps.selection = [Number(EditorOps.env("AMBON_EDIT_SELECT"))]
             inspector.objectTab = Number(EditorOps.env("AMBON_EDIT_TAB") || 0)
+            inspector.slideTab = inspector.objectTab
+            if (EditorOps.env("AMBON_EDIT_CMD")) EditorOps.env("AMBON_EDIT_CMD").split(",").forEach(c => root.command(c))
             if (EditorOps.env("AMBON_EDIT_TEXT")) canvas.startEditing(EditorOps.selection[0])
         }
     }
+
+    Connections {   // undo may jump to another slide
+        target: EditorOps
+        function onTargetChanged() { if (EditorOps.path === root.path && EditorOps.cue >= 0 && root.cue !== EditorOps.cue) root.cue = EditorOps.cue }
+    }
+    onVisibleChanged: if (!visible) canvas.stopEditing()
+    function slideOp(f) { EditorOps.beginSlideOp(); const c = f(); EditorOps.endSlideOp(); if (c >= 0) root.cue = c }
 
     // Editor/Edit menu commands (SPEC §2.3, §2.7)
     function command(c) {
@@ -121,34 +132,38 @@ Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: 28; color: Theme.toolbar
                         Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Slides"); color: Theme.textDim; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
                         IconBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "plus"; tip: qsTr("New Slide")
-                                  onClicked: { const c = SlideOps.addSlide(root.path, "", root.cue); if (c >= 0) root.cue = c } }
+                                  onClicked: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
                     }
                     ListView {
                         id: nav
                         objectName: "editorNavigator"
-                        Layout.fillWidth: true; Layout.fillHeight: true
+                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: 10
                         clip: true
                         model: slides
                         spacing: 6
                         topMargin: 6; bottomMargin: 6
                         ScrollBar.vertical: ScrollBar {}
                         section.property: "group"
-                        section.delegate: Text { x: 10; height: 18; text: section; color: Theme.textDim; font.pixelSize: Theme.tiny; verticalAlignment: Text.AlignVCenter }
+                        section.delegate: Text { height: 18; text: section; color: Theme.textDim; font.pixelSize: Theme.tiny; verticalAlignment: Text.AlignVCenter }
                         delegate: SlideTile {
                             required property var model
-                            x: 10; width: nav.width - 20; height: width * 9 / 16 + 20
+                            width: nav.width - 10; height: width * 9 / 16 + 20
                             path: root.path; cue: model.cue; number: model.number; group: model.group; groupColor: model.groupColor
-                            label: model.label; labelColor: model.labelColor
+                            label: model.label; labelColor: model.labelColor || "transparent"
                             selected: root.cue === model.cue
-                            onClicked: (m) => { root.cue = model.cue; if (m.button === Qt.RightButton) navMenu.popup() }
+                            onClicked: (m) => { canvas.forceActiveFocus(); root.cue = model.cue; if (m.button === Qt.RightButton) navMenu.popup() }
                         }
                         Menu {
                             id: navMenu
-                            MenuItem { text: qsTr("New Slide"); onTriggered: { const c = SlideOps.addSlide(root.path, "", root.cue); if (c >= 0) root.cue = c } }
-                            MenuItem { text: qsTr("Duplicate"); onTriggered: { const c = SlideOps.duplicateSlide(root.path, root.cue); if (c >= 0) root.cue = c } }
+                            MenuItem { text: qsTr("New Slide"); onTriggered: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
+                            MenuItem { text: qsTr("Duplicate"); onTriggered: root.slideOp(() => SlideOps.duplicateSlide(root.path, root.cue)) }
                             MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, root.cue) }
                             MenuSeparator {}
-                            MenuItem { text: qsTr("Delete"); enabled: slides.count > 1; onTriggered: SlideOps.deleteSlide(root.path, root.cue) }
+                            MenuItem { text: qsTr("Delete"); enabled: slides.count > 1; onTriggered: {
+                                const row = slides.rowOfCue(root.cue)
+                                root.slideOp(() => { SlideOps.deleteSlide(root.path, root.cue); return -1 })
+                                root.cue = slides.cueAt(Math.min(row, slides.count - 1))   // cue indexes shifted
+                            } }
                         }
                     }
                 }
@@ -171,6 +186,15 @@ Rectangle {
                         clip: true
                         model: EditorOps.elements.length
                         ScrollBar.vertical: ScrollBar {}
+                        property int renaming: -1
+                        Menu {
+                            id: objMenu
+                            MenuItem { text: qsTr("Rename"); onTriggered: objList.renaming = EditorOps.selection[0] }
+                            MenuItem { text: EditorOps.props.hidden ? qsTr("Show") : qsTr("Hide"); onTriggered: root.command("hide") }
+                            MenuItem { text: EditorOps.props.locked ? qsTr("Unlock") : qsTr("Lock"); onTriggered: root.command("lock") }
+                            MenuSeparator {}
+                            MenuItem { text: qsTr("Delete"); onTriggered: EditorOps.removeSelected() }
+                        }
                         delegate: Rectangle {
                             id: row
                             required property int index
@@ -184,6 +208,7 @@ Rectangle {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 property real pressY
                                 onPressed: (m) => {
+                                    canvas.forceActiveFocus()
                                     pressY = m.y
                                     if (m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) {
                                         const s = EditorOps.selection.slice(), k = s.indexOf(row.el)
@@ -196,7 +221,7 @@ Rectangle {
                                     const rows = Math.round((m.y - pressY) / row.height)
                                     if (rows !== 0) EditorOps.moveElement(row.el, Math.max(0, Math.min(EditorOps.elements.length - 1, row.el - rows)))
                                 }
-                                onDoubleClicked: { rename.visible = true; rename.forceActiveFocus(); rename.selectAll() }
+                                onDoubleClicked: objList.renaming = row.el
                             }
                             Icon { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 14; color: Theme.textDim
                                    name: row.e.kind === "text" ? "text" : row.e.kind === "media" ? "image" : "shape" }
@@ -207,12 +232,13 @@ Rectangle {
                             }
                             TextField {
                                 id: rename
-                                visible: false
+                                visible: objList.renaming === row.el
+                                onVisibleChanged: if (visible) { text = row.e.name || ""; forceActiveFocus(); selectAll() }
                                 x: 22; width: parent.width - 76; height: parent.height
                                 text: row.e.name || ""; font.pixelSize: Theme.small; color: Theme.text
                                 background: Rectangle { color: Theme.control }
-                                onEditingFinished: { if (visible) EditorOps.setElementFlag(row.el, "name", text); visible = false }
-                                Keys.onEscapePressed: visible = false
+                                onEditingFinished: { if (!visible) return; objList.renaming = -1; if (text !== row.e.name) EditorOps.setElementFlag(row.el, "name", text) }
+                                Keys.onEscapePressed: objList.renaming = -1
                             }
                             IconBtn { anchors.right: lockBtn.left; anchors.verticalCenter: parent.verticalCenter; implicitWidth: 22; implicitHeight: 20
                                       iconName: "eye"; opacity: row.e.hidden ? 0.35 : 1; tip: row.e.hidden ? qsTr("Show") : qsTr("Hide")
@@ -336,7 +362,7 @@ Rectangle {
                     }
                     Text { text: Math.round(canvas.zoom * 100) + "%"; color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 36; horizontalAlignment: Text.AlignRight }
                     Slider {
-                        Layout.preferredWidth: 140
+                        Layout.preferredWidth: 140; Layout.preferredHeight: 22
                         from: 0.05; to: 2
                         value: canvas.zoom
                         onMoved: canvas.setZoom(value)

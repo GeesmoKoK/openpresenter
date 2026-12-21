@@ -2,6 +2,7 @@
 #include "docstore.h"
 #include "renderer.h"
 #include "rtf.h"
+#include "transitions.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -37,6 +38,36 @@ void setRect(GE *e, const QRectF &r)
 }
 QByteArray rtfOf(const GE &e) { return QByteArray::fromStdString(e.text().rtf_data()); }
 
+// Rich-text inspector values at a cursor
+QVariantMap textProps(const QTextCursor &c, bool empty)
+{
+    QVariantMap p;
+    QTextCharFormat cf = c.charFormat();
+    QTextBlockFormat bf = c.blockFormat();
+    p["font.family"] = empty ? QString("Arial") : cf.fontFamilies().toStringList().value(0);
+    p["font.size"] = empty || cf.fontPointSize() <= 0 ? 72.0 : cf.fontPointSize();
+    p["bold"] = cf.fontWeight() >= QFont::Bold;
+    p["italic"] = cf.fontItalic();
+    p["underline"] = cf.fontUnderline();
+    p["strike"] = cf.fontStrikeOut();
+    p["capsRtf"] = cf.fontCapitalization() == QFont::AllUppercase;
+    p["color"] = empty ? QColor(Qt::white) : cf.foreground().color();
+    p["highlight"] = cf.background().style() == Qt::NoBrush ? QColor(Qt::transparent) : cf.background().color();
+    p["kerning"] = cf.fontLetterSpacingType() == QFont::AbsoluteSpacing ? cf.fontLetterSpacing() : 0.0;
+    p["tstroke.enable"] = cf.textOutline().style() != Qt::NoPen;
+    p["tstroke.width"] = cf.textOutline().style() != Qt::NoPen ? cf.textOutline().widthF() : 0.0;
+    p["tstroke.color"] = cf.textOutline().style() != Qt::NoPen ? cf.textOutline().color() : QColor(Qt::black);
+    Qt::Alignment a = bf.alignment();
+    p["align"] = (a & Qt::AlignHCenter) ? 1 : (a & Qt::AlignRight) ? 2 : (a & Qt::AlignJustify) ? 3 : 0;
+    p["lineMult"] = bf.lineHeightType() == QTextBlockFormat::ProportionalHeight ? bf.lineHeight() / 100.0 : 1.0;
+    p["spaceBefore"] = bf.topMargin();
+    p["spaceAfter"] = bf.bottomMargin();
+    p["firstIndent"] = bf.textIndent();
+    p["headIndent"] = bf.leftMargin();
+    p["tailIndent"] = bf.rightMargin();
+    return p;
+}
+
 QVariantMap shadowMap(const Graphics::Shadow &s, const QString &pre)
 {
     QColor c = pro::color(s.color(), true);
@@ -45,7 +76,10 @@ QVariantMap shadowMap(const Graphics::Shadow &s, const QString &pre)
 }
 bool setShadow(Graphics::Shadow *s, const QString &k, const QVariant &v)
 {
-    if (k == "enable") s->set_enable(v.toBool());
+    if (k == "enable") {
+        s->set_enable(v.toBool());
+        if (v.toBool() && s->offset() == 0 && s->radius() == 0) { s->set_opacity(0.75); s->set_angle(315); s->set_offset(5); s->set_radius(5); }
+    }
     else if (k == "color") pro::setColor(s->mutable_color(), v.value<QColor>());
     else if (k == "opacity") s->set_opacity(v.toDouble());
     else if (k == "angle") s->set_angle(v.toDouble());
@@ -55,22 +89,21 @@ bool setShadow(Graphics::Shadow *s, const QString &k, const QVariant &v)
     return true;
 }
 
+// builds and slide/presentation transitions share the catalogue of Transitions
 QVariantMap transitionMap(bool has, const Transition &t, const QString &pre)
 {
-    return {{pre + "enable", has}, {pre + "effect", has ? QString::fromStdString(t.effect().name()) : QString()},
-            {pre + "duration", has ? t.duration() : 1.0}};
+    const QVariantMap m = has ? Transitions::toMap(t) : QVariantMap();
+    return {{pre + "enable", has}, {pre + "effect", m.value("type", "dissolve")}, {pre + "duration", has ? t.duration() : 1.0},
+            {pre + "direction", m.value("direction")}};
 }
-// ponytail: render_id is our own effect id; the effect catalogue/parameters live in Advanced Transitions
 void setTransition(Transition *t, const QString &k, const QVariant &v)
 {
-    if (k == "effect") {
-        t->mutable_effect()->set_name(v.toString().toStdString());
-        t->mutable_effect()->set_render_id(v.toString().toLower().remove(' ').toStdString());
-        t->mutable_effect()->set_enabled(true);
-        if (!t->effect().has_uuid()) pro::newUuid(t->mutable_effect()->mutable_uuid());
-    } else if (k == "duration") t->set_duration(v.toDouble());
+    if (k == "duration") { t->set_duration(std::max(0.0, v.toDouble())); return; }
+    const QVariantMap m = Transitions::toMap(*t);
+    const double d = t->duration() > 0 ? t->duration() : 1;
+    Transitions::fromMap(k == "effect" ? Transitions::make(v.toString(), d) : Transitions::make(m.value("type").toString(), d, v.toString()), t);
 }
-void initTransition(Transition *t) { t->set_duration(1); setTransition(t, "effect", QStringLiteral("Dissolve")); }
+void initTransition(Transition *t) { Transitions::fromMap(Transitions::make("dissolve", 1), t); }
 
 Media::DrawingProperties *drawingOf(Media *m)
 {
@@ -214,8 +247,18 @@ EditorOps::EditorOps(QObject *parent) : QObject(parent)
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, &EditorOps::flush);
-    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_path) refresh(); });
-    connect(qGuiApp, &QGuiApplication::aboutToQuit, this, &EditorOps::flush);
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) {
+        // edited by another view: our whole-document snapshots would silently revert that edit
+        if (!m_own) {
+            auto stale = [&](const Snap &s) { return s.path == p; };
+            m_undo.removeIf(stale);
+            m_redo.removeIf(stale);
+            m_lastMerge.clear();
+            emit undoChanged();
+        }
+        if (p == m_path) refresh();
+    });
+    connect(qGuiApp, &QGuiApplication::aboutToQuit, this, [this] { endText(true); flush(); });
 }
 
 qreal EditorOps::dpi() const
@@ -312,10 +355,19 @@ void EditorOps::flush()
     m_saveTimer.stop();
     const auto pending = m_pending;
     m_pending.clear();
+    m_own = true;
     for (const QString &p : pending) {
         DocStore::instance()->touch(p);
         DocStore::instance()->save(p);
     }
+    m_own = false;
+}
+
+void EditorOps::beginSlideOp()
+{
+    endText(true);
+    snap();
+    m_own = true;
 }
 
 void EditorOps::undo()
@@ -509,30 +561,7 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se) const
     rtf::toDocument(rtfOf(e), &d);
     QTextCursor c(&d);
     c.movePosition(QTextCursor::End);
-    QTextCharFormat cf = c.charFormat();
-    QTextBlockFormat bf = c.blockFormat();
-    const bool empty = d.isEmpty();
-    p["font.family"] = empty ? QString("Arial") : cf.fontFamilies().toStringList().value(0);
-    p["font.size"] = empty || cf.fontPointSize() <= 0 ? 72.0 : cf.fontPointSize();
-    p["bold"] = cf.fontWeight() >= QFont::Bold;
-    p["italic"] = cf.fontItalic();
-    p["underline"] = cf.fontUnderline();
-    p["strike"] = cf.fontStrikeOut();
-    p["capsRtf"] = cf.fontCapitalization() == QFont::AllUppercase;
-    p["color"] = empty ? QColor(Qt::white) : cf.foreground().color();
-    p["highlight"] = cf.background().style() == Qt::NoBrush ? QColor(Qt::transparent) : cf.background().color();
-    p["kerning"] = cf.fontLetterSpacingType() == QFont::AbsoluteSpacing ? cf.fontLetterSpacing() : 0.0;
-    p["tstroke.enable"] = cf.textOutline().style() != Qt::NoPen;
-    p["tstroke.width"] = cf.textOutline().style() != Qt::NoPen ? cf.textOutline().widthF() : 0.0;
-    p["tstroke.color"] = cf.textOutline().style() != Qt::NoPen ? cf.textOutline().color() : QColor(Qt::black);
-    Qt::Alignment a = bf.alignment();
-    p["align"] = (a & Qt::AlignHCenter) ? 1 : (a & Qt::AlignRight) ? 2 : (a & Qt::AlignJustify) ? 3 : 0;
-    p["lineMult"] = bf.lineHeightType() == QTextBlockFormat::ProportionalHeight ? bf.lineHeight() / 100.0 : 1.0;
-    p["spaceBefore"] = bf.topMargin();
-    p["spaceAfter"] = bf.bottomMargin();
-    p["firstIndent"] = bf.textIndent();
-    p["headIndent"] = bf.leftMargin();
-    p["tailIndent"] = bf.rightMargin();
+    p.insert(textProps(c, d.isEmpty()));
     const auto &at = t.attributes();
     p["caps"] = int(at.capitalization());
     p["superscript"] = at.superscript();
@@ -593,9 +622,7 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se) const
     p["scroll.fadeR"] = sc.fade_right();
     for (auto [pre, has, b] : {std::tuple{QStringLiteral("buildIn."), se.has_build_in(), &se.build_in()},
                                std::tuple{QStringLiteral("buildOut."), se.has_build_out(), &se.build_out()}}) {
-        p[pre + "enable"] = has;
-        p[pre + "effect"] = QString::fromStdString(b->transition().effect().name());
-        p[pre + "duration"] = has ? b->transition().duration() : 1.0;
+        p.insert(transitionMap(has, b->transition(), pre));
         p[pre + "start"] = int(b->start());
         p[pre + "delay"] = b->delaytime();
     }
@@ -615,6 +642,7 @@ void EditorOps::setProp(const QString &key, const QVariant &value)
     if (key.startsWith("pres.")) { if (!doc()) return; snap(key); setPresProp(key.mid(5), value); edited(); return; }
     if (m_editDoc && m_editIndex >= 0 && (kCharKeys.contains(key) || kBlockKeys.contains(key))) {
         applyTextFormat(m_editDoc->textDocument(), m_selStart, m_selEnd, key, value);
+        setTextSelection(m_selStart, m_selEnd); // refresh the inspector
         return;
     }
     auto *s = slide();
@@ -874,7 +902,7 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
         }
         if (!(in ? se.has_build_in() : se.has_build_out())) setElementProp(s, se, (in ? "buildIn." : "buildOut.") + QString("enable"), true);
         auto *b = in ? se.mutable_build_in() : se.mutable_build_out();
-        if (f == "effect" || f == "duration") setTransition(b->mutable_transition(), f, v);
+        if (f == "effect" || f == "duration" || f == "direction") setTransition(b->mutable_transition(), f, v);
         else if (f == "start") b->set_start(Slide::Element::Build::Start(v.toInt()));
         else if (f == "delay") b->set_delaytime(v.toDouble());
     }
@@ -1292,7 +1320,21 @@ void EditorOps::beginText(QQuickTextDocument *qd, int index)
     m_editDoc = qd;
     m_editIndex = index;
     m_selStart = m_selEnd = 0;
+    m_editBaseline = rtf::fromDocument(d).toStdString();
     emit editingChanged();
+}
+
+void EditorOps::setTextSelection(int start, int end)
+{
+    m_selStart = start;
+    m_selEnd = end;
+    if (!m_editDoc || m_editIndex < 0) return;
+    QTextDocument *d = m_editDoc->textDocument();
+    if (d->isEmpty()) return;
+    QTextCursor c(d);
+    c.setPosition(std::min(end > start ? start + 1 : start, d->characterCount() - 1));
+    m_props.insert(textProps(c, false));
+    emit propsChanged();
 }
 
 void EditorOps::endText(bool commit)
@@ -1309,10 +1351,11 @@ void EditorOps::endText(bool commit)
         });
         const std::string data = rtf::fromDocument(d).toStdString();
         GE *e = s->mutable_elements(index)->mutable_element();
-        if (data != e->text().rtf_data()) {
+        if (data != m_editBaseline) {
             snap();
+            const bool hadText = e->has_text();
             e->mutable_text()->set_rtf_data(data);
-            if (!e->text().has_margins() && e->text().vertical_alignment() == Graphics::Text::VERTICAL_ALIGNMENT_TOP)
+            if (!hadText) // text typed into a plain shape
                 e->mutable_text()->set_vertical_alignment(Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE);
             edited();
         }

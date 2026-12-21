@@ -3,6 +3,7 @@
 #include <QQmlEngine>
 #include <QQuickPaintedItem>
 #include <QSize>
+#include <QTimer>
 #include <QVariantList>
 #include "proworkspace.pb.h"
 
@@ -104,8 +105,8 @@ public:
     Q_INVOKABLE bool isAnnouncement(const QString &path) const;
     Q_INVOKABLE void setDestination(const QString &path, bool announcements);
     Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue);
-    Q_INVOKABLE void nextAnnouncement();
-    Q_INVOKABLE void previousAnnouncement();
+    Q_INVOKABLE void nextAnnouncement() { stepAnnouncement(1); }
+    Q_INVOKABLE void previousAnnouncement() { stepAnnouncement(-1); }
     Q_INVOKABLE void clearAnnouncements();
 
     // ---- misc
@@ -141,14 +142,20 @@ private:
     rv::data::ProAudienceLook *findLook(const QString &uuid);
     const rv::data::ProAudienceLook *findLook(const QString &uuid) const;
     void syncAudience();
+    void advanceAnnouncement();
+    void stepAnnouncement(int delta);
+    void fireAnnouncement(int cue);
+    void runExternal(const QString &type, const QVariantMap &params); // Actions::externalAction
 
     rv::data::ProPresenterWorkspace m_ws;
     int m_rev = 0;
-    bool m_audienceOn = true, m_stageOn = true, m_stageOnly = false, m_identify = false;
+    bool m_audienceOn = false, m_stageOn = false, // off until switched on: a first launch must not cover the operator display
+         m_stageOnly = false, m_identify = false;
     QString m_audPath, m_annPath;
     int m_audCue = -1, m_annCue = -1;
     QVariantMap m_testPattern, m_layerSources;
     QStringList m_windowed;
+    QTimer m_annTimer;
 };
 
 // Paints a mask (ProMask.base_slide) over the output: black shapes block, the rest stays visible (SPEC §4.5).

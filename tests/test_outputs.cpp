@@ -1,6 +1,8 @@
+#include <QRegularExpression>
 #include <QtTest>
 #include <QGuiApplication>
 #include <QTemporaryDir>
+#include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
 #include "screens.h"
@@ -19,6 +21,8 @@ private slots:
         QCOMPARE(s->screensOfType("stage", false).size(), 1);
         QCOMPARE(s->looks().size(), 1);
         QVERIFY(!s->liveLook().isEmpty());
+        QVERIFY(!s->audienceEnabled() && !s->stageEnabled()); // first launch must not cover the operator display
+        QVERIFY(s->outputWindows().isEmpty());
         QVERIFY(QFile::exists(QDir(Screens::configDir()).filePath("ProPresenterWorkspace")));
         QCOMPARE(StageLayouts::instance()->layouts().size(), 6); // presets except Blank
     }
@@ -74,7 +78,6 @@ private slots:
         QCOMPARE(StageLayouts::instance()->layoutFor(stage), layout);
         QCOMPARE(s->screen(stage)["enabled"].toBool(), false);
         QVERIFY(s->screensOfType("stage").isEmpty());          // disabled screens are not listed
-        QVERIFY(!s->outputWindows().toList().isEmpty() || true);
 
         // the file is a plain rv.data.ProPresenterWorkspace
         QFile f(QDir(Screens::configDir()).filePath("ProPresenterWorkspace"));
@@ -170,6 +173,75 @@ private slots:
         QCOMPARE(app->livePath(), song);  // presentation layer untouched
         app->clearAll();
         QCOMPARE(s->announcementCue(), -1);
+    }
+
+    void announcementLoop()
+    {
+        auto *s = Screens::instance();
+        const QString ann = g_tmp->filePath("loop.pro");
+        QFile::copy(FIXTURES "/pro7/Plain Song.pro", ann);
+        auto *d = DocStore::instance()->get(ann);
+        const auto order = pro::slidesInOrder(*d);
+        const int a = order[0].cueIndex, b = order[1].cueIndex;
+        for (int c : {a, b}) {
+            d->mutable_cues(c)->set_isenabled(true);
+            d->mutable_cues(c)->set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_TIME);
+            d->mutable_cues(c)->set_completion_time(0.05);
+            d->mutable_cues(c)->set_completion_target_type(c == a ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST);
+        }
+        s->setDestination(ann, true);
+        AppController::instance()->trigger(ann, a);
+        QTRY_COMPARE_WITH_TIMEOUT(s->announcementCue(), b, 1000);
+        QTRY_COMPARE_WITH_TIMEOUT(s->announcementCue(), a, 1000);
+        s->clearAnnouncements();
+        QTest::qWait(150);
+        QCOMPARE(s->announcementCue(), -1);   // clearing stops the loop
+    }
+
+    void cueActions()
+    {
+        auto *s = Screens::instance();
+        QTest::qWait(10); // deferred connection to the action engine
+        const QString look = s->addLook("Other");
+        const QString stage = s->firstScreen("stage"), layout = StageLayouts::instance()->layouts()[2].toMap()["uuid"].toString();
+        rv::data::Action a;
+        a.set_type(rv::data::Action::ACTION_TYPE_AUDIENCE_LOOK);
+        a.mutable_audience_look()->mutable_identification()->mutable_parameter_uuid()->set_string(look.toStdString());
+        Actions::instance()->runNow(a);
+        QCOMPARE(s->liveLook(), look);
+        rv::data::Action b;
+        b.set_type(rv::data::Action::ACTION_TYPE_STAGE_LAYOUT);
+        auto *m = b.mutable_stage()->add_stage_screen_assignments();
+        m->mutable_screen()->mutable_parameter_uuid()->set_string(stage.toStdString());
+        m->mutable_layout()->mutable_parameter_uuid()->set_string(layout.toStdString());
+        b.mutable_stage()->set_slide_target(rv::data::Action::StageLayoutType::SLIDE_TARGET_STAGE_ONLY);
+        Actions::instance()->runNow(b);
+        QCOMPARE(s->stageLayout(stage), layout);
+        QVERIFY(s->stageOnly());
+        s->setStageOnly(false);
+    }
+
+    void qmlRevisionReadsSurviveCompiler()
+    {
+        // qmlcachegen drops a bare `X.prop;` statement, so the binding never updates; branch on it instead.
+        static const QRegularExpression bare(R"(\{\s*\w+(\.\w+)?\s*;)");
+        QDir d(FIXTURES "/../../src/qml");
+        QVERIFY(!d.entryList({"*.qml"}).isEmpty());
+        for (const QString &n : d.entryList({"*.qml"})) {
+            QFile f(d.filePath(n));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QVERIFY2(!bare.match(QString::fromUtf8(f.readAll())).hasMatch(), qPrintable(n));
+        }
+    }
+
+    void damagedConfigIsKept()
+    {
+        auto *s = Screens::instance();
+        const QString file = QDir(Screens::configDir()).filePath("ProPresenterWorkspace");
+        { QFile f(file); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("not a protobuf \xff\xff\xff"); }
+        s->reload();
+        QCOMPARE(s->screensOfType("audience", false).size(), 1);
+        QCOMPARE(QDir(Screens::configDir()).entryList({"ProPresenterWorkspace.damaged-*"}).size(), 1);
     }
 };
 

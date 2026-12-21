@@ -13,10 +13,11 @@ import Ambon
 // Items can also be parented directly via the aliases below (liveVideoLayer, announcementsLayer, ...).
 Rectangle {
     id: root
-    property string screenUuid: { Screens.revision; return Screens.firstScreen("audience") }
+    property string screenUuid: { if (Screens.revision < 0) return undefined; return Screens.firstScreen("audience") }
     property bool preview: false
-    readonly property var layers: { Screens.revision; return Screens.liveLayers(root.screenUuid) }
-    readonly property size canvasSize: { Screens.revision; return Screens.canvasSize(root.screenUuid) }
+    property bool keyed: false           // alpha-key outputs: transparent where nothing is drawn
+    readonly property var layers: { if (Screens.revision < 0) return undefined; return Screens.liveLayers(root.screenUuid) }
+    readonly property size canvasSize: { if (Screens.revision < 0) return undefined; return Screens.canvasSize(root.screenUuid) }
     readonly property alias canvas: canvas
     readonly property alias liveVideoLayer: liveVideoLayer
     readonly property alias mediaLayer: mediaLayer
@@ -26,7 +27,7 @@ Rectangle {
     readonly property alias messagesLayer: messagesLayer
     default property alias overlays: messagesLayer.data
     readonly property int lookMs: Math.round(Screens.liveLookDuration * 1000)
-    color: "black"
+    color: keyed ? "transparent" : "black"
     clip: true
 
     component Layer: Item {
@@ -59,7 +60,7 @@ Rectangle {
         readonly property real k: Math.min(root.width / root.canvasSize.width, root.height / root.canvasSize.height)
         width: root.canvasSize.width * k; height: root.canvasSize.height * k
         anchors.centerIn: parent
-        color: root.layers.color
+        color: root.keyed ? "transparent" : root.layers.color
         clip: true
 
         Layer { id: liveVideoLayer; on: root.layers.liveVideo; Hook { layerName: "liveVideo" } }
@@ -67,7 +68,7 @@ Rectangle {
         Layer {
             id: mediaLayer
             on: root.layers.media
-            readonly property string scaling: { Screens.revision; return Screens.mediaScaling(App.mediaSource) }
+            readonly property string scaling: { if (Screens.revision < 0) return undefined; return Screens.mediaScaling(App.mediaSource) }
             readonly property int fill: scaling === "fill" ? Image.PreserveAspectCrop : scaling === "stretch" ? Image.Stretch : Image.PreserveAspectFit
             TransitionHost {
                 anchors.fill: parent

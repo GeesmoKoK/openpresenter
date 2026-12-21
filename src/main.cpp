@@ -1,12 +1,15 @@
 #include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlExpression>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QFileInfo>
 #include "appcontroller.h"
 #include "actions.h"
+#include "screens.h"
 
 int main(int argc, char *argv[])
 {
@@ -25,8 +28,13 @@ int main(int argc, char *argv[])
     QCommandLineOption size("size", "Window size WxH.", "size", "1920x1080");
     QCommandLineOption showTab("show-tab", "Show Controls tab: audio|stage|timers|messages|props|macros.", "tab");
     QCommandLineOption demo("demo-controls", "Create sample timers/messages/props/macros and show one of each.");
-    cli.addOptions({open, mode, trigger, shot, size, showTab, demo});
+    QCommandLineOption toolWindow("open-window", "Output tool window: screens|looks|stageEditor|testPatterns|masks|transitions:slide.", "name");
+    QCommandLineOption windowed("windowed", "Open the first audience and stage screens as windowed outputs.");
+    QCommandLineOption shotWindow("shot-window", "Take the screenshot of the window whose title contains this text.", "title");
+    QCommandLineOption eval("eval", "Run a QML expression in the main window before the screenshot.", "js");
+    cli.addOptions({eval, open, mode, trigger, shot, size, showTab, demo, toolWindow, windowed, shotWindow});
     cli.process(app);
+    app.setProperty("noDisplayOutputs", cli.isSet(shot));
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
@@ -46,12 +54,25 @@ int main(int argc, char *argv[])
         int row = cli.value(trigger).toInt();
         QTimer::singleShot(100, ctl, [ctl, row] { for (int i = 0; i <= row; ++i) ctl->next(); });
     }
+    if (cli.isSet(toolWindow)) QTimer::singleShot(200, win, [n = cli.value(toolWindow)] { Screens::instance()->openWindow(n); });
+    if (cli.isSet(eval)) QTimer::singleShot(900, win, [win, js = cli.value(eval)] {
+        QQmlExpression e(qmlContext(win), win, js);
+        e.evaluate();
+        if (e.hasError()) qWarning() << e.error();
+    });
+    if (cli.isSet(windowed))
+        for (const QString &t : {QString("audience"), QString("stage")})
+            if (auto *s = Screens::instance(); !s->screen(s->firstScreen(t)).value("windowed").toBool()) s->toggleWindowedOutput(s->firstScreen(t));
     if (cli.isSet(shot)) {
         QStringList wh = cli.value(size).split('x');
         win->resize(wh.value(0).toInt(), wh.value(1).toInt());
         QString file = cli.value(shot);
-        QTimer::singleShot(2500, win, [win, file] {
-            win->grabWindow().save(file);
+        QTimer::singleShot(2500, win, [win, file, title = cli.value(shotWindow)] {
+            QQuickWindow *target = win;
+            if (!title.isEmpty())
+                for (QWindow *w : QGuiApplication::allWindows())
+                    if (auto *q = qobject_cast<QQuickWindow *>(w); q && q != win && q->title().contains(title)) target = q;
+            target->grabWindow().save(file);
             QCoreApplication::quit();
         });
     }

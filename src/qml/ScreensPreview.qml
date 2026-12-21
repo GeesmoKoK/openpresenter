@@ -8,10 +8,10 @@ ColumnLayout {
     id: root
     spacing: 0
     property string screenUuid: Screens.firstScreen("audience")
-    readonly property var cur: { Screens.revision; return Screens.screen(screenUuid) }
+    readonly property var cur: { if (Screens.revision < 0) return undefined; return Screens.screen(screenUuid) }
     readonly property bool stage: cur.type === "stage"
-    readonly property var audience: { Screens.revision; return Screens.screensOfType("audience") }
-    readonly property var stages: { Screens.revision; return Screens.screensOfType("stage") }
+    readonly property var audience: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience") }
+    readonly property var stages: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage") }
     // fall back when the previewed screen is deleted / disabled
     onAudienceChanged: if (!audience.concat(stages).some(s => s.uuid === screenUuid)) screenUuid = Screens.firstScreen("audience") || Screens.firstScreen("stage")
 

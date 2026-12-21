@@ -7,7 +7,7 @@ Item {
     id: root
     Instantiator {
         model: Screens.outputWindows
-        delegate: OutputWindow { screenUuid: modelData.screen; outputIndex: modelData.index; display: modelData.display; visible: true }
+        delegate: OutputWindow { screenUuid: modelData.screen; outputIndex: modelData.index; display: modelData.display; keyOutput: !!modelData.key; visible: true }
     }
     property var windows: ({})
     readonly property var files: ({ screens: "ScreensWindow.qml", looks: "LooksWindow.qml", stageEditor: "StageEditor.qml",
@@ -22,7 +22,7 @@ Item {
             w = c.createObject(root)
             windows[key] = w
         }
-        if (parts.length > 1 && w.hasOwnProperty("which")) w.which = parts[1]
+        if (key === "transitions" && parts.length > 1) { w.path = App.selectedPath; w.which = parts[1] }
         w.show(); w.raise(); w.requestActivate()
     }
     Connections { target: Screens; function onWindowRequested(name) { root.open(name) } }

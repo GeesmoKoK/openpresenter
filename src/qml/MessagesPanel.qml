@@ -13,14 +13,6 @@ Item {
     readonly property var msg: Messages.list.find(m => m.uuid === root.selected) || null
     function addItem() { selectedUuid = Messages.add(); editing = true }
 
-    component Field: TextField {
-        implicitHeight: 22
-        font.pixelSize: Theme.small
-        selectByMouse: true
-        leftPadding: 4; rightPadding: 4; topPadding: 2; bottomPadding: 2
-        color: Theme.text
-        background: Rectangle { radius: 3; color: Theme.control; border.color: parent.activeFocus ? Theme.select : "transparent" }
-    }
     component Label2: Text { color: Theme.textDim; font.pixelSize: Theme.tiny }
 
     ColumnLayout {
@@ -81,7 +73,7 @@ Item {
                 spacing: 4
                 Item { implicitHeight: 2 }
                 Label2 { text: qsTr("Name") }
-                Field { objectName: "messageTitle"; Layout.fillWidth: true; text: root.msg ? root.msg.title : ""; onEditingFinished: Messages.rename(root.selected, text) }
+                ShowControlsField { objectName: "messageTitle"; Layout.fillWidth: true; text: root.msg ? root.msg.title : ""; onEditingFinished: Messages.rename(root.selected, text) }
                 RowLayout {
                     Label2 { text: qsTr("Message"); Layout.fillWidth: true }
                     Button {
@@ -128,7 +120,7 @@ Item {
                             color: modelData.kind === "text" ? Theme.select : modelData.kind === "timer" ? Theme.live : Theme.media
                             Text { id: tk; anchors.centerIn: parent; text: modelData.name; color: "white"; font.pixelSize: Theme.tiny }
                         }
-                        Field {
+                        ShowControlsField {
                             Layout.fillWidth: true
                             visible: modelData.kind !== "clock"
                             placeholderText: modelData.kind === "timer" ? qsTr("Duration override (e.g. 5:00)") : qsTr("Value")
@@ -140,7 +132,7 @@ Item {
                 }
                 RowLayout {
                     Label2 { text: qsTr("Theme") }
-                    ComboBox {
+                    ShowControlsCombo {
                         Layout.fillWidth: true; implicitHeight: 22; font.pixelSize: Theme.small
                         model: [qsTr("Default (lower third)")].concat(Messages.themes)
                         currentIndex: root.msg && root.msg.theme ? Math.max(0, Messages.themes.indexOf(root.msg.theme) + 1) : 0
@@ -149,14 +141,14 @@ Item {
                 }
                 RowLayout {
                     Label2 { text: qsTr("Clear") }
-                    ComboBox {
+                    ShowControlsCombo {
                         id: clearType
                         Layout.fillWidth: true; implicitHeight: 22; font.pixelSize: Theme.small
                         model: [qsTr("Manually"), qsTr("After Time"), qsTr("After Timers Expire")]
                         currentIndex: root.msg ? root.msg.clearType : 0
                         onActivated: Messages.setClearType(root.selected, currentIndex)
                     }
-                    Field {
+                    ShowControlsField {
                         visible: clearType.currentIndex === 1
                         Layout.preferredWidth: 44; text: root.msg ? root.msg.timeToRemove : "10"
                         validator: DoubleValidator { bottom: 0 }
@@ -167,16 +159,12 @@ Item {
                 RowLayout {
                     Icon { name: "transition"; size: 13; color: Theme.media }
                     Label2 { text: qsTr("Transition") }
-                    SpinBox {
-                        implicitHeight: 22; implicitWidth: 90; font.pixelSize: Theme.small
-                        from: 0; to: 50; editable: true
+                    ShowControlsSpin {
                         value: Math.round(Messages.transitionDuration * 10)
-                        textFromValue: (v) => (v / 10).toFixed(1) + "s"
-                        valueFromText: (t) => Math.round(parseFloat(t) * 10)
                         onValueModified: Messages.transitionDuration = value / 10
                     }
                     Item { Layout.fillWidth: true }
-                    CheckBox { text: qsTr("Visible on Network"); font.pixelSize: Theme.tiny; checked: root.msg ? root.msg.visibleOnNetwork : true; onToggled: Messages.setVisibleOnNetwork(root.selected, checked) }
+                    ShowControlsCheck { text: qsTr("Visible on Network"); font.pixelSize: Theme.tiny; checked: root.msg ? root.msg.visibleOnNetwork : true; onToggled: Messages.setVisibleOnNetwork(root.selected, checked) }
                 }
                 Item { implicitHeight: 4 }
             }
@@ -211,7 +199,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        Field { id: tokenName; width: 200; placeholderText: qsTr("Token name") }
+        ShowControlsField { id: tokenName; width: 200; placeholderText: qsTr("Token name") }
         onAccepted: if (tokenName.text.trim().length) msgText.insertToken(tokenName.text.trim())
     }
 }

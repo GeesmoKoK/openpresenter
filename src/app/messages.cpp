@@ -81,7 +81,7 @@ rv::data::Slide buildSlide(const QString &text, const rv::data::Slide *theme)
     rv::data::Slide s;
     s.mutable_size()->set_width(1920);
     s.mutable_size()->set_height(1080);
-    auto band = pro::defaultTextElement(QString(), 1920, 1080);
+    auto band = pro::defaultTextElement(text, 1920, 1080);
     band.mutable_bounds()->mutable_origin()->set_x(0);
     band.mutable_bounds()->mutable_origin()->set_y(880);
     band.mutable_bounds()->mutable_size()->set_width(1920);
@@ -89,7 +89,6 @@ rv::data::Slide buildSlide(const QString &text, const rv::data::Slide *theme)
     band.mutable_fill()->set_enable(true);
     pro::setColor(band.mutable_fill()->mutable_color(), QColor(0, 0, 0, 170));
     band.mutable_stroke()->set_width(0);
-    band.mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(band.text().rtf_data()), text).toStdString());
     *s.add_elements()->mutable_element() = band;
     return s;
 }

@@ -21,8 +21,12 @@ Rectangle {
         { key: "arrangement", title: qsTr("Arrangement") }]
     readonly property var folders: App.playlists.filter(p => p.folder)
 
+    // follow playlists created, chosen or deleted elsewhere (menu bar, import)
+    readonly property string appPlaylist: App.currentPlaylist
+    onAppPlaylistChanged: selection = appPlaylist ? "playlist:" + appPlaylist : "library:" + App.currentLibrary
     function selectPlaylist(uuid) { App.currentPlaylist = uuid; selection = "playlist:" + uuid }
     function rename(title, text, fn) { renameDialog.title = title; renameField.text = text; renameDialog.apply = fn; renameDialog.open() }
+    function fail(text) { errorText.text = text; errorDialog.open() }
     function fmtDate(d) { return d ? Qt.formatDate(d, Locale.ShortFormat) : "" }
     function cell(doc, key) {
         if (key === "modified") return fmtDate(doc.modified)
@@ -437,7 +441,10 @@ Rectangle {
                    onTriggered: { const lib = itemMenu.path.split("/").slice(-2, -1)[0]; App.currentLibrary = lib; root.selection = "library:" + lib; App.selectedPath = itemMenu.path } }
         MenuItem { text: qsTr("Reveal in File Manager"); enabled: itemMenu.isPres; onTriggered: LibraryOps.reveal(itemMenu.path) }
         MenuItem { text: root.playlistMode ? qsTr("Remove from Playlist") : qsTr("Delete")
-                   onTriggered: root.playlistMode ? App.removePlaylistItem(itemMenu.index) : App.deletePresentation(itemMenu.path) }
+                   onTriggered: {
+                       if (root.playlistMode) App.removePlaylistItem(itemMenu.index)
+                       else if (!App.deletePresentation(itemMenu.path)) root.fail(qsTr("“%1” could not be moved to the trash. The file was kept.").arg(itemMenu.name))
+                   } }
         MenuSeparator {}
         Menu {
             title: qsTr("Export")
@@ -485,6 +492,13 @@ Rectangle {
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Yes | Dialog.No
         Label { text: qsTr("Move the library “%1” and its presentations to the trash?").arg(deleteLib.name) }
-        onAccepted: LibraryOps.deleteLibrary(name)
+        onAccepted: if (!LibraryOps.deleteLibrary(name)) root.fail(qsTr("The library “%1” could not be moved to the trash. Its files were kept.").arg(name))
+    }
+    Dialog {
+        id: errorDialog
+        title: qsTr("Could Not Complete")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        standardButtons: Dialog.Ok
+        Label { id: errorText; width: 320; wrapMode: Text.Wrap }
     }
 }

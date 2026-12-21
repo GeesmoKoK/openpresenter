@@ -30,7 +30,6 @@ class EditorOps : public QObject {
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(qreal dpi READ dpi CONSTANT)
 public:
-    explicit EditorOps(QObject *parent = nullptr);
     static EditorOps *instance();
     static EditorOps *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
 
@@ -75,9 +74,12 @@ public:
     // on-canvas rich text editing
     Q_INVOKABLE void beginText(QQuickTextDocument *doc, int index);
     Q_INVOKABLE void endText(bool commit = true);
-    // UI audit hooks: AMBON_EDIT_SELECT=<index>, AMBON_EDIT_TAB=<n>, AMBON_EDIT_TEXT=1
+    // UI audit hooks: AMBON_EDIT_SELECT=<index>, AMBON_EDIT_TAB=<n>, AMBON_EDIT_TEXT=1, AMBON_EDIT_CMD=<command,…>
     Q_INVOKABLE QString env(const QString &name) const { return qEnvironmentVariable(qPrintable(name)); }
-    Q_INVOKABLE void setTextSelection(int start, int end) { m_selStart = start; m_selEnd = end; }
+    Q_INVOKABLE void setTextSelection(int start, int end);
+    // wrap SlideOps calls made from the editor so adding/deleting slides is one undo step
+    Q_INVOKABLE void beginSlideOp();
+    Q_INVOKABLE void endSlideOp() { m_own = false; }
 
     // shared with tests: applies one text-format key to a cursor range
     static bool applyTextFormat(QTextDocument *doc, int start, int end, const QString &key, const QVariant &v);
@@ -93,6 +95,8 @@ signals:
     void slideEdited(const QString &path); // immediate (thumbnails follow after autosave)
 
 private:
+    // private on purpose: a public default constructor makes QML build its own second instance instead of calling create()
+    explicit EditorOps(QObject *parent = nullptr);
     rv::data::Presentation *doc() const;
     rv::data::PresentationSlide *pslide() const;
     rv::data::Slide *slide() const;
@@ -119,6 +123,8 @@ private:
     QTimer m_saveTimer;
     QList<std::string> m_clip; // serialized Slide.Element
     QPointer<QQuickTextDocument> m_editDoc;
+    std::string m_editBaseline;
+    bool m_own = false; // the current DocStore change comes from this editor
     int m_editIndex = -1, m_selStart = 0, m_selEnd = 0;
 };
 

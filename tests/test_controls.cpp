@@ -4,6 +4,7 @@
 #include "actions.h"
 #include "appcontroller.h"
 #include "cleargroups.h"
+#include "docstore.h"
 #include "ctlconfig.h"
 #include "macros.h"
 #include "messages.h"
@@ -69,7 +70,7 @@ private slots:
         TFmt s; s.set_second(TFmt::STYLE_SHORT);
         QCOMPARE(timermath::format(4500, s), QString("4500"));
         TFmt ms = d; ms.set_millisecond(TFmt::STYLE_LONG); ms.set_show_milliseconds_under_minute_only(true);
-        QCOMPARE(timermath::format(12.345, ms), QString("12.34"));
+        QCOMPARE(timermath::format(12.345, ms), QString("0:12.34"));   // minutes "Short" are not removed
         QCOMPARE(timermath::format(75.5, ms), QString("1:16"));
     }
 
@@ -104,7 +105,10 @@ private slots:
         int lit = 0;
         for (int y = 0; y < img.height(); ++y) for (int x = 0; x < img.width(); ++x) if (qAlpha(img.pixel(x, y)) > 0) ++lit;
         QVERIFY2(lit > 1000, qPrintable(QString::number(lit)));
-        QVERIFY(qAlpha(img.pixel(240, 30)) == 0);                       // top of the frame stays clear (lower third)
+        QVERIFY(qAlpha(img.pixel(240, 30)) == 0);                       // top stays clear (lower third)
+        int white = 0;
+        for (int y = 0; y < img.height(); ++y) for (int x = 0; x < img.width(); ++x) if (qRed(img.pixel(x, y)) > 200) ++white;
+        QVERIFY2(white > 50, qPrintable(QString::number(white)));       // and the text itself is drawn
     }
 
     void timersRuntimeAndRoundTrip()
@@ -182,6 +186,71 @@ private slots:
         rv::data::MessageDocument mdoc;
         QVERIFY(ctl::load("Messages", mdoc));
         QCOMPARE(QString::fromStdString(mdoc.messages(0).message_text()), QString("Hello {Name}"));
+    }
+
+    // slide with a timed Go To Next, a delayed macro and a clear: the whole live path through AppController
+    void slideCueRunsActionsAndAdvances()
+    {
+        auto *app = AppController::instance();
+        auto *timers = Timers::instance();
+        const QString path = app->newPresentation("Actions");
+        auto *doc = DocStore::instance()->get(path);
+        pro::addTextSlide(*doc, "two");
+        const QString timer = timers->uuidByName("Count");
+        timers->stop(timer);
+        QVariantMap a = Actions::newAction("macro");
+        a["targetName"] = "Start Count";
+        a["delay"] = 0.1;
+        Actions::instance()->setSlideActions(path, 0, {a});
+        Actions::instance()->setGoToNext(path, 0, 0.3, "next");
+        Actions::instance()->setGoToNext(path, 1, 0.3, "first");
+        DocStore::instance()->reload(path);                                   // read back what was saved
+        QCOMPARE(Actions::instance()->slideActions(path, 0).size(), 1);
+        QVERIFY(pro::slideOf(DocStore::instance()->get(path)->cues(0)));
+        app->trigger(path, 0);
+        QVERIFY(!timers->isRunning(timer));                                   // delayed
+        QTRY_VERIFY_WITH_TIMEOUT(timers->isRunning(timer), 280);
+        QTRY_COMPARE_WITH_TIMEOUT(app->liveCue(), 1, 600);
+        QTRY_COMPARE_WITH_TIMEOUT(app->liveCue(), 0, 600);                    // loop to beginning
+        app->clearSlide();
+        QCOMPARE(Actions::instance()->autoAdvanceRemaining(), -1.0);
+        QTest::qWait(400);
+        QCOMPARE(app->liveCue(), -1);                                         // cleared slides do not come back
+    }
+
+    void messageDismissAndClearGroupTrigger()
+    {
+        auto *ms = Messages::instance();
+        auto *timers = Timers::instance();
+        const QString t = timers->add("Short");
+        timers->setDuration(t, "1");
+        const QString m = ms->add("Dismiss");
+        ms->setText(m, "In {Short}");
+        ms->setClearType(m, rv::data::Message::CLEAR_TYPE_AFTER_TIMERS);
+        ms->show(m);
+        QVERIFY(timers->isRunning(t));
+        QTRY_VERIFY_WITH_TIMEOUT(!ms->isActive(m), 2000);
+        ms->setClearType(m, rv::data::Message::CLEAR_TYPE_AFTER_TIME);
+        ms->setTimeToRemove(m, 0.1);
+        ms->show(m);
+        QTRY_VERIFY_WITH_TIMEOUT(!ms->isActive(m), 1000);
+
+        auto *cg = ClearGroups::instance();
+        const QString g = cg->add("Props only");
+        for (const QString &k : ClearGroups::elementKeys()) if (k != "props") cg->setElement(g, k, false);
+        ms->setClearType(m, 0);
+        ms->show(m);
+        Props::instance()->show(Props::instance()->allProps()[0].toMap()["uuid"].toString());
+        QVariantMap a = Actions::newAction("clearGroup");
+        a["targetName"] = "Props only";
+        Actions::instance()->runMap(a);
+        QVERIFY(!Props::instance()->anyActive());
+        QVERIFY(ms->isActive(m));
+        rv::data::ClearGroupsDocument d;
+        QVERIFY(ctl::load("ClearGroups", d));
+        QCOMPARE(d.groups(d.groups_size() - 1).layer_targets_size(), 1);
+        AppController::instance()->clearAll();
+        QVERIFY(!ms->isActive(m));
     }
 
     void clearGroups()

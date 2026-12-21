@@ -1,11 +1,14 @@
 #include "screens.h"
+#include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
 #include "stage.h"
 #include "renderer.h"
+#include <QDateTime>
 #include <QDir>
 #include <QPainter>
 #include <QFile>
+#include <QSaveFile>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSettings>
@@ -184,8 +187,8 @@ QString Screens::configDir()
 Screens::Screens(QObject *parent) : QObject(parent)
 {
     QSettings st;
-    m_audienceOn = st.value("outputs/audience", true).toBool();
-    m_stageOn = st.value("outputs/stage", true).toBool();
+    m_audienceOn = st.value("outputs/audience", false).toBool();
+    m_stageOn = st.value("outputs/stage", false).toBool();
     m_windowed = st.value("outputs/windowed").toStringList();
     m_layerSources = {};
     m_testPattern = {{"active", false}, {"type", "colorBars"}, {"screen", QString()}, {"color", QColor(Qt::red)}, {"intensity", 1.0},
@@ -194,6 +197,11 @@ Screens::Screens(QObject *parent) : QObject(parent)
     auto *app = AppController::instance();
     connect(app, &AppController::liveChanged, this, &Screens::syncAudience);
     connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "announcements" || l == "all") clearAnnouncements(); });
+    m_annTimer.setSingleShot(true);
+    connect(&m_annTimer, &QTimer::timeout, this, &Screens::advanceAnnouncement);
+    // looks, masks, stage layouts and slide destination triggered by slides / macros
+    // (deferred: Actions' own start-up may already need Screens::instance())
+    QTimer::singleShot(0, this, [this] { connect(Actions::instance(), &Actions::externalAction, this, &Screens::runExternal); });
     syncAudience();
     auto displays = [this] { emit displaysChanged(); emit outputWindowsChanged(); };
     connect(qApp, &QGuiApplication::screenAdded, this, displays);
@@ -206,7 +214,10 @@ void Screens::reload()
     QFile f(QDir(configDir()).filePath("ProPresenterWorkspace"));
     if (f.open(QIODevice::ReadOnly)) {
         const QByteArray b = f.readAll();
-        m_ws.ParseFromArray(b.constData(), int(b.size()));
+        if (!m_ws.ParseFromArray(b.constData(), int(b.size()))) { // keep the unreadable file, defaults would overwrite it
+            m_ws.Clear();
+            QFile::copy(f.fileName(), f.fileName() + QDateTime::currentDateTime().toString(".'damaged'-yyyyMMdd-HHmmss"));
+        }
     }
     ensureDefaults();
     ++m_rev;
@@ -217,32 +228,33 @@ void Screens::reload()
 bool Screens::save() const
 {
     QDir().mkpath(configDir());
-    QFile f(QDir(configDir()).filePath("ProPresenterWorkspace"));
+    QSaveFile f(QDir(configDir()).filePath("ProPresenterWorkspace"));
     if (!f.open(QIODevice::WriteOnly)) return false;
     const std::string b = m_ws.SerializeAsString();
-    return f.write(b.data(), qint64(b.size())) == qint64(b.size());
+    return f.write(b.data(), qint64(b.size())) == qint64(b.size()) && f.commit();
 }
 
 void Screens::ensureDefaults()
 {
+    // Looks first: addScreen() adds its columns to every look, the live one included.
+    if (m_ws.audience_looks_size() == 0) {
+        auto *l = m_ws.add_audience_looks();
+        pro::newUuid(l->mutable_uuid());
+        l->set_name(tr("Default").toStdString());
+    }
+    if (m_ws.live_audience_look().uuid().string().empty()) {
+        *m_ws.mutable_live_audience_look() = m_ws.audience_looks(0);
+        *m_ws.mutable_live_audience_look()->mutable_original_look_uuid() = m_ws.audience_looks(0).uuid();
+    }
     if (m_ws.pro_screens_size() == 0) {
         // First run: Audience on the 2nd display, Stage on the 3rd (if present), else placeholders.
         const auto qs = QGuiApplication::screens();
         addScreen("audience", "single", qs.size() > 1 ? qs[1]->name() : QString(), tr("Audience"));
         addScreen("stage", "single", qs.size() > 2 ? qs[2]->name() : QString(), tr("Stage"));
     }
-    if (m_ws.audience_looks_size() == 0) {
-        auto *l = m_ws.add_audience_looks();
-        pro::newUuid(l->mutable_uuid());
-        l->set_name(tr("Default").toStdString());
-    }
     for (auto &l : *m_ws.mutable_audience_looks())
         for (const auto &s : m_ws.pro_screens())
             if (s.screen_type() == ProPresenterScreen::SCREEN_TYPE_AUDIENCE) screenLook(l, s.uuid());
-    if (!m_ws.has_live_audience_look()) {
-        *m_ws.mutable_live_audience_look() = m_ws.audience_looks(0);
-        *m_ws.mutable_live_audience_look()->mutable_original_look_uuid() = m_ws.audience_looks(0).uuid();
-    }
     for (const auto &s : m_ws.pro_screens())
         if (s.screen_type() == ProPresenterScreen::SCREEN_TYPE_AUDIENCE) screenLook(*m_ws.mutable_live_audience_look(), s.uuid());
 }
@@ -424,12 +436,17 @@ QVariantList Screens::outputWindows() const
         const bool stage = s.screen_type() == ProPresenterScreen::SCREEN_TYPE_STAGE;
         const QString id = pro::uuid(s.uuid());
         if (m_windowed.contains(id)) l << QVariantMap{{"screen", id}, {"index", -1}, {"display", QString()}, {"windowed", true}};
+        if (qApp->property("noDisplayOutputs").toBool()) continue; // --screenshot runs must not cover real displays
         if (stage ? !m_stageOn : !m_audienceOn) continue; // toolbar toggles only affect system displays
         const auto &o = outs(s);
         for (int i = 0; i < o.size(); ++i) {
             const QString d = QString::fromStdString(o[i].output_display().name());
             if (o[i].output_display().type() == OutputDisplay::TYPE_SCREEN && qscreen(d))
                 l << QVariantMap{{"screen", id}, {"index", i}, {"display", d}, {"windowed", false}};
+            const auto &al = o[i].alpha_settings();
+            const QString key = QString::fromStdString(al.alpha_device().display().name());
+            if (al.mode() >= Screen::AlphaSettings::MODE_PREMULTIPLIED && key != d && qscreen(key))
+                l << QVariantMap{{"screen", id}, {"index", i}, {"display", key}, {"windowed", false}, {"key", true}};
         }
     }
     return l;
@@ -492,8 +509,8 @@ void Screens::setOutput(const QString &uuid, int index, const QString &key, cons
     else if (key == "hdrNits") d->set_hdr_max_nits_offset(v.toInt());
     else if (key == "keyMode") d->mutable_blackmagic()->set_key_mode(OutputDisplay::Blackmagic::KeyMode(v.toInt()));
     else if (key == "blend") d->mutable_blackmagic()->set_blend_value(x);
-    else if (key == "alphaMode") o->mutable_alpha_settings()->set_mode(Screen::AlphaSettings::Mode(v.toInt()));
-    else if (key == "alphaDisplay") o->mutable_alpha_settings()->mutable_alpha_device()->mutable_display()->set_name(v.toString().toStdString());
+    else if (key == "alphaMode") outsChanged = true, o->mutable_alpha_settings()->set_mode(Screen::AlphaSettings::Mode(v.toInt()));
+    else if (key == "alphaDisplay") outsChanged = true, o->mutable_alpha_settings()->mutable_alpha_device()->mutable_display()->set_name(v.toString().toStdString());
     else if (key == "gamma") { ca->set_gamma(x); o->set_gamma(x); }
     else if (key == "blackLevel") { ca->set_black_level(x); o->set_black_level(x); }
     else if (key == "red") ca->set_red_level(x);
@@ -649,7 +666,7 @@ void Screens::setLookLayer(const QString &lookUuid, const QString &screenUuid, c
 
 void Screens::makeLookLive(const QString &uuid)
 {
-    const auto *l = findLook(uuid);
+    const auto *l = uuid.isEmpty() ? nullptr : findLook(uuid);
     if (!l) return;
     auto *live = m_ws.mutable_live_audience_look();
     *live = *l;
@@ -789,41 +806,77 @@ void Screens::triggerAnnouncement(const QString &path, int cue)
     m_annCue = cue;
     emit announcementsChanged();
     // Go To Next timer drives the typical announcement loop (SPEC §4.6).
-    const auto &c = d->cues(cue);
-    if (c.completion_action_type() == Cue::COMPLETION_ACTION_TYPE_AFTER_TIME && c.completion_time() > 0
-        && c.completion_target_type() != Cue::COMPLETION_TARGET_TYPE_NONE) {
-        const QString p = path;
-        QTimer::singleShot(int(c.completion_time() * 1000), this, [this, p, cue, t = c.completion_target_type()] {
-            if (m_annPath != p || m_annCue != cue) return;
-            if (t == Cue::COMPLETION_TARGET_TYPE_FIRST) {
-                const auto order = pro::slidesInOrder(*DocStore::instance()->get(p));
-                if (!order.isEmpty()) triggerAnnouncement(p, order.first().cueIndex);
-            } else nextAnnouncement();
-        });
+    const double secs = Actions::autoAdvanceSeconds(d->cues(cue), d->slide_show_duration());
+    if (secs > 0) m_annTimer.start(int(secs * 1000)); else m_annTimer.stop();
+}
+
+void Screens::advanceAnnouncement()
+{
+    auto *d = DocStore::instance()->get(m_annPath);
+    if (!d || m_annCue < 0 || m_annCue >= d->cues_size()) return;
+    QVector<int> order; QVector<bool> on;
+    for (const auto &r : pro::slidesInOrder(*d)) { order << r.cueIndex; on << d->cues(r.cueIndex).isenabled(); }
+    const auto &c = d->cues(m_annCue);
+    int target = -1;
+    for (int i = 0; i < d->cues_size(); ++i) if (pro::uuid(d->cues(i).uuid()) == pro::uuid(c.completion_target_uuid())) target = i;
+    const auto type = c.completion_target_type() == Cue::COMPLETION_TARGET_TYPE_NONE ? Cue::COMPLETION_TARGET_TYPE_NEXT : c.completion_target_type();
+    fireAnnouncement(Actions::autoAdvanceTarget(order, on, m_annCue, type, target));
+}
+
+// Through App.trigger when possible, so the cue's actions run too.
+void Screens::fireAnnouncement(int cue)
+{
+    if (cue < 0) return;
+    if (isAnnouncement(m_annPath)) AppController::instance()->trigger(m_annPath, cue);
+    else triggerAnnouncement(m_annPath, cue);
+}
+
+void Screens::stepAnnouncement(int delta)
+{
+    auto *d = DocStore::instance()->get(m_annPath);
+    if (!d) return;
+    QVector<int> order;
+    for (const auto &r : pro::slidesInOrder(*d)) order << r.cueIndex;
+    const int i = m_annCue < 0 ? (delta > 0 ? 0 : -1) : order.indexOf(m_annCue) + delta;
+    if (i >= 0 && i < order.size()) fireAnnouncement(order[i]);
+}
+
+void Screens::runExternal(const QString &type, const QVariantMap &m)
+{
+    auto pick = [&](const QVariantList &l, const QVariantMap &t) { // by uuid, else by name
+        for (const auto &v : l) if (v.toMap()["uuid"] == t["target"]) return v.toMap()["uuid"].toString();
+        for (const auto &v : l) if (v.toMap()["name"] == t["targetName"]) return v.toMap()["uuid"].toString();
+        return QString();
+    };
+    if (type == "look") makeLookLive(pick(looks(), m));
+    else if (type == "mask") {
+        const QString id = pick(masks(), m);
+        if (!id.isEmpty() || m["targetName"].toString().isEmpty())
+            for (const auto &v : screensOfType("audience", false)) setLookLayer("live", v.toMap()["uuid"].toString(), "mask", id);
+    } else if (type == "stageLayout" || type == "slideDestination") {
+        for (const auto &v : m["assignments"].toList()) {
+            const QString scr = pick(screensOfType("stage", false), v.toMap()["screen"].toMap());
+            const QString lay = pick(StageLayouts::instance()->layouts(), v.toMap()["layout"].toMap());
+            if (!scr.isEmpty() && !lay.isEmpty()) setStageLayout(scr, lay);
+        }
+        const int t = m["slideTarget"].toInt();
+        if (t != Action::StageLayoutType::SLIDE_TARGET_NO_CHANGE) setStageOnly(t == Action::StageLayoutType::SLIDE_TARGET_STAGE_ONLY);
+    } else if (type == "announcementsClear") clearAnnouncements();
+    else if (type == "announcementsPresentation") {
+        for (const auto &v : AppController::instance()->documents()) {
+            const QVariantMap doc = v.toMap();
+            if (doc["name"] != m["targetName"]) continue;
+            m_annPath = doc["path"].toString();
+            m_annCue = -1;
+            stepAnnouncement(1);
+            return;
+        }
     }
-}
-
-void Screens::nextAnnouncement()
-{
-    auto *d = DocStore::instance()->get(m_annPath);
-    if (!d) return;
-    const auto order = pro::slidesInOrder(*d);
-    for (int i = 0; i < order.size(); ++i)
-        if (order[i].cueIndex == m_annCue && i + 1 < order.size()) { triggerAnnouncement(m_annPath, order[i + 1].cueIndex); return; }
-    if (m_annCue < 0 && !order.isEmpty()) triggerAnnouncement(m_annPath, order.first().cueIndex);
-}
-
-void Screens::previousAnnouncement()
-{
-    auto *d = DocStore::instance()->get(m_annPath);
-    if (!d) return;
-    const auto order = pro::slidesInOrder(*d);
-    for (int i = 1; i < order.size(); ++i)
-        if (order[i].cueIndex == m_annCue) { triggerAnnouncement(m_annPath, order[i - 1].cueIndex); return; }
 }
 
 void Screens::clearAnnouncements()
 {
+    m_annTimer.stop();
     if (m_annCue < 0) return;
     m_annCue = -1;
     emit announcementsChanged();

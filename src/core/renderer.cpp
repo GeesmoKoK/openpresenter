@@ -119,6 +119,36 @@ static QImage load(const Context &ctx, const QString &path)
     return ctx.loadImage ? ctx.loadImage(path) : QImage(path);
 }
 
+// Media inside an object: crop, native rotation, flips, scaling and 9-point alignment.
+static void paintMedia(QPainter *p, QImage img, const QRectF &r, const Media::DrawingProperties &d)
+{
+    if (d.crop_enable()) {
+        const auto &c = d.crop_insets();
+        QRect cut = img.rect().adjusted(int(c.left()), int(c.top()), -int(c.right()), -int(c.bottom()));
+        if (cut.isValid()) img = img.copy(cut & img.rect());
+    }
+    if (d.native_rotation()) img = img.transformed(QTransform().rotate(d.native_rotation()));
+    if (d.flipped_horizontally() || d.flipped_vertically()) img = img.transformed(QTransform::fromScale(d.flipped_horizontally() ? -1 : 1, d.flipped_vertically() ? -1 : 1));
+    if (img.isNull()) return;
+    // ponytail: "Scale + Blur" and custom bounds draw as Fit
+    const auto sb = d.scale_behavior();
+    const QSizeF s = sb == Media::SCALE_BEHAVIOR_STRETCH ? r.size()
+                   : QSizeF(img.size()).scaled(r.size(), sb == Media::SCALE_BEHAVIOR_FILL ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
+    double fx = 0.5, fy = 0.5;
+    switch (d.scale_alignment()) {
+    case Media::SCALE_ALIGNMENT_TOP_LEFT: fx = 0; fy = 0; break;
+    case Media::SCALE_ALIGNMENT_TOP_CENTER: fy = 0; break;
+    case Media::SCALE_ALIGNMENT_TOP_RIGHT: fx = 1; fy = 0; break;
+    case Media::SCALE_ALIGNMENT_MIDDLE_LEFT: fx = 0; break;
+    case Media::SCALE_ALIGNMENT_MIDDLE_RIGHT: fx = 1; break;
+    case Media::SCALE_ALIGNMENT_BOTTOM_LEFT: fx = 0; fy = 1; break;
+    case Media::SCALE_ALIGNMENT_BOTTOM_CENTER: fy = 1; break;
+    case Media::SCALE_ALIGNMENT_BOTTOM_RIGHT: fx = 1; fy = 1; break;
+    default: break;
+    }
+    p->drawImage(QRectF(r.left() + (r.width() - s.width()) * fx, r.top() + (r.height() - s.height()) * fy, s.width(), s.height()), img);
+}
+
 static void paintText(QPainter *p, const Graphics::Element &e, const QRectF &r, const Context &ctx)
 {
     const auto &t = e.text();
@@ -231,8 +261,8 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx)
                 if (!img.isNull()) {
                     p->save();
                     p->setClipPath(shape);
-                    QSizeF s = img.size().scaled(local.size().toSize(), Qt::KeepAspectRatioByExpanding);
-                    p->drawImage(QRectF(local.center() - QPointF(s.width() / 2, s.height() / 2), s), img);
+                    const auto &d = f.media().has_video() ? f.media().video().drawing() : f.media().image().drawing();
+                    paintMedia(p, img, local, d);
                     p->restore();
                 }
             }

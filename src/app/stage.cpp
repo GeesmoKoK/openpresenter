@@ -6,8 +6,10 @@
 #include "renderer.h"
 #include "screens.h"
 #include "timers.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QPainter>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -153,7 +155,10 @@ void StageLayouts::reload()
     QFile f(QDir(Screens::configDir()).filePath("Stage"));
     if (f.open(QIODevice::ReadOnly)) {
         const QByteArray b = f.readAll();
-        m_doc.ParseFromArray(b.constData(), int(b.size()));
+        if (!m_doc.ParseFromArray(b.constData(), int(b.size()))) { // keep the unreadable file, defaults would overwrite it
+            m_doc.Clear();
+            QFile::copy(f.fileName(), f.fileName() + QDateTime::currentDateTime().toString(".'damaged'-yyyyMMdd-HHmmss"));
+        }
     }
     if (m_doc.layouts_size() == 0) {
         for (const auto &p : presets()) {
@@ -168,10 +173,10 @@ void StageLayouts::reload()
 bool StageLayouts::save() const
 {
     QDir().mkpath(Screens::configDir());
-    QFile f(QDir(Screens::configDir()).filePath("Stage"));
+    QSaveFile f(QDir(Screens::configDir()).filePath("Stage"));
     if (!f.open(QIODevice::WriteOnly)) return false;
     const std::string b = m_doc.SerializeAsString();
-    return f.write(b.data(), qint64(b.size())) == qint64(b.size());
+    return f.write(b.data(), qint64(b.size())) == qint64(b.size()) && f.commit();
 }
 
 void StageLayouts::edited()

@@ -12,7 +12,11 @@ Item {
     function openEditor(uuid) { const w = editorComponent.createObject(root, { macroUuid: uuid }); w.show(); w.raise() }
     readonly property var palette: ["#E5484D", "#F5A623", "#FFCC00", "#34C759", "#3CC46A", "#30B0C7", "#3D8EF7", "#5856D6", "#9B6BDF", "#FF2D55", "#8E8E93", "#3A3A3D"]
     Component { id: editorComponent; MacrosEditor {} }
-    Connections { target: Macros; function onTriggered(uuid) { root.flashing = uuid; flash.restart() } }
+    Connections {
+        target: Macros
+        function onTriggered(uuid) { root.flashing = uuid; flash.restart() }
+        function onEditorRequested(uuid) { root.openEditor(uuid) }
+    }
     Timer { id: flash; interval: 400; onTriggered: root.flashing = "" }
 
     component MacroMenu: Menu {
@@ -48,7 +52,7 @@ Item {
             Layout.fillWidth: true; Layout.preferredHeight: 30; color: Theme.panelAlt
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
-                ComboBox {
+                ShowControlsCombo {
                     Layout.fillWidth: true; implicitHeight: 22; font.pixelSize: Theme.small
                     model: [qsTr("Default Collection")].concat(Macros.collections.map(c => c.name)).concat([qsTr("New Collection…")])
                     currentIndex: Math.max(0, Macros.collections.findIndex(c => c.uuid === Macros.currentCollection) + 1)
@@ -156,7 +160,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: renameField; width: 220; selectByMouse: true }
+        ShowControlsField { id: renameField; width: 220; selectByMouse: true }
         onAccepted: target === "collection" ? Macros.renameCollection(Macros.currentCollection, renameField.text) : Macros.rename(target, renameField.text)
     }
 }

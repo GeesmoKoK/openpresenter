@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 import Ambon
 
@@ -7,6 +8,7 @@ Item {
     id: root
     property bool addToPlaylist: false
     property string target    // presentation path, playlist uuid or library name being exported
+    property bool reportImports: false   // set on the one instance that shows import errors
     signal imported(var paths)
 
     function importFiles(toPlaylist) { addToPlaylist = !!toPlaylist; importDialog.open() }
@@ -21,6 +23,49 @@ Item {
     function finish(paths) {
         if (paths.length) App.selectedPath = paths[paths.length - 1]
         root.imported(paths)
+    }
+
+    function report(title, text) { message.title = title; messageText.text = text; message.open() }
+    function done(ok) { if (!ok) report(qsTr("Export Failed"), qsTr("The file could not be written.")) }
+    // files outside the library/media folders are only packed after the user confirms the list
+    function archive(fn, dest, outside) {
+        const r = LibraryOps[fn](target, dest, outside)
+        if (r.confirm) { confirm.fn = fn; confirm.dest = dest; confirm.files = r.outside; confirm.open(); return }
+        const t = []
+        if (!r.ok) t.push(qsTr("The file could not be written."))
+        if (outside === "skip" && r.outside.length) t.push(qsTr("Left out (outside the library and media folders):") + "\n" + r.outside.join("\n"))
+        if (r.rejected.length) t.push(qsTr("Left out (not a readable media or presentation file):") + "\n" + r.rejected.join("\n"))
+        if (r.missing.length) t.push(qsTr("Not found:") + "\n" + r.missing.join("\n"))
+        if (t.length) report(r.ok ? qsTr("Exported With Files Left Out") : qsTr("Export Failed"), t.join("\n\n"))
+    }
+    Connections {
+        target: LibraryOps
+        enabled: root.reportImports
+        function onImportFailed(files) { root.report(qsTr("Import Failed"), qsTr("These files could not be imported:") + "\n" + files.join("\n")) }
+    }
+    component FileList: ScrollView {
+        property alias text: body.text
+        implicitWidth: 480; implicitHeight: Math.min(body.implicitHeight + 8, 320)
+        contentWidth: availableWidth
+        Label { id: body; width: parent.width; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText }
+    }
+    Dialog {
+        id: message
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        standardButtons: Dialog.Ok
+        FileList { id: messageText }
+    }
+    Dialog {
+        id: confirm
+        property string fn; property string dest; property var files: []
+        title: qsTr("Include Files From Other Folders?")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        FileList { text: qsTr("These files are outside the library and media folders. Include only files you recognise:") + "\n\n" + confirm.files.join("\n") }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Cancel"); onClicked: confirm.close() }
+            Button { text: qsTr("Export Without Them"); onClicked: { confirm.close(); root.archive(confirm.fn, confirm.dest, "skip") } }
+            Button { text: qsTr("Include"); onClicked: { confirm.close(); root.archive(confirm.fn, confirm.dest, "include") } }
+        }
     }
 
     FileDialog {
@@ -45,7 +90,7 @@ Item {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "pro"
         nameFilters: [qsTr("Presentation (*.pro)")]
-        onAccepted: LibraryOps.exportPresentation(root.target, String(selectedFile))
+        onAccepted: root.done(LibraryOps.exportPresentation(root.target, String(selectedFile)))
     }
     FileDialog {
         id: bundleDialog
@@ -53,7 +98,7 @@ Item {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "probundle"
         nameFilters: [qsTr("Bundle (*.probundle)")]
-        onAccepted: LibraryOps.exportBundle(root.target, String(selectedFile))
+        onAccepted: root.archive("exportBundle", String(selectedFile), "ask")
     }
     FileDialog {
         id: textDialog
@@ -61,7 +106,7 @@ Item {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "txt"
         nameFilters: [qsTr("Text (*.txt)")]
-        onAccepted: LibraryOps.exportText(root.target, String(selectedFile))
+        onAccepted: root.done(LibraryOps.exportText(root.target, String(selectedFile)))
     }
     FileDialog {
         id: playlistDialog
@@ -69,7 +114,7 @@ Item {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "proPlaylist"
         nameFilters: [qsTr("Playlist (*.proPlaylist)")]
-        onAccepted: LibraryOps.exportPlaylist(root.target, String(selectedFile))
+        onAccepted: root.archive("exportPlaylist", String(selectedFile), "ask")
     }
     FolderDialog {
         id: folderDialog

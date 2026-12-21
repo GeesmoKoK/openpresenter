@@ -5,13 +5,12 @@ import QtQuick.Window
 import Ambon
 
 // Macro editor: name, colour, icon, Trigger on Startup and the action list.
-Window {
+ShowControlsWindow {
     id: win
     property string macroUuid
     readonly property var macro: Macros.allMacros.find(m => m.uuid === macroUuid) || null
     width: 760; height: 460
     title: qsTr("Edit Macro") + (macro ? " — " + macro.name : "")
-    color: Theme.panel
     onClosing: win.destroy()
 
     ColumnLayout {
@@ -21,8 +20,8 @@ Window {
             spacing: 8
             Rectangle { implicitWidth: 44; implicitHeight: 44; radius: 6; color: win.macro ? win.macro.color : Theme.control
                 MacrosGlyph { anchors.centerIn: parent; size: 24; color: "white"; kind: win.macro ? Macros.iconNames[win.macro.imageType] : "" } }
-            TextField { Layout.fillWidth: true; implicitHeight: 26; text: win.macro ? win.macro.name : ""; onEditingFinished: Macros.rename(win.macroUuid, text) }
-            ComboBox {
+            ShowControlsField { Layout.fillWidth: true; implicitHeight: 26; text: win.macro ? win.macro.name : ""; onEditingFinished: Macros.rename(win.macroUuid, text) }
+            ShowControlsCombo {
                 implicitHeight: 26; implicitWidth: 140; font.pixelSize: Theme.small
                 model: Macros.iconNames
                 currentIndex: win.macro ? win.macro.imageType : 0
@@ -37,17 +36,17 @@ Window {
                 }
             }
         }
-        CheckBox { text: qsTr("Trigger on Startup"); checked: win.macro ? win.macro.triggerOnStartup : false; onToggled: Macros.setTriggerOnStartup(win.macroUuid, checked) }
+        ShowControlsCheck { text: qsTr("Trigger on Startup"); checked: win.macro ? win.macro.triggerOnStartup : false; onToggled: Macros.setTriggerOnStartup(win.macroUuid, checked) }
         ActionListEditor {
             id: editor
             Layout.fillWidth: true; Layout.fillHeight: true
-            actions: { Macros.list; return Macros.actions(win.macroUuid) }
+            actions: { if (!Macros.list) return []; return Macros.actions(win.macroUuid) }
             onEdited: (list) => Macros.setActions(win.macroUuid, list)
         }
         RowLayout {
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Trigger"); onClicked: Macros.trigger(win.macroUuid) }
-            Button { text: qsTr("Done"); onClicked: win.close() }
+            Button { implicitHeight: 24; text: qsTr("Trigger"); onClicked: Macros.trigger(win.macroUuid) }
+            Button { implicitHeight: 24; text: qsTr("Done"); onClicked: win.close() }
         }
     }
 }

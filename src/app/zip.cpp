@@ -3,6 +3,8 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QtEndian>
+#include <algorithm>
+#include <climits>
 #include <zlib.h>
 
 namespace zip {
@@ -11,13 +13,11 @@ static quint16 u16(const QByteArray &b, qint64 p) { return p >= 0 && p + 2 <= b.
 static quint32 u32(const QByteArray &b, qint64 p) { return p >= 0 && p + 4 <= b.size() ? qFromLittleEndian<quint32>(b.constData() + p) : 0; }
 static quint64 u64(const QByteArray &b, qint64 p) { return p >= 0 && p + 8 <= b.size() ? qFromLittleEndian<quint64>(b.constData() + p) : 0; }
 
-static constexpr qint64 MaxEntry = qint64(1) << 31; // 2 GiB: zip-bomb guard
-
-static QByteArray inflateRaw(const char *src, qint64 len, qint64 expected)
+static QByteArray inflateRaw(const char *src, qint64 len, qint64 expected, qint64 cap)
 {
-    if (len < 0 || len > qint64(UINT_MAX)) return {};
+    if (len < 0 || len > qint64(UINT_MAX) || cap <= 0) return {};
     QByteArray out;
-    out.resize(qBound<qint64>(qint64(1024), expected, qint64(64) << 20));
+    out.resize(qMin(cap, qBound<qint64>(qint64(1024), expected, qint64(64) << 20)));
     z_stream z{};
     if (inflateInit2(&z, -MAX_WBITS) != Z_OK) return {};
     z.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(src));
@@ -25,31 +25,36 @@ static QByteArray inflateRaw(const char *src, qint64 len, qint64 expected)
     int rc = Z_OK;
     while (rc == Z_OK) {
         if (z.total_out >= uLong(out.size())) {
-            if (out.size() >= MaxEntry) { rc = Z_MEM_ERROR; break; }
-            out.resize(qMin<qint64>(out.size() * 2, MaxEntry));
+            if (out.size() >= cap) { rc = Z_MEM_ERROR; break; }
+            out.resize(qMin<qint64>(out.size() * 2, cap));
         }
         z.next_out = reinterpret_cast<Bytef *>(out.data() + z.total_out);
         z.avail_out = uInt(out.size() - z.total_out);
         rc = inflate(&z, Z_NO_FLUSH);
     }
     out.resize(rc == Z_STREAM_END ? qint64(z.total_out) : 0);
+    out.squeeze(); // do not keep the claimed size reserved
     inflateEnd(&z);
     return out;
 }
 
-static bool extract(const QByteArray &a, qint64 local, quint16 method, qint64 csize, qint64 usize, Entry &e)
+static bool extract(const QByteArray &a, qint64 local, quint16 method, qint64 csize, qint64 usize, Entry &e, qint64 &budget)
 {
     if (u32(a, local) != 0x04034b50) return false;
     qint64 data = local + 30 + u16(a, local + 26) + u16(a, local + 28);
     if (data < 0 || csize < 0 || csize > a.size() - data) return false;
     if (method == 0) e.data = a.mid(data, csize);
-    else if (method == 8) e.data = inflateRaw(a.constData() + data, csize, usize);
-    else return false;
-    return method == 0 || usize == 0 || !e.data.isEmpty();
+    else if (method == 8) {
+        e.data = inflateRaw(a.constData() + data, csize, usize, budget);
+        budget -= e.data.size();
+        return usize == 0 || !e.data.isEmpty();
+    } else return false;
+    return true;
 }
 
-QList<Entry> read(const QByteArray &a, bool *ok)
+QList<Entry> read(const QByteArray &a, bool *ok, qint64 maxInflated)
 {
+    qint64 budget = maxInflated;
     QList<Entry> out;
     if (ok) *ok = false;
     qint64 eocd = -1;
@@ -69,6 +74,8 @@ QList<Entry> read(const QByteArray &a, bool *ok)
         if (eocd >= 0 && c >= 0 && u32(a, c) == 0x02014b50) { cd = c; break; }
 
     if (cd >= 0) {
+        struct Item { Entry e; quint16 method; qint64 local, csize, usize; };
+        QList<Item> items;
         for (qint64 p = cd, i = 0; i < count && u32(a, p) == 0x02014b50; ++i) {
             quint16 method = u16(a, p + 10), nl = u16(a, p + 28), xl = u16(a, p + 30), cl = u16(a, p + 32);
             qint64 csize = u32(a, p + 20), usize = u32(a, p + 24), local = u32(a, p + 42);
@@ -84,11 +91,22 @@ QList<Entry> read(const QByteArray &a, bool *ok)
             }
             if (local < 0 || csize < 0 || usize < 0 || local > a.size()) return out;
             Entry e{QString::fromUtf8(a.mid(p + 46, nl)), {}};
-            if (!e.name.endsWith('/')) {
-                if (!extract(a, local, method, csize, usize, e)) return out;
-                out << e;
-            }
+            if (!e.name.endsWith('/')) items << Item{e, method, local, csize, usize};
             p += 46 + nl + xl + cl;
+        }
+        // entries sharing bytes would multiply memory use: refuse before extracting anything
+        QList<QPair<qint64, qint64>> ranges;
+        for (const Item &i : items) {
+            const qint64 data = i.local + 30 + u16(a, i.local + 26) + u16(a, i.local + 28);
+            if (data > a.size() || i.csize > a.size() - data) return out;
+            ranges << qMakePair(i.local, data + i.csize);
+        }
+        std::sort(ranges.begin(), ranges.end());
+        for (int i = 1; i < ranges.size(); ++i)
+            if (ranges[i].first < ranges[i - 1].second) return out;
+        for (Item &i : items) {
+            if (!extract(a, i.local, i.method, i.csize, i.usize, i.e, budget)) return out;
+            out << i.e;
         }
     } else if (eocd >= 0) { // central directory offsets unusable: walk local headers
         for (qint64 p = 0; u32(a, p) == 0x04034b50;) {
@@ -96,7 +114,7 @@ QList<Entry> read(const QByteArray &a, bool *ok)
             qint64 csize = u32(a, p + 18), usize = u32(a, p + 22);
             if ((flags & 8) && csize == 0) return out;
             Entry e{QString::fromUtf8(a.mid(p + 30, nl)), {}};
-            if (!extract(a, p, method, csize, usize, e)) return out;
+            if (!extract(a, p, method, csize, usize, e, budget)) return out;
             if (!e.name.endsWith('/')) out << e;
             p += 30 + nl + xl + csize;
         }
@@ -141,9 +159,13 @@ QByteArray write(const QList<Entry> &entries, bool deflate)
     for (const Entry &e : entries) {
         const QByteArray name = e.name.toUtf8();
         const quint32 crc = quint32(crc32(0, reinterpret_cast<const Bytef *>(e.data.constData()), uInt(e.data.size())));
-        QByteArray body = deflate ? deflateRaw(e.data) : e.data;
-        const quint16 method = deflate && body.size() < e.data.size() ? 8 : 0;
+        // big or barely compressible files (video, images) are stored, which also keeps our own
+        // bundles under the reader's inflate limit
+        const bool pack = deflate && e.data.size() <= (qint64(64) << 20);
+        QByteArray body = pack ? deflateRaw(e.data) : e.data;
+        const quint16 method = pack && body.size() < e.data.size() / 10 * 9 ? 8 : 0;
         if (!method) body = e.data;
+        if (entries.size() > 65535 || a.size() + body.size() + cd.size() > qint64(UINT_MAX) - (1 << 20)) return {};
         const quint32 offset = quint32(a.size());
         auto header = [&](QByteArray &b, bool central) {
             put32(b, central ? 0x02014b50 : 0x04034b50);
@@ -170,8 +192,8 @@ bool writeFile(const QString &path, const QList<Entry> &entries, bool deflate)
 {
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(write(entries, deflate));
-    return f.commit();
+    const QByteArray data = write(entries, deflate);
+    return !data.isEmpty() && f.write(data) == data.size() && f.commit();
 }
 
 } // namespace zip

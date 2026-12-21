@@ -78,6 +78,7 @@ private:
     QString fontName;
     QColor pendingColor = QColor(0, 0, 0);
     bool colorHasValue = false;
+    bool cocoa = false;
     int skipChars = 0;
     QString pending;
 
@@ -105,10 +106,11 @@ QTextCharFormat Parser::charFormat() const
     f.setForeground(color(st.fg, Qt::black));
     if (st.bg > 0) f.setBackground(color(st.bg, Qt::transparent));
     if (st.strokeWidth != 0) {
-        // Cocoa \strokewidth is % of font size; negative means fill + stroke.
-        QPen pen(color(st.strokeColor, Qt::black), std::abs(st.strokeWidth) / 100.0 * st.size);
+        // \strokewidth is 20 x % of font size (Cocoa twips; ProPresenter's stroke_width 5 is written as 100).
+        QPen pen(color(st.strokeColor, Qt::black), std::abs(st.strokeWidth) / 2000.0 * st.size);
+        pen.setJoinStyle(Qt::RoundJoin);
         f.setTextOutline(pen);
-        if (st.strokeWidth > 0) f.setForeground(Qt::transparent);
+        if (st.strokeWidth > 0 && cocoa) f.setForeground(Qt::transparent); // positive = hollow in Cocoa; ProPresenter for Windows still fills
     }
     return f;
 }
@@ -194,6 +196,7 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
         else if (w == "caps") st.caps = on();
         else if (w == "cf") st.fg = p;
         else if (w == "cb" || w == "highlight") st.bg = p;
+        else if (w == "cocoartf") cocoa = true;
         else if (w == "strokewidth") st.strokeWidth = p;
         else if (w == "strokec") st.strokeColor = p;
         else if (w == "expnd") st.kern = p / 4.0;
@@ -353,7 +356,7 @@ QByteArray fromDocument(const QTextDocument *doc)
             QColor fg = f.foreground().color();
             body += QString("\\cf%1").arg(colorIdx(fg));
             if (f.textOutline().style() != Qt::NoPen && f.fontPointSize() > 0) {
-                int pct = qRound(f.textOutline().widthF() / f.fontPointSize() * 100);
+                int pct = qRound(f.textOutline().widthF() / f.fontPointSize() * 2000);
                 body += QString("\\strokewidth%1\\strokec%2").arg(fg.alpha() ? -pct : pct).arg(colorIdx(f.textOutline().color()));
             }
             body += ' ' + escapeRtf(fr.text());

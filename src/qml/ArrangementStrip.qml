@@ -16,8 +16,8 @@ Rectangle {
         const a = slides ? slides.arrangements.find(x => x.uuid === arrangement) : null
         return a ? a.name : qsTr("Master")
     }
-    readonly property var sequence: { rev; slides ? slides.count : 0; return path ? LibraryOps.arrangementGroups(path, arrangement) : [] }
-    readonly property var palette: { rev; slides ? slides.count : 0; return path ? LibraryOps.arrangementGroups(path, "") : [] }
+    readonly property var sequence: { if (rev < 0 || (slides && slides.count < 0)) return []; return path ? LibraryOps.arrangementGroups(path, arrangement) : [] }
+    readonly property var palette: { if (rev < 0 || (slides && slides.count < 0)) return []; return path ? LibraryOps.arrangementGroups(path, "") : [] }
     implicitHeight: 40
     color: Theme.panelAlt
 
@@ -77,6 +77,7 @@ Rectangle {
         anchors.fill: parent; anchors.margins: 6
         spacing: 8
         Button {
+            implicitHeight: 28
             id: arrButton
             objectName: "arrangementBox"
             text: root.arrangementName + "  ▾"

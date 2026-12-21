@@ -11,7 +11,7 @@ Item {
     Connections {
         target: Props
         function onEditorRequested(uuid) {
-            const w = editorComponent.createObject(root, { propUuid: uuid })
+            const w = editorComponent.createObject(root, { propUuid: uuid, prevPath: EditorOps.path, prevCue: EditorOps.cue })
             w.show(); w.raise()
         }
     }
@@ -24,7 +24,7 @@ Item {
             Layout.fillWidth: true; Layout.preferredHeight: 30; color: Theme.panelAlt
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
-                ComboBox {
+                ShowControlsCombo {
                     id: coll
                     Layout.fillWidth: true; implicitHeight: 22; font.pixelSize: Theme.small
                     model: [qsTr("All Props")].concat(Props.collections.map(c => c.name)).concat([qsTr("New Collection…")])
@@ -48,13 +48,9 @@ Item {
                     }
                 }
                 Icon { name: "transition"; size: 13; color: Theme.media }
-                SpinBox {
+                ShowControlsSpin {
                     objectName: "propsTransition"
-                    implicitHeight: 22; implicitWidth: 76; font.pixelSize: Theme.small
-                    from: 0; to: 50; editable: true
                     value: Math.round(Props.transitionDuration * 10)
-                    textFromValue: (v) => (v / 10).toFixed(1) + "s"
-                    valueFromText: (t) => Math.round(parseFloat(t) * 10)
                     onValueModified: Props.transitionDuration = value / 10
                     ToolTip.visible: hovered; ToolTip.text: qsTr("Props transition (dissolve)")
                 }
@@ -91,7 +87,6 @@ Item {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (e) => e.button === Qt.RightButton ? ctx.popup() : Props.toggle(tile.modelData.uuid)
-                    onDoubleClicked: Props.openEditor(tile.modelData.uuid)
                 }
                 Menu {
                     id: ctx
@@ -121,7 +116,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: renameField; width: 220; selectByMouse: true }
+        ShowControlsField { id: renameField; width: 220; selectByMouse: true }
         onAccepted: target === "collection" ? Props.renameCollection(Props.currentCollection, renameField.text) : Props.rename(target, renameField.text)
     }
 }

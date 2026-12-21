@@ -25,7 +25,8 @@ Rectangle {
         editing = i
     }
     function stopEditing() { if (editing >= 0) { EditorOps.endText(true); editing = -1 } }
-    function isSel(i) { return EditorOps.selection.indexOf(i) >= 0 }
+    // EditorOps.elements entries are live references to the C++ map: gestures need a frozen copy
+    function frozen(i) { const e = EditorOps.elements[i]; return { x: e.x, y: e.y, w: e.w, h: e.h, rotation: e.rotation, locked: e.locked, aspectLock: e.aspectLock } }
     onWidthChanged: if (autoFit) Qt.callLater(fit)
     onHeightChanged: if (autoFit) Qt.callLater(fit)
     onSlideChanged: if (autoFit) Qt.callLater(fit)
@@ -247,7 +248,7 @@ Rectangle {
                             if (m.button !== Qt.LeftButton) return
                             EditorOps.beginGesture()
                             box.pressAt = mapToItem(page, m.x, m.y)
-                            box.starts = sel.map(i => ({ i: i, e: EditorOps.elements[i] }))
+                            box.starts = sel.indexOf(box.index) < 0 ? [] : sel.map(i => ({ i: i, e: canvas.frozen(i) }))
                         }
                         onPositionChanged: (m) => {
                             if (!pressed || !(pressedButtons & Qt.LeftButton) || box.starts.length === 0) return
@@ -305,7 +306,7 @@ Rectangle {
                                 anchors.margins: -3
                                 cursorShape: handle.sx * handle.sy > 0 ? Qt.SizeFDiagCursor : handle.sx * handle.sy < 0 ? Qt.SizeBDiagCursor
                                            : handle.sx ? Qt.SizeHorCursor : Qt.SizeVerCursor
-                                onPressed: (m) => { EditorOps.beginGesture(); handle.g0 = EditorOps.elements[box.index]; handle.p0 = mapToItem(page, m.x, m.y) }
+                                onPressed: (m) => { EditorOps.beginGesture(); handle.g0 = canvas.frozen(box.index); handle.p0 = mapToItem(page, m.x, m.y) }
                                 onPositionChanged: (m) => {
                                     if (!pressed) return
                                     const g = handle.g0, p = mapToItem(page, m.x, m.y)

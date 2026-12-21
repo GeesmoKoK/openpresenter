@@ -9,7 +9,7 @@ AbstractButton {
     property color tint: Theme.text
     property bool showLabel: true
     implicitWidth: Math.max(46, lbl.implicitWidth + 12)
-    implicitHeight: Theme.toolbarHeight - 6
+    implicitHeight: showLabel ? Theme.toolbarHeight - 6 : 26
     hoverEnabled: true
     background: Rectangle {
         radius: Theme.radius
@@ -17,7 +17,7 @@ AbstractButton {
     }
     contentItem: Column {
         spacing: 2
-        topPadding: b.showLabel ? 4 : 12
+        topPadding: b.showLabel ? 4 : Math.max(0, (b.availableHeight - 20) / 2)
         Icon { name: b.iconName; size: 20; color: b.enabled ? b.tint : Theme.textDisabled; anchors.horizontalCenter: parent.horizontalCenter }
         Text {
             id: lbl

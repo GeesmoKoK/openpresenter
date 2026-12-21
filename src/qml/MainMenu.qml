@@ -98,6 +98,7 @@ MenuBar {
         Action { text: qsTr("Show Slide on Stage Screens Only"); shortcut: "Ctrl+0"; checkable: true; enabled: !mb.editMode; checked: Screens.stageOnly; onTriggered: { Screens.stageOnly = checked; checked = Qt.binding(() => Screens.stageOnly) } }
     }
     Menu {
+        id: screensMenu
         title: qsTr("&Screens")
         Action { text: qsTr("Show Audience Screens"); checkable: true; checked: Screens.audienceEnabled; onTriggered: { mb.toggleAudience(); checked = Qt.binding(() => Screens.audienceEnabled) } }
         Action { text: qsTr("Show Stage Screens"); checkable: true; checked: Screens.stageEnabled; onTriggered: { mb.toggleStage(); checked = Qt.binding(() => Screens.stageEnabled) } }
@@ -108,13 +109,15 @@ MenuBar {
         }
         Action { text: qsTr("Edit Looks…"); shortcut: "Ctrl+Shift+1"; onTriggered: Screens.openWindow("looks") }
         MenuSeparator {}
-        Repeater {
-            model: { Screens.revision; return Screens.screensOfType("stage") }
+        Instantiator {   // one submenu per stage screen (a Repeater can't create Menus)
+            model: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage") }
+            onObjectAdded: (i, m) => screensMenu.insertMenu(6 + i, m)
+            onObjectRemoved: (i, m) => screensMenu.removeMenu(m)
             Menu {
                 id: stageScreenMenu
                 required property var modelData
                 title: modelData.name
-                Repeater { model: StageLayouts.layouts; MenuItem { text: modelData.name; checkable: true; checked: { Screens.revision; return StageLayouts.layoutFor(stageScreenMenu.modelData.uuid) === modelData.uuid } onTriggered: Screens.setStageLayout(stageScreenMenu.modelData.uuid, modelData.uuid) } }
+                Repeater { model: StageLayouts.layouts; MenuItem { text: modelData.name; checkable: true; checked: { if (Screens.revision < 0) return undefined; return StageLayouts.layoutFor(stageScreenMenu.modelData.uuid) === modelData.uuid } onTriggered: Screens.setStageLayout(stageScreenMenu.modelData.uuid, modelData.uuid) } }
             }
         }
         Action { text: qsTr("Edit Layouts…"); shortcut: "Ctrl+4"; onTriggered: Screens.openWindow("stageEditor") }
@@ -153,7 +156,7 @@ MenuBar {
         Action { text: qsTr("Find My Mouse"); shortcut: "Alt+M"; onTriggered: Screens.openWindow("findMouse") }
         Menu {
             title: qsTr("New Windowed Output")
-            Repeater { model: { Screens.revision; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
+            Repeater { model: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
                        MenuItem { text: modelData.name; onTriggered: Screens.toggleWindowedOutput(modelData.uuid) } }
         }
     }

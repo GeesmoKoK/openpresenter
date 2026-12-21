@@ -27,7 +27,7 @@ ScreensToolWindow {
                 }
                 ListView {
                     Layout.fillWidth: true; Layout.fillHeight: true
-                    model: { Screens.revision; return Screens.masks }
+                    model: { if (Screens.revision < 0) return undefined; return Screens.masks }
                     delegate: Rectangle {
                         width: ListView.view.width; height: 26; radius: 4
                         color: win.sel === modelData.uuid ? Theme.select : "transparent"
@@ -46,14 +46,14 @@ ScreensToolWindow {
                 Text { anchors.centerIn: parent; text: qsTr("Visible area"); color: "white"; font.pixelSize: 20 }
                 MaskView { anchors.fill: parent; mask: win.sel }
             }
-            ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; text: (Screens.masks.find(m => m.uuid === win.sel) || {}).name || ""; onEditingFinished: Screens.renameMask(win.sel, text) } }
-            ScreensField { label: qsTr("Shape"); ComboBox { Layout.fillWidth: true; model: win.presets.map(p => p[1]); onActivated: (i) => { win.preset = win.presets[i][0]; win.apply() } } }
+            ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: (Screens.masks.find(m => m.uuid === win.sel) || {}).name || ""; onEditingFinished: Screens.renameMask(win.sel, text) } }
+            ScreensField { label: qsTr("Shape"); ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.presets.map(p => p[1]); onActivated: (i) => { win.preset = win.presets[i][0]; win.apply() } } }
             ScreensField { label: qsTr("Size"); Slider { Layout.fillWidth: true; from: 0; to: 0.5; value: win.amount; onMoved: { win.amount = value; win.apply() } } }
             Item { Layout.fillHeight: true }
             RowLayout {
-                Button { text: qsTr("Delete Mask"); onClicked: { Screens.removeMask(win.sel); win.sel = Screens.masks.length ? Screens.masks[0].uuid : "" } }
+                Button { implicitHeight: 26; text: qsTr("Delete Mask"); onClicked: { Screens.removeMask(win.sel); win.sel = Screens.masks.length ? Screens.masks[0].uuid : "" } }
                 Item { Layout.fillWidth: true }
-                Button { text: qsTr("Done"); onClicked: win.close() }
+                Button { implicitHeight: 26; text: qsTr("Done"); onClicked: win.close() }
             }
         }
     }

@@ -1,6 +1,8 @@
 #include <QtTest>
 #include <QImage>
 #include <QTemporaryDir>
+#include <climits>
+#include "appcontroller.h"
 #include "bible.h"
 #include "importers.h"
 #include "rtf.h"
@@ -21,6 +23,67 @@ static QByteArray readAll(const QString &p)
 class TestLibrary : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase()
+    {
+        // never touch the user's library or settings
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName("AmbonTest");
+        static QTemporaryDir root;
+        qputenv("AMBON_ROOT", root.path().toUtf8());
+    }
+
+    void zipRefusesOverlapsAndTotalOverflow()
+    {
+        const QList<zip::Entry> in{{"a", QByteArray(5000, 'x')}, {"b", QByteArray(5000, 'y')}};
+        const QByteArray z = zip::write(in, true);
+        bool ok = true;
+        zip::read(z, &ok, 7000); // each entry fits, the sum does not
+        QVERIFY(!ok);
+        QCOMPARE(zip::read(z, &ok, 12000).size(), 2);
+        QVERIFY(ok);
+        zip::read(zip::write(in, false), &ok, 1); // stored entries do not count
+        QVERIFY(ok);
+        for (bool deflate : {false, true}) {
+            QByteArray evil = zip::write(in, deflate);
+            const int cd = int(evil.lastIndexOf(QByteArray("PK\x01\x02", 4)));
+            qToLittleEndian<quint32>(0, evil.data() + cd + 42); // both entries share the first local header
+            ok = true;
+            QVERIFY(zip::read(evil, &ok).isEmpty());
+            QVERIFY(!ok);
+        }
+    }
+
+    void exportLeavesForeignFilesOut()
+    {
+        QTemporaryDir media, other;
+        auto put = [](const QString &p) { QFile f(p); return f.open(QIODevice::WriteOnly) && f.write("SECRET") == 6; };
+        const QString key = other.filePath("id_rsa"), photo = other.filePath("photo.png"), good = media.filePath("bg.png"), link = media.filePath("link.png");
+        QVERIFY(put(key) && put(photo) && put(good) && QFile::link(key, link));
+        auto p = imp::fromText("B", "hello");
+        for (const QString &f : {key, photo, good, link}) {
+            auto *a = p.mutable_cues(0)->add_actions();
+            a->set_type(rv::data::Action::ACTION_TYPE_MEDIA);
+            pro::setFileUrl(a->mutable_media()->mutable_element()->mutable_url(), f);
+        }
+        auto names = [](const QByteArray &z) { QStringList n; for (const auto &e : zip::read(z)) n << e.name; return n; };
+        imp::ExportReport rep;
+        QCOMPARE(names(imp::exportBundle(p, "B", {}, {{media.path()}}, &rep)), QStringList({"bg.png", "B.pro"}));
+        QCOMPARE(rep.outside, QStringList{QFileInfo(photo).canonicalFilePath()});
+        QCOMPARE(rep.rejected, QStringList({key, link}));
+        QCOMPARE(names(imp::exportBundle(p, "B", {}, {{media.path()}, true})), QStringList({"photo.png", "bg.png", "B.pro"}));
+
+        // same rules for playlists: the media of the documents and the documents themselves
+        const QString doc = media.filePath("B.pro");
+        QVERIFY(pro::savePresentation(doc, p));
+        rv::data::Playlist pl;
+        for (const QString &f : {doc, key}) pro::setFileUrl(pl.mutable_items()->add_items()->mutable_presentation()->mutable_document_path(), f);
+        rep = {};
+        const QStringList n = names(imp::exportPlaylist(pl, {}, {}, {{media.path()}}, &rep));
+        QCOMPARE(n.size(), 3);
+        QVERIFY(n.contains("data") && n.contains("B.pro") && n.last().endsWith("bg.png"));
+        QVERIFY(rep.rejected.contains(key));
+    }
+
     void zipRoundTripAndCorrupt()
     {
         QList<zip::Entry> in{{"a.txt", QByteArray(5000, 'x')}, {"dir/b.bin", "hello"}};
@@ -118,7 +181,7 @@ private slots:
         pro::setFileUrl(a->mutable_media()->mutable_element()->mutable_url(), img);
         a->mutable_media()->mutable_image();
 
-        const QByteArray bundle = imp::exportBundle(p, "B", {});
+        const QByteArray bundle = imp::exportBundle(p, "B", {}, {{tmp.path()}});
         bool ok = false;
         auto entries = zip::read(bundle, &ok);
         QVERIFY(ok);
@@ -159,7 +222,7 @@ private slots:
         it->set_name("Amazing Grace");
         pro::setFileUrl(it->mutable_presentation()->mutable_document_path(), doc);
 
-        const QByteArray z = imp::exportPlaylist(pl, {tmp.filePath("lib")}, {});
+        const QByteArray z = imp::exportPlaylist(pl, {tmp.filePath("lib")}, {}, {{tmp.path()}});
         bool ok = false;
         auto entries = zip::read(z, &ok);
         QVERIFY(ok);
@@ -228,6 +291,57 @@ private slots:
         QCOMPARE(bible::format(bible::parse("rev 22")), QString("Revelation 22"));
         QVERIFY(!bible::parse("Nothing 3:16").valid());
         QVERIFY(!bible::parse("John 3:18-16").valid());
+    }
+
+    void bibleSurvivesHostileReferences()
+    {
+        bible::Translation t;
+        QVERIFY(bible::load(FIXTURES "/bible/kjv-sample.xml", t));
+        const int bad[] = {INT_MIN, -1, 0, 1, 3, 4, 17, INT_MAX};
+        for (int book : {INT_MIN, -1, 0, 42, 65, 66, INT_MAX})
+            for (int c : bad) for (int v : bad) for (int ec : bad) for (int ev : bad) {
+                const bible::Ref r{book, c, v, ec, ev};
+                for (const auto &x : bible::passage(t, r)) QVERIFY(x.chapter >= 1 && x.verse >= 1);
+                bible::shift(t, r, 1);
+                bible::shift(t, r, -1);
+            }
+        QCOMPARE(bible::build(t, bible::Ref{INT_MAX, 1, 1, 1, 1}, {}).cues_size(), 0);
+        QCOMPARE(bible::passage(t, bible::Ref{42, 3, 17, INT_MAX, INT_MAX}).size(), 4); // end clamped
+
+        // through a document, the way Next Verse reads it
+        QTemporaryDir tmp;
+        QDir().mkpath(tmp.filePath("Bibles"));
+        QVERIFY(QFile::copy(FIXTURES "/bible/kjv-sample.xml", tmp.filePath("Bibles/kjv.xml")));
+        AppController::instance()->setProRoot(tmp.path());
+        Bibles b;
+        QCOMPARE(b.translations().size(), 1);
+        struct { quint32 book; int start, end; } cases[] = {{4000000000u, 1, 1}, {43, -5, -1}, {43, INT_MAX, INT_MAX}, {43, 3, INT_MIN}};
+        int i = 0;
+        for (const auto &c : cases) {
+            auto p = pro::newPresentation("evil");
+            auto *br = p.mutable_bible_reference();
+            br->set_book_index(c.book);
+            br->mutable_chapter_range()->set_start(c.start);
+            br->mutable_chapter_range()->set_end(c.end);
+            br->mutable_verse_range()->set_start(-7);
+            const QString f = tmp.filePath(QString("evil%1.pro").arg(i++));
+            QVERIFY(pro::savePresentation(f, p));
+            QVERIFY(!b.step(f, 1));
+            QVERIFY(!b.step(f, -1));
+        }
+    }
+
+    void failedTrashKeepsTheFile()
+    {
+        QTemporaryDir tmp;
+        const QString dir = tmp.filePath("ro"), f = dir + "/song.pro";
+        QDir().mkpath(dir);
+        QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", f));
+        QFile::setPermissions(dir, QFile::ReadOwner | QFile::ExeOwner);
+        const bool ok = AppController::instance()->deletePresentation(f);
+        QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QVERIFY(!ok);
+        QVERIFY(QFileInfo::exists(f));
     }
 
     void bibleFormatsAndSlides()

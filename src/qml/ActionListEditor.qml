@@ -9,7 +9,7 @@ import Ambon
 Item {
     id: root
     property var actions: []
-    property int current: -1
+    property int current: 0
     readonly property var act: current >= 0 && current < actions.length ? actions[current] : null
     signal edited(var actions)
 
@@ -28,12 +28,7 @@ Item {
     function removeAt(i) { const list = actions.slice(); list.splice(i, 1); current = Math.min(current, list.length - 1); commit(list) }
     function move(i, d) { const list = actions.slice(); const j = i + d; if (j < 0 || j >= list.length) return; const t = list[i]; list[i] = list[j]; list[j] = t; current = j; commit(list) }
 
-    component Field: TextField {
-        implicitHeight: 22; font.pixelSize: Theme.small; selectByMouse: true
-        leftPadding: 4; rightPadding: 4; topPadding: 2; bottomPadding: 2; color: Theme.text
-        background: Rectangle { radius: 3; color: Theme.control; border.color: parent.activeFocus ? Theme.select : "transparent" }
-    }
-    component Combo: ComboBox { implicitHeight: 22; font.pixelSize: Theme.small; Layout.fillWidth: true }
+    component Combo: ShowControlsCombo { implicitHeight: 22; font.pixelSize: Theme.small; Layout.fillWidth: true }
     component Lbl: Text { color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 90 }
     // picker over a list of {uuid, name} objects
     component Picker: Combo {
@@ -49,7 +44,7 @@ Item {
         spacing: 8
         // list
         ColumnLayout {
-            Layout.preferredWidth: 260; Layout.fillHeight: true
+            Layout.preferredWidth: 260; Layout.fillWidth: false; Layout.fillHeight: true
             spacing: 2
             ListView {
                 id: list
@@ -64,7 +59,7 @@ Item {
                     color: root.current === index ? Theme.highlight : index % 2 ? Theme.panel : Theme.panelAlt
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 4
-                        CheckBox { checked: modelData.enabled; onToggled: { root.current = index; root.set("enabled", checked) } }
+                        ShowControlsCheck { checked: modelData.enabled; onToggled: { root.current = index; root.set("enabled", checked) } }
                         Text { Layout.fillWidth: true; text: Actions.describe(modelData); color: modelData.enabled ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.small; elide: Text.ElideRight }
                         Text { visible: modelData.delay > 0; text: modelData.delay + "s"; color: Theme.textDim; font.pixelSize: Theme.tiny }
                     }
@@ -87,26 +82,27 @@ Item {
         }
         // detail
         ScrollView {
+            id: detail
             Layout.fillWidth: true; Layout.fillHeight: true
             visible: root.act !== null
             clip: true
             GridLayout {
                 id: form
-                width: parent.width
+                width: detail.availableWidth
                 columns: 2; columnSpacing: 6; rowSpacing: 4
                 readonly property string t: root.act ? root.act.type : ""
 
                 Lbl { text: qsTr("Name") }
-                Field { Layout.fillWidth: true; text: root.act ? root.act.name : ""; onEditingFinished: root.set("name", text) }
+                ShowControlsField { Layout.fillWidth: true; text: root.act ? root.act.name : ""; onEditingFinished: root.set("name", text) }
                 Lbl { text: qsTr("Delay (s)") }
-                Field { Layout.preferredWidth: 70; text: root.act ? root.act.delay : "0"; onEditingFinished: root.set("delay", Number(text)) }
+                ShowControlsField { Layout.preferredWidth: 70; text: root.act ? root.act.delay : "0"; onEditingFinished: root.set("delay", Number(text)) }
 
                 // media / audio
                 Lbl { visible: form.t === "media" || form.t === "audio"; text: qsTr("File") }
                 RowLayout {
                     visible: form.t === "media" || form.t === "audio"
                     Layout.fillWidth: true
-                    Field { Layout.fillWidth: true; text: root.act && root.act.file ? root.act.file : ""; onEditingFinished: root.set("file", text) }
+                    ShowControlsField { Layout.fillWidth: true; text: root.act && root.act.file ? root.act.file : ""; onEditingFinished: root.set("file", text) }
                     Button { text: qsTr("Choose…"); font.pixelSize: Theme.small; implicitHeight: 22; onClicked: fileDialog.open() }
                 }
                 Lbl { visible: form.t === "media"; text: qsTr("Layer") }
@@ -123,12 +119,12 @@ Item {
                 Combo { visible: form.t === "timer"; model: [qsTr("Start"), qsTr("Stop"), qsTr("Reset"), qsTr("Reset and Start"), qsTr("Stop and Reset"), qsTr("Increment")]
                         currentIndex: root.act ? root.act.op || 0 : 0; onActivated: root.set("op", currentIndex) }
                 Lbl { visible: form.t === "timer" && root.act.op === 5; text: qsTr("Increment (s)") }
-                Field { visible: form.t === "timer" && root.act.op === 5; Layout.preferredWidth: 70; text: root.act ? root.act.increment || 0 : 0; onEditingFinished: root.set("increment", Number(text)) }
+                ShowControlsField { visible: form.t === "timer" && root.act.op === 5; Layout.preferredWidth: 70; text: root.act ? root.act.increment || 0 : 0; onEditingFinished: root.set("increment", Number(text)) }
                 Lbl { visible: form.t === "timer"; text: qsTr("Set Configuration") }
                 RowLayout {
                     visible: form.t === "timer"
-                    CheckBox { checked: root.act ? !!root.act.setConfig : false; onToggled: root.set("setConfig", checked) }
-                    Field { enabled: root.act ? !!root.act.setConfig : false; Layout.preferredWidth: 80; text: root.act && root.act.duration ? root.act.duration : "00:05:00"; onEditingFinished: root.set("duration", text) }
+                    ShowControlsCheck { checked: root.act ? !!root.act.setConfig : false; onToggled: root.set("setConfig", checked) }
+                    ShowControlsField { enabled: root.act ? !!root.act.setConfig : false; Layout.preferredWidth: 80; text: root.act && root.act.duration ? root.act.duration : "00:05:00"; onEditingFinished: root.set("duration", text) }
                 }
 
                 // clear
@@ -149,9 +145,9 @@ Item {
                 Lbl { visible: form.t === "prop" && !root.act.clear; text: qsTr("Auto Clear") }
                 RowLayout {
                     visible: form.t === "prop" && !root.act.clear
-                    CheckBox { checked: root.act ? !!root.act.autoClear : false; onToggled: root.set("autoClear", checked) }
-                    Field { Layout.preferredWidth: 60; text: root.act ? root.act.autoClearSeconds || 0 : 0; onEditingFinished: root.set("autoClearSeconds", Number(text)) }
-                    CheckBox { text: qsTr("Follows prop duration"); font.pixelSize: Theme.tiny; checked: root.act ? !!root.act.followsDuration : false; onToggled: root.set("followsDuration", checked) }
+                    ShowControlsCheck { checked: root.act ? !!root.act.autoClear : false; onToggled: root.set("autoClear", checked) }
+                    ShowControlsField { Layout.preferredWidth: 60; text: root.act ? root.act.autoClearSeconds || 0 : 0; onEditingFinished: root.set("autoClearSeconds", Number(text)) }
+                    ShowControlsCheck { text: qsTr("Follows prop duration"); font.pixelSize: Theme.tiny; checked: root.act ? !!root.act.followsDuration : false; onToggled: root.set("followsDuration", checked) }
                 }
 
                 Lbl { visible: form.t === "message"; text: qsTr("Message") }
@@ -177,7 +173,7 @@ Item {
                 Lbl { visible: form.t === "transport"; text: qsTr("Command") }
                 Combo { visible: form.t === "transport"; model: ["play", "pause", "jump"]; currentIndex: root.act ? Math.max(0, model.indexOf(root.act.command)) : 0; onActivated: root.set("command", model[currentIndex]) }
                 Lbl { visible: form.t === "transport" && root.act.command === "jump"; text: qsTr("Time (s)") }
-                Field { visible: form.t === "transport" && root.act.command === "jump"; Layout.preferredWidth: 70; text: root.act ? root.act.time || 0 : 0; onEditingFinished: root.set("time", Number(text)) }
+                ShowControlsField { visible: form.t === "transport" && root.act.command === "jump"; Layout.preferredWidth: 70; text: root.act ? root.act.time || 0 : 0; onEditingFinished: root.set("time", Number(text)) }
 
                 Lbl { visible: form.t === "capture"; text: qsTr("Capture") }
                 Combo { visible: form.t === "capture"; model: [qsTr("Start"), qsTr("Stop")]; currentIndex: root.act && root.act.start ? 0 : 1; onActivated: root.set("start", currentIndex === 0) }
@@ -188,17 +184,17 @@ Item {
 
                 // targets owned by other modules: identified by name
                 Lbl { visible: ["look", "mask", "communication"].indexOf(form.t) >= 0; text: form.t === "look" ? qsTr("Look") : form.t === "mask" ? qsTr("Mask") : qsTr("Device") }
-                Field { visible: ["look", "mask", "communication"].indexOf(form.t) >= 0; Layout.fillWidth: true; text: root.act && root.act.targetName ? root.act.targetName : ""; onEditingFinished: root.setTarget("", text) }
+                ShowControlsField { visible: ["look", "mask", "communication"].indexOf(form.t) >= 0; Layout.fillWidth: true; text: root.act && root.act.targetName ? root.act.targetName : ""; onEditingFinished: root.setTarget("", text) }
                 Lbl { visible: form.t === "communication"; text: qsTr("MIDI ch / note / vel") }
                 RowLayout {
                     visible: form.t === "communication"
-                    Field { Layout.preferredWidth: 40; text: root.act ? root.act.channel || 0 : 0; onEditingFinished: root.set("channel", Number(text)) }
-                    Field { Layout.preferredWidth: 40; text: root.act ? root.act.note || 0 : 0; onEditingFinished: root.set("note", Number(text)) }
-                    Field { Layout.preferredWidth: 40; text: root.act ? root.act.velocity || 0 : 0; onEditingFinished: root.set("velocity", Number(text)) }
-                    CheckBox { text: qsTr("Note On"); font.pixelSize: Theme.tiny; checked: root.act ? !!root.act.noteOn : true; onToggled: root.set("noteOn", checked) }
+                    ShowControlsField { Layout.preferredWidth: 40; text: root.act ? root.act.channel || 0 : 0; onEditingFinished: root.set("channel", Number(text)) }
+                    ShowControlsField { Layout.preferredWidth: 40; text: root.act ? root.act.note || 0 : 0; onEditingFinished: root.set("note", Number(text)) }
+                    ShowControlsField { Layout.preferredWidth: 40; text: root.act ? root.act.velocity || 0 : 0; onEditingFinished: root.set("velocity", Number(text)) }
+                    ShowControlsCheck { text: qsTr("Note On"); font.pixelSize: Theme.tiny; checked: root.act ? !!root.act.noteOn : true; onToggled: root.set("noteOn", checked) }
                 }
                 Lbl { visible: form.t === "audioInput"; text: qsTr("Input") }
-                Field { visible: form.t === "audioInput"; Layout.preferredWidth: 50; text: root.act ? root.act.index || 0 : 0; onEditingFinished: root.set("index", Number(text)) }
+                ShowControlsField { visible: form.t === "audioInput"; Layout.preferredWidth: 50; text: root.act ? root.act.index || 0 : 0; onEditingFinished: root.set("index", Number(text)) }
             }
         }
     }

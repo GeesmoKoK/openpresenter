@@ -42,6 +42,7 @@ public:
     Q_INVOKABLE void renameCollection(const QString &uuid, const QString &name);
     Q_INVOKABLE void addToCollection(const QString &macro, const QString &collection);
     Q_INVOKABLE void removeFromCollection(const QString &macro, const QString &collection);
+    Q_INVOKABLE void openEditor(const QString &uuid) { emit editorRequested(uuid); }
     // MIDI/DMX style: index relative to the selected collection
     Q_INVOKABLE void triggerIndex(int index);
 
@@ -51,6 +52,7 @@ public:
 signals:
     void macrosChanged();
     void triggered(const QString &uuid);
+    void editorRequested(const QString &uuid);
 
 private:
     explicit Macros(QObject *parent = nullptr);
