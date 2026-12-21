@@ -1,0 +1,525 @@
+#include "actions.h"
+#include "appcontroller.h"
+#include "audiobin.h"
+#include "cleargroups.h"
+#include "docstore.h"
+#include "macros.h"
+#include "mediaengine.h"
+#include "messages.h"
+#include "prodoc.h"
+#include "props.h"
+#include "schedule.h"
+#include "timers.h"
+#include <QFileInfo>
+#include <QRandomGenerator>
+
+using rv::data::Action;
+using AT = rv::data::Action;
+
+static QString qs(const std::string &s) { return QString::fromStdString(s); }
+
+static void putTarget(QVariantMap &m, const rv::data::CollectionElementType &id)
+{
+    m["target"] = pro::uuid(id.parameter_uuid());
+    m["targetName"] = qs(id.parameter_name());
+}
+
+static void getTarget(const QVariantMap &m, rv::data::CollectionElementType *id)
+{
+    if (!m.contains("target")) return;
+    QString u = m.value("target").toString();
+    if (u.isEmpty()) id->clear_parameter_uuid(); else id->mutable_parameter_uuid()->set_string(u.toStdString());
+    id->set_parameter_name(m.value("targetName").toString().toStdString());
+}
+
+QVariantMap Actions::toMap(const Action &a)
+{
+    std::string raw;
+    a.SerializeToString(&raw);
+    QVariantMap m{{"uuid", pro::uuid(a.uuid())}, {"name", qs(a.name())}, {"enabled", a.isenabled()}, {"delay", a.delay_time()},
+                  {"raw", QString::fromLatin1(QByteArray::fromStdString(raw).toBase64())}};
+    switch (a.ActionTypeData_case()) {
+    case Action::kMedia: {
+        const auto &md = a.media();
+        m["file"] = pro::resolveUrl(md.element().url(), DocStore::instance()->mediaDirs());
+        if (m["file"].toString().isEmpty()) m["file"] = qs(md.element().url().absolute_string());
+        if (md.has_audio()) {
+            m["type"] = "audio";
+            m["sound"] = md.audio().audio_type() == AT::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND;
+            m["loop"] = md.audio().playback_behavior() == AT::MediaType::PLAYBACK_BEHAVIOR_LOOP;
+        } else if (md.has_live_video()) m["type"] = "videoInput";
+        else {
+            m["type"] = "media";
+            m["foreground"] = md.layer_type() == AT::LAYER_TYPE_FOREGROUND;
+            m["loop"] = md.video().playback_behavior() == AT::MediaType::PLAYBACK_BEHAVIOR_LOOP;
+        }
+        break;
+    }
+    case Action::kTimer:
+        m["type"] = "timer";
+        putTarget(m, a.timer().timer_identification());
+        m["op"] = int(a.timer().action_type());
+        m["increment"] = a.timer().increment_amount();
+        m["setConfig"] = a.timer().has_timer_configuration();
+        m["duration"] = timermath::formatHms(a.timer().timer_configuration().countdown().duration());
+        break;
+    case Action::kClear:
+        m["type"] = "clear";
+        m["layer"] = int(a.clear().target_layer());
+        m["announcements"] = a.clear().content_destination() == AT::CONTENT_DESTINATION_ANNOUNCEMENTS;
+        break;
+    case Action::kClearGroup: m["type"] = "clearGroup"; putTarget(m, a.clear_group().identification()); break;
+    case Action::kProp:
+        m["type"] = "prop";
+        putTarget(m, a.prop().identification());
+        m["clear"] = a.prop().has_clear();
+        m["autoClear"] = a.prop().trigger().auto_clear_enabled();
+        m["followsDuration"] = a.prop().trigger().auto_clear_follows_prop_duration();
+        m["autoClearSeconds"] = a.prop().trigger().auto_clear_duration();
+        break;
+    case Action::kMessage: {
+        m["type"] = "message";
+        putTarget(m, a.message().message_identificaton());
+        QVariantMap tokens;
+        for (const auto &v : a.message().content()) if (v.has_text()) tokens[qs(v.token_name())] = qs(v.text().value());
+        m["tokens"] = tokens;
+        break;
+    }
+    case Action::kMacro: m["type"] = "macro"; putTarget(m, a.macro().identification()); break;
+    case Action::kAudienceLook: m["type"] = "look"; putTarget(m, a.audience_look().identification()); break;
+    case Action::kMask: m["type"] = "mask"; putTarget(m, a.mask().identification()); break;
+    case Action::kStage: m["type"] = "stageLayout"; m["slideTarget"] = int(a.stage().slide_target()); break;
+    case Action::kSlideDestination: m["type"] = "slideDestination"; m["slideTarget"] = int(a.slide_destination().slide_target()); break;
+    case Action::kPlaylistItem:
+        m["type"] = a.type() == AT::ACTION_TYPE_AUDIO_BIN_PLAYLIST ? "audioBinPlaylist" : a.type() == AT::ACTION_TYPE_MEDIA_BIN_PLAYLIST ? "mediaBinPlaylist" : "libraryPlaylist";
+        m["playlist"] = pro::uuid(a.playlist_item().playlist_uuid());
+        m["playlistName"] = qs(a.playlist_item().playlist_name());
+        m["item"] = pro::uuid(a.playlist_item().item_uuid());
+        m["itemName"] = qs(a.playlist_item().item_name());
+        m["selectPlaylist"] = a.playlist_item().select_playlist();
+        break;
+    case Action::kPresentationDocument:
+        m["type"] = "presentation";
+        putTarget(m, a.presentation_document().identification());
+        m["announcements"] = a.presentation_document().content_destination() == AT::CONTENT_DESTINATION_ANNOUNCEMENTS;
+        break;
+    case Action::kTransportControl:
+        m["type"] = "transport";
+        m["command"] = a.transport_control().has_play() ? "play" : a.transport_control().has_pause() ? "pause" : "jump";
+        m["time"] = a.transport_control().jumptotime().time();
+        break;
+    case Action::kCommunication: {
+        const auto &c = a.communication();
+        m["type"] = "communication";
+        putTarget(m, c.device_identification());
+        m["noteOn"] = c.midi_command().state() == AT::CommunicationType::MIDICommand::STATE_ON;
+        m["channel"] = c.midi_command().channel();
+        m["note"] = c.midi_command().note();
+        m["velocity"] = c.midi_command().intensity();
+        break;
+    }
+    case Action::kCapture: m["type"] = "capture"; m["start"] = a.capture().has_start(); break;
+    case Action::kAudioInput: m["type"] = "audioInput"; m["index"] = a.audio_input().index(); break;
+    case Action::kSlide: m["type"] = a.slide().has_prop() ? "propSlide" : "slide"; break;
+    case Action::kBackground: m["type"] = "background"; break;
+    case Action::kExternalPresentation: m["type"] = "externalPresentation"; break;
+    case Action::kMultiScreen: m["type"] = "multiScreen"; break;
+    default: m["type"] = "unknown"; break;
+    }
+    return m;
+}
+
+Action Actions::fromMap(const QVariantMap &m)
+{
+    Action a;
+    const QByteArray raw = QByteArray::fromBase64(m.value("raw").toString().toLatin1());
+    if (!raw.isEmpty()) a.ParseFromArray(raw.constData(), int(raw.size()));
+    if (!a.has_uuid()) pro::newUuid(a.mutable_uuid());
+    if (m.contains("name")) a.set_name(m["name"].toString().toStdString());
+    a.set_isenabled(m.value("enabled", true).toBool());
+    a.set_delay_time(m.value("delay", 0).toDouble());
+    const QString t = m.value("type").toString();
+    if (t == "media" || t == "audio") {
+        a.set_type(AT::ACTION_TYPE_MEDIA);
+        auto *md = a.mutable_media();
+        QString f = AppController::toLocalFile(m.value("file").toString());
+        if (!f.isEmpty() && pro::resolveUrl(md->element().url(), DocStore::instance()->mediaDirs()) != f) {
+            pro::setFileUrl(md->mutable_element()->mutable_url(), f);
+            if (!md->element().has_uuid()) pro::newUuid(md->mutable_element()->mutable_uuid());
+        }
+        const auto beh = m.value("loop").toBool() ? AT::MediaType::PLAYBACK_BEHAVIOR_LOOP : AT::MediaType::PLAYBACK_BEHAVIOR_STOP;
+        if (t == "audio") {
+            md->mutable_audio()->set_audio_type(m.value("sound").toBool() ? AT::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND : AT::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_TUNE);
+            md->mutable_audio()->set_playback_behavior(beh);
+        } else {
+            md->set_layer_type(m.value("foreground").toBool() ? AT::LAYER_TYPE_FOREGROUND : AT::LAYER_TYPE_BACKGROUND);
+            if (AppController::isVideoFile(f)) md->mutable_video()->set_playback_behavior(beh);
+            else if (!md->has_video()) md->mutable_image();
+        }
+    } else if (t == "timer") {
+        a.set_type(AT::ACTION_TYPE_TIMER);
+        auto *tm = a.mutable_timer();
+        getTarget(m, tm->mutable_timer_identification());
+        tm->set_action_type(AT::TimerType::TimerAction(m.value("op").toInt()));
+        tm->set_increment_amount(m.value("increment").toDouble());
+        if (m.value("setConfig").toBool()) {
+            auto *c = tm->mutable_timer_configuration();
+            if (const auto *timer = Timers::instance()->find(m.value("target").toString()); timer && !tm->has_timer_configuration()) *c = timer->configuration();
+            if (!c->has_countdown_to_time() && !c->has_elapsed_time()) c->mutable_countdown()->set_duration(timermath::parseDuration(m.value("duration").toString()));
+        } else tm->clear_timer_configuration();
+    } else if (t == "clear") {
+        a.set_type(AT::ACTION_TYPE_CLEAR);
+        a.mutable_clear()->set_target_layer(AT::ClearType::ClearTargetLayer(m.value("layer").toInt()));
+        a.mutable_clear()->set_content_destination(m.value("announcements").toBool() ? AT::CONTENT_DESTINATION_ANNOUNCEMENTS : AT::CONTENT_DESTINATION_GLOBAL);
+    } else if (t == "clearGroup") { a.set_type(AT::ACTION_TYPE_CLEAR_GROUP); getTarget(m, a.mutable_clear_group()->mutable_identification()); }
+    else if (t == "prop") {
+        a.set_type(AT::ACTION_TYPE_PROP);
+        getTarget(m, a.mutable_prop()->mutable_identification());
+        if (m.value("clear").toBool()) a.mutable_prop()->mutable_clear();
+        else {
+            auto *tr = a.mutable_prop()->mutable_trigger();
+            tr->set_auto_clear_enabled(m.value("autoClear").toBool());
+            tr->set_auto_clear_follows_prop_duration(m.value("followsDuration").toBool());
+            tr->set_auto_clear_duration(m.value("autoClearSeconds").toDouble());
+        }
+    } else if (t == "message") {
+        a.set_type(AT::ACTION_TYPE_MESSAGE);
+        auto *mt = a.mutable_message();
+        getTarget(m, mt->mutable_message_identificaton());
+        const QVariantMap tokens = m.value("tokens").toMap();
+        for (auto it = tokens.begin(); it != tokens.end(); ++it) {
+            rv::data::Message::TokenValue *v = nullptr;
+            for (auto &x : *mt->mutable_content()) if (qs(x.token_name()) == it.key()) v = &x;
+            if (!v) { v = mt->add_content(); v->set_token_name(it.key().toStdString()); }
+            v->mutable_text()->set_value(it.value().toString().toStdString());
+        }
+    } else if (t == "macro") { a.set_type(AT::ACTION_TYPE_MACRO); getTarget(m, a.mutable_macro()->mutable_identification()); }
+    else if (t == "look") { a.set_type(AT::ACTION_TYPE_AUDIENCE_LOOK); getTarget(m, a.mutable_audience_look()->mutable_identification()); }
+    else if (t == "mask") { a.set_type(AT::ACTION_TYPE_MASK); getTarget(m, a.mutable_mask()->mutable_identification()); }
+    else if (t == "stageLayout") { a.set_type(AT::ACTION_TYPE_STAGE_LAYOUT); a.mutable_stage()->set_slide_target(AT::StageLayoutType::SlideTarget(m.value("slideTarget").toInt())); }
+    else if (t == "slideDestination") { a.set_type(AT::ACTION_TYPE_SLIDE_DESTINATION); a.mutable_slide_destination()->set_slide_target(AT::StageLayoutType::SlideTarget(m.value("slideTarget").toInt())); }
+    else if (t == "audioBinPlaylist" || t == "mediaBinPlaylist" || t == "libraryPlaylist") {
+        a.set_type(t == "audioBinPlaylist" ? AT::ACTION_TYPE_AUDIO_BIN_PLAYLIST : t == "mediaBinPlaylist" ? AT::ACTION_TYPE_MEDIA_BIN_PLAYLIST : AT::ACTION_TYPE_LIBRARY_PLAYLIST);
+        auto *p = a.mutable_playlist_item();
+        auto setU = [](rv::data::UUID *u, const QString &s) { if (s.isEmpty()) u->Clear(); else u->set_string(s.toStdString()); };
+        setU(p->mutable_playlist_uuid(), m.value("playlist").toString());
+        setU(p->mutable_item_uuid(), m.value("item").toString());
+        p->set_playlist_name(m.value("playlistName").toString().toStdString());
+        p->set_item_name(m.value("itemName").toString().toStdString());
+        p->set_select_playlist(m.value("selectPlaylist").toBool());
+    } else if (t == "presentation") {
+        a.set_type(AT::ACTION_TYPE_PRESENTATION_DOCUMENT);
+        getTarget(m, a.mutable_presentation_document()->mutable_identification());
+        a.mutable_presentation_document()->set_content_destination(m.value("announcements").toBool() ? AT::CONTENT_DESTINATION_ANNOUNCEMENTS : AT::CONTENT_DESTINATION_GLOBAL);
+    } else if (t == "transport") {
+        auto *tc = a.mutable_transport_control();
+        const QString c = m.value("command").toString();
+        if (c == "play") tc->mutable_play(); else if (c == "pause") tc->mutable_pause(); else tc->mutable_jumptotime()->set_time(m.value("time").toDouble());
+    } else if (t == "communication") {
+        a.set_type(AT::ACTION_TYPE_COMMUNICATION);
+        auto *c = a.mutable_communication();
+        getTarget(m, c->mutable_device_identification());
+        auto *midi = c->mutable_midi_command();
+        midi->set_state(m.value("noteOn", true).toBool() ? AT::CommunicationType::MIDICommand::STATE_ON : AT::CommunicationType::MIDICommand::STATE_OFF);
+        midi->set_channel(m.value("channel").toUInt());
+        midi->set_note(m.value("note").toUInt());
+        midi->set_intensity(m.value("velocity").toUInt());
+    } else if (t == "capture") {
+        a.set_type(AT::ACTION_TYPE_CAPTURE);
+        if (m.value("start").toBool()) a.mutable_capture()->mutable_start(); else a.mutable_capture()->mutable_stop();
+    } else if (t == "audioInput") { a.set_type(AT::ACTION_TYPE_AUDIO_INPUT); a.mutable_audio_input()->set_index(m.value("index").toInt()); }
+    else if (t == "videoInput") { a.set_type(AT::ACTION_TYPE_MEDIA); a.mutable_media()->mutable_live_video(); }
+    return a;
+}
+
+QVariantList Actions::actionTypes()
+{
+    auto e = [](const char *t, const QString &n, const QString &c) { return QVariantMap{{"type", t}, {"name", n}, {"category", c}}; };
+    return {e("media", tr("Media"), tr("Media")), e("audio", tr("Audio"), tr("Media")), e("videoInput", tr("Video Input"), tr("Media")),
+            e("audioBinPlaylist", tr("Audio Bin Playlist"), tr("Media")), e("mediaBinPlaylist", tr("Media Bin Playlist"), tr("Media")),
+            e("transport", tr("Transport Control"), tr("Media")),
+            e("presentation", tr("Presentation"), tr("Presentation")), e("libraryPlaylist", tr("Library Playlist"), tr("Presentation")),
+            e("slideDestination", tr("Slide Destination"), tr("Presentation")),
+            e("clear", tr("Clear"), tr("Layers")), e("clearGroup", tr("Clear Group"), tr("Layers")), e("prop", tr("Prop"), tr("Layers")),
+            e("message", tr("Message"), tr("Layers")), e("mask", tr("Mask"), tr("Layers")), e("look", tr("Audience Look"), tr("Screens")),
+            e("stageLayout", tr("Stage Layout"), tr("Screens")), e("timer", tr("Timer"), tr("Control")), e("macro", tr("Macro"), tr("Control")),
+            e("audioInput", tr("Audio Input"), tr("Control")), e("communication", tr("Communication (MIDI)"), tr("Control")),
+            e("capture", tr("Capture"), tr("Control"))};
+}
+
+QVariantMap Actions::newAction(const QString &type)
+{
+    QVariantMap m{{"type", type}, {"enabled", true}, {"delay", 0}};
+    for (const auto &v : actionTypes()) if (v.toMap()["type"] == type) m["name"] = v.toMap()["name"];
+    if (type == "timer") m["duration"] = "00:05:00";
+    if (type == "capture") m["start"] = true;
+    if (type == "transport") m["command"] = "play";
+    if (type == "communication") { m["noteOn"] = true; m["velocity"] = 127; }
+    return toMap(fromMap(m));
+}
+
+QString Actions::describe(const QVariantMap &m)
+{
+    const QString t = m.value("type").toString();
+    const QString target = m.value("targetName").toString();
+    QString typeName = t;
+    for (const auto &v : actionTypes()) if (v.toMap()["type"] == t) typeName = v.toMap()["name"].toString();
+    static const QStringList timerOps = {tr("Start"), tr("Stop"), tr("Reset"), tr("Reset and Start"), tr("Stop and Reset"), tr("Increment")};
+    static const QStringList layers = {tr("All"), tr("Audio"), tr("Media"), tr("Live Video"), tr("Props"), tr("Slide"), tr("Logo"), tr("Messages"), tr("Audio Effects")};
+    QString detail;
+    if (t == "media" || t == "audio") detail = QFileInfo(m.value("file").toString()).completeBaseName();
+    else if (t == "timer") detail = timerOps.value(m.value("op").toInt()) + (target.isEmpty() ? QString() : " " + target);
+    else if (t == "clear") detail = layers.value(m.value("layer").toInt());
+    else if (t == "prop") detail = (m.value("clear").toBool() ? tr("Clear ") : QString()) + target;
+    else if (t.endsWith("Playlist")) detail = m.value("playlistName").toString();
+    else if (t == "transport") detail = m.value("command").toString();
+    else if (t == "capture") detail = m.value("start").toBool() ? tr("Start") : tr("Stop");
+    else detail = target;
+    return detail.isEmpty() ? typeName : typeName + ": " + detail;
+}
+
+// ---------------------------------------------------------------- runtime
+
+Actions *Actions::instance()
+{
+    static Actions *s = new Actions;
+    return s;
+}
+
+Actions::Actions(QObject *parent) : QObject(parent)
+{
+    auto *app = AppController::instance();
+    connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue); scheduleAdvance(path, cue); });
+    connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "all" || l == "slide") cancelAutoAdvance(); });
+    m_advance.setSingleShot(true);
+    connect(&m_advance, &QTimer::timeout, this, [this] {
+        auto *app = AppController::instance();
+        auto *doc = DocStore::instance()->get(m_advancePath);
+        if (!doc || app->livePath() != m_advancePath || app->liveCue() != m_advanceCue) { cancelAutoAdvance(); return; }
+        QVector<int> order; QVector<bool> enabled;
+        for (const auto &r : pro::slidesInOrder(*doc)) { order << r.cueIndex; enabled << doc->cues(r.cueIndex).isenabled(); }
+        const auto &cue = doc->cues(m_advanceCue);
+        auto type = cue.completion_target_type() == rv::data::Cue::COMPLETION_TARGET_TYPE_NONE ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : cue.completion_target_type();
+        int explicitCue = -1;
+        for (int i = 0; i < doc->cues_size(); ++i) if (pro::uuid(doc->cues(i).uuid()) == pro::uuid(cue.completion_target_uuid())) explicitCue = i;
+        int target = autoAdvanceTarget(order, enabled, m_advanceCue, type, explicitCue);
+        cancelAutoAdvance();
+        if (target >= 0) app->trigger(m_advancePath, target);
+    });
+    m_advanceTick.setInterval(100);
+    connect(&m_advanceTick, &QTimer::timeout, this, &Actions::autoAdvanceChanged);
+    // make sure every show-controls module is alive (they listen to clears, startup macros, calendar)
+    Timers::instance(); Messages::instance(); Props::instance(); Macros::instance(); ClearGroups::instance(); AudioPlaylists::instance(); CalendarSchedule::instance();
+}
+
+double Actions::autoAdvanceSeconds(const rv::data::Cue &cue, double slideShowDuration)
+{
+    if (cue.completion_target_type() != rv::data::Cue::COMPLETION_TARGET_TYPE_NONE
+        && cue.completion_action_type() == rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_TIME && cue.completion_time() > 0)
+        return cue.completion_time();
+    return slideShowDuration > 0 ? slideShowDuration : 0;
+}
+
+int Actions::autoAdvanceTarget(const QVector<int> &order, const QVector<bool> &enabled, int current, rv::data::Cue::CompletionTargetType type, int explicitCue)
+{
+    auto ok = [&](int i) { return i < enabled.size() ? enabled[i] : true; };
+    int pos = order.indexOf(current);
+    switch (type) {
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT:
+        for (int i = pos + 1; i < order.size(); ++i) if (ok(i)) return order[i];
+        return -1;
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST:
+        for (int i = 0; i < order.size(); ++i) if (ok(i)) return order[i];
+        return -1;
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM: {
+        QVector<int> c;
+        for (int i = 0; i < order.size(); ++i) if (ok(i) && i != pos) c << order[i];
+        return c.isEmpty() ? -1 : c[QRandomGenerator::global()->bounded(int(c.size()))];
+    }
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_CUE: return explicitCue;
+    default: return -1;
+    }
+}
+
+void Actions::scheduleAdvance(const QString &path, int cue)
+{
+    cancelAutoAdvance();
+    auto *doc = DocStore::instance()->get(path);
+    if (!doc || cue < 0 || cue >= doc->cues_size()) return;
+    double s = autoAdvanceSeconds(doc->cues(cue), doc->slide_show_duration());
+    if (s <= 0) return;
+    m_advancePath = path;
+    m_advanceCue = cue;
+    m_advanceTotal = s;
+    m_advanceClock.start();
+    m_advance.start(int(s * 1000));
+    m_advanceTick.start();
+    emit autoAdvanceChanged();
+}
+
+void Actions::cancelAutoAdvance()
+{
+    bool was = m_advance.isActive() || m_advanceTotal > 0;
+    m_advance.stop();
+    m_advanceTick.stop();
+    m_advanceTotal = 0;
+    if (was) emit autoAdvanceChanged();
+}
+
+double Actions::autoAdvanceRemaining() const
+{
+    return m_advance.isActive() ? std::max(0.0, m_advanceTotal - m_advanceClock.elapsed() / 1000.0) : -1;
+}
+
+void Actions::runCue(const QString &path, int cue)
+{
+    auto *doc = DocStore::instance()->get(path);
+    if (doc && cue >= 0 && cue < doc->cues_size()) runList(doc->cues(cue).actions(), true);
+}
+
+void Actions::runList(const google::protobuf::RepeatedPtrField<Action> &list, bool skipSlides)
+{
+    for (const auto &a : list) {
+        if (skipSlides && a.has_slide()) continue;
+        if (a.isenabled()) run(a);
+    }
+}
+
+void Actions::runMaps(const QVariantList &list)
+{
+    for (const auto &v : list) if (v.toMap().value("enabled", true).toBool()) runMap(v.toMap());
+}
+
+void Actions::run(const Action &a)
+{
+    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a] { runNow(a); });
+    else runNow(a);
+}
+
+void Actions::clearTarget(int target, bool ann)
+{
+    auto *app = AppController::instance();
+    switch (target) {
+    case AT::ClearType::CLEAR_TARGET_LAYER_ALL: if (ann) emit app->clearRequested("announcements"); else app->clearAll(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_AUDIO: app->clearAudio(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_BACKGROUND: app->clearMedia(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_LIVE_VIDEO: emit app->clearRequested("livevideo"); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_PROP: Props::instance()->clearAll(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_SLIDE: if (ann) emit app->clearRequested("announcements"); else app->clearSlide(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_MESSAGES: Messages::instance()->clearAll(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_AUDIO_EFFECTS: AudioPlaylists::instance()->stopEffects(); break;
+    default: break; // logo: removed in v22
+    }
+}
+
+void Actions::runNow(const Action &a)
+{
+    const QVariantMap m = toMap(a);
+    const QString t = m["type"].toString();
+    emit actionRun(m);
+    auto *app = AppController::instance();
+    if (t == "audio") AudioPlaylists::instance()->playAction(a);
+    else if (t == "media") {
+        QString f = m["file"].toString();
+        if (!f.isEmpty() && QFileInfo::exists(f)) app->triggerMedia(f, m["loop"].toBool());
+    } else if (t == "timer") {
+        auto *timers = Timers::instance();
+        const QString id = timers->resolve(a.timer().timer_identification());
+        if (a.timer().has_timer_configuration()) timers->setConfiguration(id, a.timer().timer_configuration());
+        switch (a.timer().action_type()) {
+        case AT::TimerType::ACTION_START: timers->start(id); break;
+        case AT::TimerType::ACTION_STOP: timers->stop(id); break;
+        case AT::TimerType::ACTION_RESET: timers->reset(id); break;
+        case AT::TimerType::ACTION_RESET_AND_START: timers->resetAndStart(id); break;
+        case AT::TimerType::ACTION_STOP_AND_RESET: timers->stopAndReset(id); break;
+        case AT::TimerType::ACTION_INCREMENT: timers->increment(id, a.timer().increment_amount()); break;
+        default: break;
+        }
+    } else if (t == "clear") clearTarget(a.clear().target_layer(), m["announcements"].toBool());
+    else if (t == "clearGroup") ClearGroups::instance()->trigger(ClearGroups::instance()->resolve(a.clear_group().identification()));
+    else if (t == "prop") {
+        auto *props = Props::instance();
+        const QString id = props->resolve(a.prop().identification());
+        if (a.prop().has_clear()) props->hide(id);
+        else {
+            const auto &tr = a.prop().trigger();
+            props->show(id, tr.auto_clear_enabled() && !tr.auto_clear_follows_prop_duration() ? tr.auto_clear_duration() : -1);
+        }
+    } else if (t == "message") Messages::instance()->show(Messages::instance()->resolve(a.message().message_identificaton()), a.message().content());
+    else if (t == "macro") {
+        if (m_depth > 8) return; // a macro calling itself
+        ++m_depth;
+        Macros::instance()->trigger(Macros::instance()->resolve(a.macro().identification()));
+        --m_depth;
+    } else if (t == "audioBinPlaylist") {
+        auto *ab = AudioPlaylists::instance();
+        QString pl = m["playlist"].toString();
+        if (pl.isEmpty())
+            for (const auto &p : ab->playlists()) if (p.toMap()["name"] == m["playlistName"]) pl = p.toMap()["uuid"].toString();
+        ab->playPlaylist(pl, m["item"].toString());
+    } else if (t == "libraryPlaylist") {
+        if (m["selectPlaylist"].toBool() || app->currentPlaylist() != m["playlist"].toString()) app->setCurrentPlaylist(m["playlist"].toString());
+        const QVariantList items = app->playlistItems();
+        for (int i = 0; i < items.size(); ++i) {
+            const QVariantMap it = items[i].toMap();
+            if (it["uuid"].toString() != m["item"].toString()) continue;
+            app->setSelectedItem(i);
+            if (auto *doc = DocStore::instance()->get(it["path"].toString()); doc && !pro::slidesInOrder(*doc).isEmpty())
+                app->trigger(it["path"].toString(), pro::slidesInOrder(*doc).first().cueIndex);
+        }
+    } else if (t == "presentation" && !m["announcements"].toBool()) {
+        for (const auto &d : app->documents()) {
+            const QVariantMap dm = d.toMap();
+            if (dm["name"] != m["targetName"]) continue;
+            app->setSelectedPath(dm["path"].toString());
+            if (auto *doc = DocStore::instance()->get(dm["path"].toString()); doc && !pro::slidesInOrder(*doc).isEmpty())
+                app->trigger(dm["path"].toString(), pro::slidesInOrder(*doc).first().cueIndex);
+            break;
+        }
+    } else if (t == "transport") {
+        auto *me = MediaEngine::instance();
+        if (m["command"] == "play") { if (!me->playing()) me->togglePlay("media"); }
+        else if (m["command"] == "pause") { if (me->playing()) me->togglePlay("media"); }
+        else me->seek("media", qint64(m["time"].toDouble() * 1000));
+    } else if (t == "slide" || t == "propSlide") {
+        // the slide itself is shown by AppController
+    } else emit externalAction(t == "presentation" ? "announcementsPresentation" : t, m);
+}
+
+void Actions::demo()
+{
+    auto *timers = Timers::instance();
+    if (timers->document().timers_size() == 0) {
+        QString c = timers->add(tr("Service Countdown"));
+        timers->setDuration(c, "5:00");
+        QString e = timers->add(tr("Sermon"));
+        timers->setType(e, "elapsed");
+        QString t = timers->add(tr("Doors Open"));
+        timers->setType(t, "countdownToTime");
+    }
+    QString countdown = pro::uuid(timers->document().timers(0).uuid());
+    timers->start(countdown);
+    auto *msgs = Messages::instance();
+    if (msgs->document().messages_size() == 0) {
+        QString m = msgs->add(tr("Service Starts"));
+        msgs->setText(m, QString("Service starts in {%1}").arg(QString::fromStdString(timers->document().timers(0).name())));
+        QString n = msgs->add(tr("Nursery"));
+        msgs->setText(n, tr("Parent of child {Number} please come to the nursery"));
+        msgs->setTokenValue(n, "Number", "42");
+    }
+    msgs->show(pro::uuid(msgs->document().messages(0).uuid()));
+    auto *props = Props::instance();
+    if (props->document().cues_size() == 0) { props->add(tr("Welcome")); props->add(tr("Logo Bug")); }
+    auto *macros = Macros::instance();
+    if (macros->document().macros_size() == 0) {
+        QString m = macros->add(tr("Pre-Service"));
+        macros->addAction(m, newAction("clear"));
+        QVariantMap ta = newAction("timer");
+        ta["target"] = countdown;
+        ta["targetName"] = QString::fromStdString(timers->document().timers(0).name());
+        ta["op"] = 3;
+        macros->addAction(m, ta);
+        macros->add(tr("Walk In"));
+        macros->add(tr("Clear All"));
+    }
+}

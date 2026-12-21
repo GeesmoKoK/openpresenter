@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <QFileInfo>
 #include "appcontroller.h"
+#include "actions.h"
 
 int main(int argc, char *argv[])
 {
@@ -22,7 +23,9 @@ int main(int argc, char *argv[])
     QCommandLineOption trigger("trigger", "Trigger slide row N of the selected document.", "row");
     QCommandLineOption shot("screenshot", "Save a screenshot of the main window and quit.", "png");
     QCommandLineOption size("size", "Window size WxH.", "size", "1920x1080");
-    cli.addOptions({open, mode, trigger, shot, size});
+    QCommandLineOption showTab("show-tab", "Show Controls tab: audio|stage|timers|messages|props|macros.", "tab");
+    QCommandLineOption demo("demo-controls", "Create sample timers/messages/props/macros and show one of each.");
+    cli.addOptions({open, mode, trigger, shot, size, showTab, demo});
     cli.process(app);
 
     QQmlApplicationEngine engine;
@@ -31,6 +34,11 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty()) return 1;
     auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto *ctl = AppController::instance();
+    Actions::instance(); // action engine + show-controls modules
+    if (cli.isSet(showTab))
+        if (auto *sc = win->findChild<QObject *>("showControls"))
+            sc->setProperty("current", QStringList{"audio", "stage", "timers", "messages", "props", "macros"}.indexOf(cli.value(showTab)));
+    if (cli.isSet(demo)) QTimer::singleShot(200, ctl, [] { Actions::instance()->demo(); });
 
     if (cli.isSet(open)) ctl->setSelectedPath(QFileInfo(cli.value(open)).absoluteFilePath());
     if (cli.isSet(mode)) win->setProperty("mode", cli.value(mode));

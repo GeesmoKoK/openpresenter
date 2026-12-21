@@ -1,6 +1,7 @@
 #include "appcontroller.h"
 #include "docstore.h"
 #include "rtf.h"
+#include "screens.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -226,6 +227,7 @@ QVariantList AppController::playlistItems() const
             m["missing"] = path.isEmpty();
             m["arrangement"] = pro::uuid(it.presentation().arrangement());
             m["arrangementName"] = QString::fromStdString(it.presentation().arrangement_name());
+            m["announcements"] = it.presentation().content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS;
         } else if (it.has_cue()) m["kind"] = "cue";
         else if (it.has_placeholder()) m["kind"] = "placeholder";
         else if (it.has_planning_center()) m["kind"] = "planningCenter";
@@ -335,8 +337,12 @@ void AppController::setPlaylistItemArrangement(int index, const QString &arr)
     auto *pl = findPlaylist(m_playlist);
     if (!pl || index < 0 || index >= pl->items().items_size()) return;
     auto *p = pl->mutable_items()->mutable_items(index)->mutable_presentation();
+    p->clear_arrangement_name();
     if (arr.isEmpty()) p->clear_arrangement();
     else p->mutable_arrangement()->set_string(arr.toStdString());
+    if (auto *doc = DocStore::instance()->get(pro::resolveUrl(p->document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")})))
+        for (const auto &a : doc->arrangements())
+            if (pro::uuid(a.uuid()) == arr.toUpper()) p->set_arrangement_name(a.name());
     playlistEdited();
 }
 
@@ -382,23 +388,20 @@ QVector<int> AppController::liveOrder() const
 
 void AppController::runCueActions(const rv::data::Cue &cue)
 {
-    for (const auto &a : cue.actions()) {
-        if (!a.isenabled() && a.has_uuid() && cue.actions_size() > 1) continue;
-        if (a.has_media() && a.media().has_element()) {
-            QString f = pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs());
-            if (!f.isEmpty()) {
-                if (a.media().has_audio()) triggerAudio(f);
-                else triggerMedia(f, a.media().has_video() && a.media().video().playback_behavior() == rv::data::Action::MediaType::PLAYBACK_BEHAVIOR_LOOP);
-            }
-        }
-        if (a.has_clear()) clearAll();
-    }
+    // Non-slide actions (media, audio, clear, timers, props, ...) run in the Actions engine
+    // (src/app/actions.cpp), which listens to cueTriggered and honours each action's delay.
+    Q_UNUSED(cue)
 }
 
 void AppController::trigger(const QString &path, int cue)
 {
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
+    if (doc->content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS) { // own layer (SPEC §4.6)
+        Screens::instance()->triggerAnnouncement(path, cue);
+        emit cueTriggered(path, cue);
+        return;
+    }
     m_livePath = path;
     m_liveCue = cue;
     doc->mutable_last_date_used()->set_seconds(QDateTime::currentSecsSinceEpoch());
@@ -417,6 +420,11 @@ int AppController::nextCue() const
 
 void AppController::next()
 {
+    if (auto *scr = Screens::instance(); scr->isAnnouncement(m_selectedPath) && m_livePath != m_selectedPath) {
+        if (scr->announcementPath() == m_selectedPath && scr->announcementCue() >= 0) scr->nextAnnouncement();
+        else if (auto order = pro::slidesInOrder(*DocStore::instance()->get(m_selectedPath)); !order.isEmpty()) trigger(m_selectedPath, order.first().cueIndex);
+        return;
+    }
     if (m_livePath.isEmpty() && !m_selectedPath.isEmpty()) {
         m_livePath = m_selectedPath;
         QVector<int> order = liveOrder();

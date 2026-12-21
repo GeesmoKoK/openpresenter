@@ -30,14 +30,18 @@ ApplicationWindow {
     menuBar: MainMenu {
         onModeRequested: (m) => win.mode = m
         onMediaBinToggled: toolbar.mediaBinOpen = !toolbar.mediaBinOpen
-        onToggleAudience: toolbar.audienceOn = !toolbar.audienceOn
-        onToggleStage: toolbar.stageOn = !toolbar.stageOn
+        onToggleAudience: Screens.audienceEnabled = !Screens.audienceEnabled
+        onToggleStage: Screens.stageEnabled = !Screens.stageEnabled
+        editMode: win.mode === "edit"
+        onEditCommand: (c) => { if (win.mode === "edit") editor.command(c) }
     }
 
     header: TopToolbar {
         id: toolbar
         mode: win.mode
         onModeRequested: (m) => win.mode = m
+        onMoreRequested: (e) => { if (e === "props") Props.openEditor() }
+        onSearchRequested: quickSearch.open()
     }
 
     SplitView {
@@ -89,23 +93,14 @@ ApplicationWindow {
         }
     }
 
-    // ---------------------------------------------------------------- outputs
-    readonly property var screens: Qt.application.screens
-    Instantiator {
-        // first non-primary screen = audience, second = stage (configurable in Screens ▸ Configure Screens)
-        model: toolbar.audienceOn && win.screens.length > 1 ? 1 : 0
-        delegate: OutputWindow { kind: "audience"; targetScreen: win.screens[1]; visible: true }
-    }
-    Instantiator {
-        model: toolbar.stageOn && win.screens.length > 2 ? 1 : 0
-        delegate: OutputWindow { kind: "stage"; targetScreen: win.screens[2]; visible: true }
-    }
-    property var windowedOutputs: []
-    function openWindowedOutput(kind) {
-        const c = Qt.createComponent("OutputWindow.qml")
-        const w = c.createObject(win, { kind: kind, windowed: true, targetScreen: null })
-        w.show()
-    }
+    // ---------------------------------------------------------------- outputs (SPEC §4.1; Screens ▸ Configure Screens)
+    ScreensOutputs { anchors.fill: parent }
+    // library module: import/export dialogs, Quick Search (Ctrl+F), Settings window (Ctrl+,)
+    ImportExport { id: porter }
+    SearchWindow { id: quickSearch }
+    SettingsWindow { id: settingsWindow }
+    Component.onCompleted: { const d = Prefs.value("media/searchPaths", []); if (d && d.length) DocStore.mediaDirs = d }
+    function openWindowedOutput(kind) { const u = Screens.firstScreen(kind); if (u) Screens.toggleWindowedOutput(u) }
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
     readonly property bool showKeys: win.mode === "show" && !(activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition"))
@@ -118,6 +113,6 @@ ApplicationWindow {
     Shortcut { sequence: "F5"; onActivated: App.clearAudio() }
     Shortcut { sequence: "F6"; onActivated: App.clearRequested("messages") }
     Shortcut { sequence: "F7"; onActivated: App.clearRequested("announcements") }
-    Shortcut { sequence: "Ctrl+1"; onActivated: toolbar.audienceOn = !toolbar.audienceOn }
-    Shortcut { sequence: "Ctrl+2"; onActivated: toolbar.stageOn = !toolbar.stageOn }
+    Shortcut { sequence: "Ctrl+1"; onActivated: Screens.audienceEnabled = !Screens.audienceEnabled }
+    Shortcut { sequence: "Ctrl+2"; onActivated: Screens.stageEnabled = !Screens.stageEnabled }
 }

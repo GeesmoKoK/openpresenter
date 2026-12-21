@@ -1,0 +1,84 @@
+#pragma once
+#include <QColor>
+#include <QObject>
+#include <QQmlEngine>
+#include <QVariantList>
+#include <functional>
+#include "prodoc.h"
+#include "playlist.pb.h"
+
+// File compatibility (SPEC §2.2, §4.23): ProPresenter 6 XML, plain text/lyrics, PowerPoint text,
+// .probundle and .proPlaylist archives; Reflow (§3.3) text <-> slides; arrangement editing (§1.4).
+namespace imp {
+using ColorFor = std::function<QColor(const QString &groupName)>;
+
+bool fromPro6(const QByteArray &xml, const QString &name, rv::data::Presentation &out);
+// "[Chorus]" lines start a group, blank lines split slides.
+rv::data::Presentation fromText(const QString &name, const QString &text, const ColorFor &colorFor = {});
+bool fromPptx(const QByteArray &zipData, const QString &name, rv::data::Presentation &out);
+
+QString reflowText(const rv::data::Presentation &p);
+// Reuses existing cues in order (keeping their formatting), clones the last one for extra
+// slides, deletes leftovers and rebuilds the groups from the headers.
+void applyReflow(rv::data::Presentation &p, const QString &text, const ColorFor &colorFor = {});
+
+// Calls fn for every rv.data.URL anywhere inside msg.
+void forEachUrl(google::protobuf::Message &msg, const std::function<void(rv::data::URL &)> &fn);
+
+// .probundle: deflate zip, media flat at the root (URLs -> ROOT_CURRENT_RESOURCE), .pro last.
+QByteArray exportBundle(const rv::data::Presentation &p, const QString &proName, const QStringList &mediaDirs);
+// Extracts media into mediaDir and repoints the URLs there.
+bool importBundle(const QByteArray &zipData, const QString &mediaDir, rv::data::Presentation &out, QString *proName = nullptr);
+
+// .proPlaylist: stored zip with "data" (rv.data.Playlist root "PLAYLIST" -> playlist), the .pro
+// files at the root and media at their absolute path without the leading slash.
+QByteArray exportPlaylist(const rv::data::Playlist &pl, const QStringList &libraryDirs, const QStringList &mediaDirs);
+// Writes presentations into libraryDir and media under mediaDir; returns the playlists found
+// with document paths pointing at the written files.
+bool importPlaylist(const QByteArray &zipData, const QString &libraryDir, const QString &mediaDir,
+                    QList<rv::data::Playlist> &out, QStringList *written = nullptr);
+
+QString uniqueFile(const QString &dir, const QString &base, const QString &suffix);
+}
+
+class LibraryOps : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    explicit LibraryOps(QObject *parent = nullptr) : QObject(parent) {}
+    // import ▸ any supported file; returns the library paths created (presentations)
+    Q_INVOKABLE QStringList importFiles(const QVariantList &files, bool addToPlaylist = false);
+    Q_INVOKABLE QString importText(const QString &name, const QString &text);
+    // export
+    Q_INVOKABLE bool exportPresentation(const QString &path, const QString &dest);
+    Q_INVOKABLE bool exportBundle(const QString &path, const QString &dest);
+    Q_INVOKABLE bool exportText(const QString &path, const QString &dest);
+    Q_INVOKABLE bool exportPlaylist(const QString &uuid, const QString &dest);
+    Q_INVOKABLE int exportLibrary(const QString &library, const QString &destDir);
+    // reflow
+    Q_INVOKABLE QString reflowText(const QString &path);
+    Q_INVOKABLE void applyReflow(const QString &path, const QString &text);
+    // arrangements
+    Q_INVOKABLE QVariantList arrangementGroups(const QString &path, const QString &arrangement);
+    Q_INVOKABLE QString newArrangement(const QString &path, const QString &name, bool fromMaster = true);
+    Q_INVOKABLE QString duplicateArrangement(const QString &path, const QString &arrangement);
+    Q_INVOKABLE void renameArrangement(const QString &path, const QString &arrangement, const QString &name);
+    Q_INVOKABLE void deleteArrangement(const QString &path, const QString &arrangement);
+    Q_INVOKABLE void setArrangementGroups(const QString &path, const QString &arrangement, const QStringList &groups);
+    // library / playlist extras
+    Q_INVOKABLE QVariantMap docInfo(const QString &path);
+    Q_INVOKABLE QVariantList arrangements(const QString &path);
+    Q_INVOKABLE bool renameLibrary(const QString &from, const QString &to);
+    Q_INVOKABLE bool deleteLibrary(const QString &name);
+    Q_INVOKABLE void reveal(const QString &path);
+    Q_INVOKABLE QString duplicatePlaylist(const QString &uuid);
+    Q_INVOKABLE bool movePlaylist(const QString &uuid, const QString &newParent);
+    Q_INVOKABLE void setItemDestination(int index, bool announcements);
+    Q_INVOKABLE bool saveAsPlaylistTemplate(const QString &uuid);
+    Q_INVOKABLE QStringList playlistTemplates();
+    Q_INVOKABLE QString newPlaylistFromTemplate(const QString &templateName);
+
+private:
+    QString finishImport(rv::data::Presentation &p, const QString &name);
+};

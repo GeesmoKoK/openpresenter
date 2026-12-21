@@ -46,6 +46,7 @@ public:
 signals:
     void stateChanged();
     void positionChanged();
+    void audioEnded();   // Audio-layer track reached its end (audio bin next/loop)
 
 private:
     explicit MediaEngine(QObject *parent = nullptr);

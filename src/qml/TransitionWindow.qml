@@ -1,0 +1,104 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Ambon
+
+// Advanced Transitions window (SPEC §3.7). which: "slide" | "media" (globals) | "presentation" | "cue" (uses path/cue).
+ScreensToolWindow {
+    id: win
+    width: 720; height: 480
+    title: qsTr("Transitions")
+    property string which: "slide"
+    property string path
+    property int cue: -1
+    readonly property var current: { Transitions.revision
+        return which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
+             : which === "presentation" ? (Transitions.presentationTransition(path).type ? Transitions.presentationTransition(path) : Transitions.slide)
+             : (Transitions.slideTransition(path, cue).type ? Transitions.slideTransition(path, cue) : Transitions.forSlide(path, cue)) }
+    property var draft: current
+    onCurrentChanged: draft = current
+    property string category: qsTr("All")
+    readonly property var categories: [qsTr("All"), qsTr("Favorites")].concat([...new Set(Transitions.types.map(t => t.category))])
+    readonly property var shown: category === qsTr("Favorites") ? Transitions.favorites.map(f => Object.assign({ name: f.favorite, category: "" }, f))
+                               : Transitions.types.filter(t => category === qsTr("All") || t.category === category)
+    readonly property bool directional: (Transitions.types.find(t => t.type === draft.type) || {}).directional === true
+    function commit(t) {
+        draft = t
+        if (which === "slide" || which === "media") Transitions.setGlobal(which, t)
+        else if (which === "presentation") Transitions.setPresentationTransition(path, t)
+        else Transitions.setSlideTransition(path, cue, t)
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+        ColumnLayout {
+            Layout.preferredWidth: 220; Layout.fillHeight: true; Layout.margins: 6
+            RowLayout {
+                Button { text: qsTr("Default"); enabled: win.which === "presentation" || win.which === "cue"; implicitHeight: 24
+                         onClicked: win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : Transitions.setSlideTransition(win.path, win.cue, ({})) }
+                ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.categories; onActivated: (i) => win.category = win.categories[i] }
+            }
+            ListView {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true
+                model: win.shown
+                delegate: Rectangle {
+                    width: ListView.view.width; height: 26; radius: 4
+                    color: win.draft.type === modelData.type ? Theme.select : "transparent"
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                        Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text }
+                        Text { text: modelData.category; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: win.commit(modelData.favorite ? modelData : ({ type: modelData.type, duration: win.draft.duration || 0.5, direction: win.draft.direction })) }
+                }
+            }
+        }
+        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: 12
+            // preview: drag across the box to scrub, click to play
+            TransitionHost {
+                id: prev
+                Layout.fillWidth: true; Layout.preferredHeight: width * 9 / 16; Layout.maximumHeight: 240
+                property bool flip: false
+                content: flip ? "B" : "A"
+                transition: win.draft
+                delegate: Rectangle {
+                    property var content
+                    color: content === "A" ? "#2F5D8A" : "#8A3F2F"
+                    Text { anchors.centerIn: parent; text: parent.content || ""; color: "white"; font.pixelSize: 64; font.bold: true }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: prev.flip = !prev.flip
+                    onPositionChanged: (m) => { if (pressed) prev.progress = Math.max(0, Math.min(1, m.x / width)) }
+                }
+            }
+            Text { text: Transitions.label(win.draft); color: Theme.text; font.bold: true }
+            ScreensField {
+                label: qsTr("Duration")
+                Slider { id: d; Layout.fillWidth: true; from: 0.1; to: 5; stepSize: 0.1; enabled: win.draft.type !== "cut"; value: win.draft.duration || 0.5
+                         onMoved: win.commit({ type: win.draft.type, duration: value, direction: win.draft.direction }) }
+                Text { text: d.value.toFixed(1) + " s"; color: Theme.text; font.pixelSize: Theme.small }
+            }
+            ScreensField {
+                visible: win.directional; label: qsTr("Direction")
+                ComboBox {
+                    Layout.fillWidth: true
+                    readonly property var dirs: win.draft.type === "wipe" ? ["left", "right", "up", "down", "topLeft", "topRight", "bottomLeft", "bottomRight"] : ["left", "right", "up", "down"]
+                    model: dirs.map(x => ({ left: qsTr("Left"), right: qsTr("Right"), up: qsTr("Up"), down: qsTr("Down"), topLeft: qsTr("Up Left"), topRight: qsTr("Up Right"), bottomLeft: qsTr("Down Left"), bottomRight: qsTr("Down Right") })[x])
+                    currentIndex: Math.max(0, dirs.indexOf(win.draft.direction))
+                    onActivated: (i) => win.commit({ type: win.draft.type, duration: win.draft.duration, direction: dirs[i] })
+                }
+            }
+            Item { Layout.fillHeight: true }
+            RowLayout {
+                TextField { id: favName; Layout.fillWidth: true; placeholderText: qsTr("Favorite name") }
+                Button { text: qsTr("★ Save Favorite"); onClicked: { Transitions.addFavorite(favName.text || Transitions.label(win.draft), win.draft); favName.text = "" } }
+                Button { text: qsTr("Done"); onClicked: win.close() }
+            }
+        }
+    }
+}

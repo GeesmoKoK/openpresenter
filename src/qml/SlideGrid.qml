@@ -14,6 +14,16 @@ Rectangle {
     signal editSlide(int cue)
 
     SlidesModel { id: slides; path: root.path }
+    // a playlist item's arrangement overrides the document's selected one
+    Connections {
+        target: App
+        function onSelectionChanged() {
+            Qt.callLater(() => {
+                const it = App.selectedItem >= 0 ? App.playlistItems[App.selectedItem] : null
+                if (it && it.arrangement && it.path === root.path) slides.arrangement = it.arrangement
+            })
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -33,8 +43,8 @@ Rectangle {
                     elide: Text.ElideRight; Layout.fillWidth: true
                 }
                 Text {
-                    visible: arrangementBox.currentIndex > 0
-                    text: arrangementBox.currentText
+                    visible: slides.arrangement !== ""
+                    text: arrangementBar.arrangementName
                     color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
                 }
                 ToolButtonPP { iconName: "target"; showLabel: false; implicitWidth: 30; ToolTip.text: qsTr("Destination") }
@@ -45,36 +55,13 @@ Rectangle {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
         }
 
-        // arrangement strip
-        Rectangle {
+        // arrangement strip (ArrangementStrip.qml: menu, manager, drag group tokens)
+        ArrangementStrip {
             id: arrangementBar
             visible: false
             Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            color: Theme.panelAlt
-            RowLayout {
-                anchors.fill: parent; anchors.margins: 6
-                ComboBox {
-                    id: arrangementBox
-                    objectName: "arrangementBox"
-                    implicitWidth: 160
-                    model: [qsTr("Master")].concat(slides.arrangements.map(a => a.name))
-                    currentIndex: Math.max(0, slides.arrangements.findIndex(a => a.uuid === slides.arrangement) + 1)
-                    onActivated: (i) => slides.arrangement = i === 0 ? "" : slides.arrangements[i - 1].uuid
-                }
-                ListView {
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    orientation: ListView.Horizontal
-                    spacing: 4
-                    model: slides.groups
-                    delegate: Rectangle {
-                        height: 24; width: gname.implicitWidth + 16; radius: 4
-                        color: modelData.color
-                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                        Text { id: gname; anchors.centerIn: parent; text: modelData.name; color: "white"; font.pixelSize: Theme.small; font.bold: true }
-                    }
-                }
-            }
+            slides: slides
+            path: root.path
         }
 
         // slides
@@ -156,7 +143,7 @@ Rectangle {
                 spacing: 4
                 ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; enabled: root.path.length > 0
                     onClicked: { SlideOps.addSlide(root.path, ""); } ToolTip.text: qsTr("New Slide") }
-                ToolButtonPP { iconName: "transition"; tint: Theme.live; showLabel: false; implicitWidth: 28; implicitHeight: 24; ToolTip.text: qsTr("Slide Transition") }
+                TransitionButton { objectName: "slideTransition"; which: "slide" }
                 Text { text: qsTr("Dissolve  0.5s"); color: Theme.textDim; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }
                 ToolButtonPP { objectName: "viewGrid"; iconName: "grid"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "grid"; onClicked: root.viewMode = "grid" }

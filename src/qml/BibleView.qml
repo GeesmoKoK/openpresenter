@@ -1,17 +1,186 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import Ambon
 
-// Bible mode (SPEC §3.4). Translation/reference search and slide generation are filled in by the Bible module.
+// Bible mode (SPEC §3.4): translations (left), Book ▾ / passage / keyword search (top),
+// generated slides (centre, triggerable), Slide Options and the cog menu (bottom).
 Rectangle {
+    id: root
     color: Theme.window
-    ColumnLayout {
-        anchors.fill: parent; anchors.margins: 12
-        RowLayout {
-            ComboBox { implicitWidth: 160; model: [qsTr("No Bibles installed")] }
-            TextField { Layout.fillWidth: true; placeholderText: qsTr("Reference (e.g. John 3:16-18)"); color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 } }
+    property var opts: ({ versesPerSlide: 1, verseNumbers: true, reference: "each", translation: true })
+    property var results: []
+
+    function go(text) {
+        if (!text) return
+        if (Bibles.show(text, opts)) { passage.text = Bibles.reference; results = [] }
+        else results = Bibles.search(text)   // not a reference: keyword search
+    }
+    function setOpt(k, v) { const o = Object.assign({}, opts); o[k] = v; opts = o; if (Bibles.reference) Bibles.show(Bibles.reference, opts) }
+
+    SlidesModel { id: slides; path: Bibles.previewPath }
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: 0
+        // translations
+        Rectangle {
+            Layout.preferredWidth: 200; Layout.fillHeight: true; color: Theme.panel
+            ColumnLayout {
+                anchors.fill: parent; spacing: 0
+                Text { Layout.margins: 10; text: qsTr("TRANSLATIONS"); color: Theme.textDim; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
+                ListView {
+                    id: transList
+                    Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                    model: Bibles.translations
+                    delegate: Rectangle {
+                        width: transList.width; height: Theme.rowHeight + 4
+                        color: index === Bibles.current ? Theme.select : tma.containsMouse ? Theme.panelAlt : "transparent"
+                        Icon { id: bic; name: "bible"; size: 14; x: 10; anchors.verticalCenter: parent.verticalCenter; color: index === Bibles.current ? "white" : Theme.textDim }
+                        Text { anchors.left: bic.right; anchors.leftMargin: 6; anchors.right: ab.left; anchors.verticalCenter: parent.verticalCenter
+                               text: modelData.name; elide: Text.ElideRight; color: index === Bibles.current ? "white" : Theme.text; font.pixelSize: Theme.body }
+                        Text { id: ab; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.abbreviation; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: (m) => { Bibles.current = index; if (m.button === Qt.RightButton) { transMenu.index = index; transMenu.popup() } } }
+                    }
+                    Text { anchors.centerIn: parent; width: parent.width - 20; visible: transList.count === 0; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
+                           text: qsTr("No Bibles installed.\nImport a Zefania XML, OSIS XML or JSON Bible."); color: Theme.textDim; font.pixelSize: Theme.small }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; Layout.preferredHeight: Theme.footerHeight; color: Theme.toolbar
+                    RowLayout {
+                        anchors.fill: parent; anchors.margins: 3
+                        ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 26; implicitHeight: 24; onClicked: bibleFile.open(); ToolTip.text: qsTr("Import Bible…") }
+                        Item { Layout.fillWidth: true }
+                        ToolButtonPP { objectName: "bibleCog"; iconName: "gear"; showLabel: false; implicitWidth: 26; implicitHeight: 24; enabled: !!Bibles.previewPath; onClicked: cogMenu.popup() }
+                    }
+                }
+            }
         }
-        Item { Layout.fillHeight: true; Layout.fillWidth: true }
+        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
+        ColumnLayout {
+            Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
+            // top bar
+            Rectangle {
+                Layout.fillWidth: true; Layout.preferredHeight: 40; color: Theme.toolbar
+                RowLayout {
+                    anchors.fill: parent; anchors.margins: 6; spacing: 6
+                    Button { text: qsTr("Book ▾"); onClicked: bookMenu.popup() }
+                    TextField {
+                        id: passage
+                        objectName: "biblePassage"
+                        Layout.preferredWidth: 260
+                        placeholderText: qsTr("Passage (e.g. John 3:16-18, Juan 3 16 18)")
+                        color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+                        onAccepted: root.go(text)
+                    }
+                    ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 30; implicitHeight: 28; enabled: !!Bibles.reference; onClicked: { Bibles.step("", -1); passage.text = Bibles.reference } ToolTip.text: qsTr("Previous Verse") }
+                    ToolButtonPP { iconName: "end"; showLabel: false; implicitWidth: 30; implicitHeight: 28; enabled: !!Bibles.reference; onClicked: { Bibles.step("", 1); passage.text = Bibles.reference } ToolTip.text: qsTr("Next Verse") }
+                    Item { Layout.fillWidth: true }
+                    Button { text: qsTr("Options ▾"); onClicked: optionsPopup.open() }
+                    TextField {
+                        Layout.preferredWidth: 200
+                        placeholderText: qsTr("Search words")
+                        color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+                        onAccepted: root.results = Bibles.search(text)
+                    }
+                }
+            }
+            // keyword results or generated slides
+            ListView {
+                id: resultList
+                visible: root.results.length > 0
+                Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                model: root.results
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    width: resultList.width; height: rt.implicitHeight + 12
+                    color: rma.containsMouse ? Theme.panelAlt : "transparent"
+                    Text { id: rt; x: 12; y: 6; width: parent.width - 24; wrapMode: Text.Wrap; textFormat: Text.StyledText
+                           text: "<b>" + modelData.reference + "</b>  " + modelData.text; color: Theme.text; font.pixelSize: Theme.body }
+                    MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true; onClicked: root.go(modelData.reference) }
+                }
+            }
+            GridView {
+                id: grid
+                visible: root.results.length === 0
+                Layout.fillWidth: true; Layout.fillHeight: true; clip: true
+                leftMargin: 10; topMargin: 10
+                model: slides
+                cellWidth: Math.floor((width - 20) / 3); cellHeight: (cellWidth - 10) * 9 / 16 + 30
+                ScrollBar.vertical: ScrollBar {}
+                delegate: SlideTile {
+                    width: grid.cellWidth - 10; height: grid.cellHeight - 10
+                    path: Bibles.previewPath; cue: model.cue; number: model.number
+                    group: ""; groupColor: "transparent"; label: ""; labelColor: "transparent"; hotKey: ""
+                    live: App.livePath === Bibles.previewPath && App.liveCue === model.cue
+                    onClicked: App.trigger(Bibles.previewPath, model.cue)
+                }
+                Text { anchors.centerIn: parent; visible: grid.count === 0; text: Bibles.translations.length ? qsTr("Type a passage and press Enter") : ""; color: Theme.textDim }
+            }
+        }
+    }
+
+    Menu {
+        id: bookMenu
+        Repeater {
+            model: Bibles.books
+            Menu {
+                id: bm
+                required property int index
+                required property string modelData
+                title: modelData
+                enabled: Bibles.chapterCount(index) > 0
+                Repeater {
+                    model: Bibles.chapterCount(bm.index)
+                    MenuItem { text: String(index + 1); onTriggered: root.go(bm.modelData + " " + (index + 1)) }
+                }
+            }
+        }
+    }
+    Menu {
+        id: transMenu
+        property int index
+        MenuItem { text: qsTr("Remove Translation"); onTriggered: Bibles.removeTranslation(transMenu.index) }
+    }
+    Menu {
+        id: cogMenu
+        MenuItem { text: qsTr("Save as Presentation"); onTriggered: { const p = Bibles.saveAsPresentation(); if (p) App.selectedPath = p } }
+        MenuItem { text: qsTr("Copy to Current Presentation"); enabled: !!App.selectedPath && App.selectedPath !== Bibles.previewPath
+                   onTriggered: Bibles.copyToPresentation(App.selectedPath, App.liveCue >= 0 && App.livePath === App.selectedPath ? App.liveCue : -1) }
+        MenuItem { text: qsTr("Save to Selected Playlist"); enabled: !!App.currentPlaylist; onTriggered: Bibles.saveToPlaylist() }
+    }
+    Popup {
+        id: optionsPopup
+        x: parent.width - width - 230; y: 40
+        padding: 12
+        background: Rectangle { color: Theme.panelAlt; radius: 6; border.color: Theme.separator }
+        ColumnLayout {
+            spacing: 6
+            Label { text: qsTr("Slide Options"); font.bold: true; color: Theme.text }
+            RowLayout {
+                Label { text: qsTr("Verses per slide"); color: Theme.text }
+                SpinBox { from: 1; to: 20; value: root.opts.versesPerSlide; onValueModified: root.setOpt("versesPerSlide", value) }
+            }
+            CheckBox { text: qsTr("Show Verse Numbers"); checked: root.opts.verseNumbers; onToggled: root.setOpt("verseNumbers", checked) }
+            CheckBox { text: qsTr("Display Translation"); checked: root.opts.translation; onToggled: root.setOpt("translation", checked) }
+            Label { text: qsTr("References"); color: Theme.textDim }
+            Repeater {
+                model: [{ k: "verse", t: qsTr("Verse References") }, { k: "each", t: qsTr("Passage Each") }, { k: "last", t: qsTr("Passage Last") }, { k: "none", t: qsTr("No Reference") }]
+                RadioButton { text: modelData.t; checked: root.opts.reference === modelData.k; onToggled: if (checked) root.setOpt("reference", modelData.k) }
+            }
+            RowLayout {
+                Label { text: qsTr("Import Library"); color: Theme.text }
+                ComboBox { model: App.libraries; currentIndex: Math.max(0, App.libraries.indexOf(Prefs.value("bible/importLibrary", App.currentLibrary)))
+                           onActivated: Prefs.setValue("bible/importLibrary", currentText) }
+            }
+        }
+    }
+    FileDialog {
+        id: bibleFile
+        title: qsTr("Import Bible")
+        nameFilters: [qsTr("Bibles (*.xml *.osis *.json)")]
+        onAccepted: Bibles.importFile(String(selectedFile))
     }
 }

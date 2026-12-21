@@ -1,0 +1,52 @@
+#pragma once
+#include <QObject>
+#include <QQmlEngine>
+#include <QVariantMap>
+#include "effects.pb.h"
+
+// Slide & media transitions (SPEC §3.7). A transition is exposed to QML as
+// {type, name, duration (s), direction}. type: cut dissolve fade push wipe moveIn reveal zoomIn zoomOut iris flip cube blur.
+// direction: left right up down topLeft topRight bottomLeft bottomRight (movement direction).
+// Hierarchy: slide transition > presentation transition > global slide transition; media: global.
+class Transitions : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(QVariantMap slide READ slide NOTIFY changed)
+    Q_PROPERTY(QVariantMap media READ media NOTIFY changed)
+    Q_PROPERTY(QVariantList types READ types CONSTANT)
+    Q_PROPERTY(QVariantList favorites READ favorites NOTIFY changed)
+    Q_PROPERTY(int revision MEMBER m_rev NOTIFY changed)
+public:
+    static Transitions *instance();
+    static Transitions *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+
+    QVariantMap slide() const { return m_slide; }
+    QVariantMap media() const { return m_media; }
+    QVariantList types() const;
+    QVariantList favorites() const { return m_favorites; }
+
+    Q_INVOKABLE void setGlobal(const QString &which, const QVariantMap &t); // which: slide | media
+    Q_INVOKABLE QVariantMap forSlide(const QString &path, int cue) const;   // effective transition
+    Q_INVOKABLE QVariantMap slideTransition(const QString &path, int cue) const;   // {} = none (follows presentation)
+    Q_INVOKABLE QVariantMap presentationTransition(const QString &path) const;     // {} = none (follows global)
+    Q_INVOKABLE void setSlideTransition(const QString &path, int cue, const QVariantMap &t);   // {} clears
+    Q_INVOKABLE void setPresentationTransition(const QString &path, const QVariantMap &t);     // {} clears
+    Q_INVOKABLE void addFavorite(const QString &name, const QVariantMap &t);
+    Q_INVOKABLE void removeFavorite(int index);
+    Q_INVOKABLE QString label(const QVariantMap &t) const;  // "Dissolve 0.5s"
+
+    static QVariantMap toMap(const rv::data::Transition &t);
+    static void fromMap(const QVariantMap &m, rv::data::Transition *t);
+    static QVariantMap make(const QString &type, double duration, const QString &direction = {});
+
+signals:
+    void changed();
+
+private:
+    explicit Transitions(QObject *parent = nullptr);
+    void store();
+    QVariantMap m_slide, m_media;
+    QVariantList m_favorites;
+    int m_rev = 0;
+};

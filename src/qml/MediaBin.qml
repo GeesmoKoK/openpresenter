@@ -96,7 +96,7 @@ Rectangle {
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8
                     ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24 }
-                    ToolButtonPP { iconName: "transition"; tint: Theme.media; showLabel: false; implicitWidth: 28; implicitHeight: 24; ToolTip.text: qsTr("Media Transition") }
+                    TransitionButton { objectName: "mediaTransition"; which: "media" }
                     Text { text: qsTr("Dissolve  1.0s"); color: Theme.textDim; font.pixelSize: Theme.small }
                     Item { Layout.fillWidth: true }
                     TextField { implicitWidth: 140; implicitHeight: 22; placeholderText: qsTr("Filter"); font.pixelSize: Theme.small; color: Theme.text; background: Rectangle { radius: 4; color: Theme.control }

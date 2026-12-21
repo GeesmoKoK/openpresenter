@@ -1,0 +1,141 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Ambon
+
+// Show Controls ▸ Timers (SPEC §4.9): clock row + one row per timer.
+Item {
+    id: root
+    function addItem() { Timers.add() }
+    readonly property var typeNames: ({ countdown: qsTr("Countdown"), countdownToTime: qsTr("Countdown to Time"), elapsed: qsTr("Elapsed Time") })
+
+    component Field: TextField {
+        implicitHeight: 22
+        font.pixelSize: Theme.small
+        selectByMouse: true
+        leftPadding: 4; rightPadding: 4; topPadding: 2; bottomPadding: 2
+        color: Theme.text
+        background: Rectangle { radius: 3; color: Theme.control; border.color: parent.activeFocus ? Theme.select : "transparent" }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+        // system clock
+        Rectangle {
+            Layout.fillWidth: true; Layout.preferredHeight: 30; color: Theme.panelAlt
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                Icon { name: "timers"; size: 14; color: Theme.textDim }
+                Text { text: qsTr("Clock"); color: Theme.textDim; font.pixelSize: Theme.small }
+                Field { Layout.preferredWidth: 90; text: Timers.clockFormat; onEditingFinished: Timers.clockFormat = text; ToolTip.visible: hovered; ToolTip.text: qsTr("Clock format (e.g. h:mm AP, HH:mm:ss, ddd d MMM h:mm AP)") }
+                Item { Layout.fillWidth: true }
+                Text { objectName: "clockText"; text: Timers.clockText; color: Theme.text; font.pixelSize: Theme.body; font.family: "monospace" }
+            }
+        }
+        ListView {
+            id: list
+            Layout.fillWidth: true; Layout.fillHeight: true
+            clip: true
+            model: Timers.list
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Rectangle {
+                id: row
+                required property var modelData
+                required property int index
+                property bool expanded: true
+                readonly property bool running: { Timers.tick; return Timers.isRunning(modelData.uuid) }
+                readonly property bool expired: { Timers.tick; return Timers.isExpired(modelData.uuid) }
+                width: list.width
+                height: col.implicitHeight + 8
+                color: index % 2 ? Theme.panel : Theme.panelAlt
+                ColumnLayout {
+                    id: col
+                    x: 6; y: 4; width: parent.width - 12
+                    spacing: 4
+                    RowLayout {
+                        spacing: 4
+                        ShowControlsButton { iconName: "chevron"; implicitWidth: 18; implicitHeight: 20; rotation: row.expanded ? 0 : -90; onClicked: row.expanded = !row.expanded }
+                        ShowControlsButton {
+                            visible: row.expanded
+                            iconName: "timers"; implicitWidth: 24; implicitHeight: 20
+                            ToolTip.text: root.typeNames[row.modelData.type]
+                            onClicked: typeMenu.popup()
+                            Menu {
+                                id: typeMenu
+                                Repeater {
+                                    model: ["countdown", "countdownToTime", "elapsed"]
+                                    MenuItem { text: root.typeNames[modelData]; checkable: true; checked: row.modelData.type === modelData; onTriggered: Timers.setType(row.modelData.uuid, modelData) }
+                                }
+                            }
+                        }
+                        Field { Layout.fillWidth: true; text: row.modelData.name; onEditingFinished: Timers.rename(row.modelData.uuid, text) }
+                        ShowControlsButton { iconName: "back15"; implicitWidth: 22; implicitHeight: 20; ToolTip.text: qsTr("Reset"); onClicked: Timers.reset(row.modelData.uuid) }
+                        Text {
+                            objectName: "timerReadout"
+                            text: { Timers.tick; return Timers.text(row.modelData.uuid) }
+                            color: row.expired ? Theme.err : row.running ? Theme.text : Theme.textDim
+                            font.pixelSize: Theme.body; font.family: "monospace"
+                        }
+                        Button {
+                            implicitHeight: 22; implicitWidth: 48
+                            font.pixelSize: Theme.small
+                            text: row.running ? qsTr("Stop") : qsTr("Start")
+                            onClicked: Timers.toggle(row.modelData.uuid)
+                            background: Rectangle { radius: 3; color: row.running ? Theme.err : Theme.on; opacity: parent.down ? 0.7 : 1 }
+                            contentItem: Text { text: parent.text; color: "white"; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+                    // configuration
+                    RowLayout {
+                        visible: row.expanded
+                        Layout.leftMargin: 46
+                        spacing: 4
+                        Text { text: root.typeNames[row.modelData.type]; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        Field {
+                            visible: row.modelData.type === "countdown"
+                            Layout.preferredWidth: 70; text: row.modelData.duration
+                            onEditingFinished: Timers.setDuration(row.modelData.uuid, text)
+                        }
+                        Field {
+                            id: tod
+                            visible: row.modelData.type === "countdownToTime"
+                            Layout.preferredWidth: 52; text: row.modelData.timeOfDay
+                            onEditingFinished: Timers.setTimeOfDay(row.modelData.uuid, text, period.currentIndex)
+                        }
+                        ComboBox {
+                            id: period
+                            visible: row.modelData.type === "countdownToTime"
+                            implicitHeight: 22; implicitWidth: 62; font.pixelSize: Theme.small
+                            model: [qsTr("AM"), qsTr("PM"), qsTr("24h")]
+                            currentIndex: row.modelData.period
+                            onActivated: Timers.setTimeOfDay(row.modelData.uuid, tod.text, currentIndex)
+                        }
+                        Field { id: st; visible: row.modelData.type === "elapsed"; Layout.preferredWidth: 66; text: row.modelData.startTime; onEditingFinished: Timers.setElapsed(row.modelData.uuid, text, en.text, hasEnd.checked) }
+                        CheckBox { id: hasEnd; visible: row.modelData.type === "elapsed"; text: qsTr("End"); font.pixelSize: Theme.tiny; checked: row.modelData.hasEndTime; onToggled: Timers.setElapsed(row.modelData.uuid, st.text, en.text, checked) }
+                        Field { id: en; visible: row.modelData.type === "elapsed" && hasEnd.checked; Layout.preferredWidth: 66; text: row.modelData.endTime; onEditingFinished: Timers.setElapsed(row.modelData.uuid, st.text, text, true) }
+                        Item { Layout.fillWidth: true }
+                        CheckBox { text: qsTr("Overrun"); font.pixelSize: Theme.tiny; checked: row.modelData.overrun; onToggled: Timers.setOverrun(row.modelData.uuid, checked) }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent; z: -1
+                    acceptedButtons: Qt.RightButton
+                    onClicked: ctx.popup()
+                }
+                Menu {
+                    id: ctx
+                    MenuItem { text: qsTr("Start"); onTriggered: Timers.start(row.modelData.uuid) }
+                    MenuItem { text: qsTr("Stop"); onTriggered: Timers.stop(row.modelData.uuid) }
+                    MenuItem { text: qsTr("Reset"); onTriggered: Timers.reset(row.modelData.uuid) }
+                    MenuItem { text: qsTr("Increment 1 Minute"); onTriggered: Timers.increment(row.modelData.uuid, 60) }
+                    MenuSeparator {}
+                    MenuItem { text: qsTr("Move Up"); enabled: row.index > 0; onTriggered: Timers.move(row.index, row.index - 1) }
+                    MenuItem { text: qsTr("Move Down"); enabled: row.index < list.count - 1; onTriggered: Timers.move(row.index, row.index + 1) }
+                    MenuItem { text: qsTr("Delete"); onTriggered: Timers.remove(row.modelData.uuid) }
+                }
+            }
+            Text { anchors.centerIn: parent; visible: list.count === 0; text: qsTr("No timers — click + to add one"); color: Theme.textDisabled; font.pixelSize: Theme.small }
+        }
+    }
+}

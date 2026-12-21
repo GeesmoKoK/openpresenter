@@ -7,8 +7,8 @@ Rectangle {
     id: bar
     property string mode: "show"
     property bool mediaBinOpen: true
-    property bool audienceOn: true
-    property bool stageOn: true
+    readonly property bool audienceOn: Screens.audienceEnabled
+    readonly property bool stageOn: Screens.stageEnabled
     signal modeRequested(string mode)
     signal searchRequested()
     signal moreRequested(string editor)
@@ -54,11 +54,11 @@ Rectangle {
                     onClicked: moreMenu.popup()
                     Menu {
                         id: moreMenu
-                        MenuItem { text: qsTr("Stage Editor"); onTriggered: bar.moreRequested("stage") }
+                        MenuItem { text: qsTr("Stage Editor"); onTriggered: { bar.moreRequested("stage"); Screens.openWindow("stageEditor") } }
                         MenuItem { text: qsTr("Theme Editor"); onTriggered: bar.moreRequested("theme") }
                         MenuItem { text: qsTr("CCLI Editor"); onTriggered: bar.moreRequested("ccli") }
                         MenuItem { text: qsTr("Props Editor"); onTriggered: bar.moreRequested("props") }
-                        MenuItem { text: qsTr("Masks Editor"); onTriggered: bar.moreRequested("masks") }
+                        MenuItem { text: qsTr("Masks Editor"); onTriggered: { bar.moreRequested("masks"); Screens.openWindow("masks") } }
                     }
                 }
             }
@@ -68,20 +68,20 @@ Rectangle {
 
         ToolButtonPP { text: qsTr("Content"); iconName: "content"; showLabel: !bar.compact }
         ToolButtonPP { objectName: "mediaToggle"; text: qsTr("Media"); iconName: "media"; active: bar.mediaBinOpen; showLabel: !bar.compact; onClicked: bar.mediaBinOpen = !bar.mediaBinOpen }
-        ToolButtonPP { text: qsTr("Looks"); iconName: "looks"; showLabel: !bar.compact }
+        ToolButtonPP { objectName: "looksButton"; text: qsTr("Looks"); iconName: "looks"; showLabel: !bar.compact; onClicked: looksPop.open(); LooksPopover { id: looksPop; y: parent.height + 4 } }
         Rectangle { width: 1; height: 30; color: Theme.highlight }
         ToolButtonPP { text: qsTr("Live"); iconName: "live"; showLabel: !bar.compact }
         Rectangle { width: 1; height: 30; color: Theme.highlight }
         ToolButtonPP {
             text: qsTr("Audience"); iconName: "audience"; showLabel: !bar.compact
             active: bar.audienceOn; tint: bar.audienceOn ? Theme.text : Theme.textDisabled
-            onClicked: bar.audienceOn = !bar.audienceOn
+            onClicked: Screens.audienceEnabled = !Screens.audienceEnabled
             Rectangle { width: 6; height: 6; radius: 3; color: bar.audienceOn ? Theme.on : Theme.textDisabled; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5 }
         }
         ToolButtonPP {
             text: qsTr("Stage"); iconName: "stage"; showLabel: !bar.compact
             active: bar.stageOn; tint: bar.stageOn ? Theme.text : Theme.textDisabled
-            onClicked: bar.stageOn = !bar.stageOn
+            onClicked: Screens.stageEnabled = !Screens.stageEnabled
             Rectangle { width: 6; height: 6; radius: 3; color: bar.stageOn ? Theme.on : Theme.textDisabled; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5 }
         }
         Rectangle { width: 1; height: 30; color: Theme.highlight }

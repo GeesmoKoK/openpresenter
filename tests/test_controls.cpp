@@ -1,0 +1,242 @@
+#include <QtTest>
+#include <QGuiApplication>
+#include <QTemporaryDir>
+#include "actions.h"
+#include "appcontroller.h"
+#include "cleargroups.h"
+#include "ctlconfig.h"
+#include "macros.h"
+#include "messages.h"
+#include "props.h"
+#include "renderer.h"
+#include "schedule.h"
+#include "timers.h"
+#include "prodoc.h"
+
+using TFmt = rv::data::Timer::Format;
+using TCfg = rv::data::Timer::Configuration;
+
+class TestControls : public QObject {
+    Q_OBJECT
+private slots:
+    void parseDuration()
+    {
+        QCOMPARE(timermath::parseDuration("5:00"), 300.0);
+        QCOMPARE(timermath::parseDuration("1:02:03"), 3723.0);
+        QCOMPARE(timermath::parseDuration("90"), 90.0);
+        QCOMPARE(timermath::parseDuration("7:30", true), 7 * 3600.0 + 30 * 60);
+        QCOMPARE(timermath::formatHms(300), QString("00:05:00"));
+        QCOMPARE(timermath::formatHms(-61), QString("-00:01:01"));
+    }
+
+    void timerValue()
+    {
+        TCfg c;
+        c.mutable_countdown()->set_duration(300);
+        QCOMPARE(timermath::value(c, 10, 0), 290.0);
+        QCOMPARE(timermath::value(c, 400, 0), 0.0);       // no overrun: clamps
+        c.set_allows_overrun(true);
+        QCOMPARE(timermath::value(c, 400, 0), -100.0);
+        QVERIFY(timermath::reachedEnd(c, 0));
+
+        TCfg e;
+        e.mutable_elapsed_time()->set_start_time(60);
+        e.mutable_elapsed_time()->set_end_time(120);
+        e.mutable_elapsed_time()->set_has_end_time(true);
+        QCOMPARE(timermath::value(e, 30, 0), 90.0);
+        QCOMPARE(timermath::value(e, 100, 0), 120.0);
+        QVERIFY(timermath::reachedEnd(e, 120));
+
+        TCfg t;
+        t.mutable_countdown_to_time()->set_time_of_day(3 * 3600);
+        t.mutable_countdown_to_time()->set_period(TCfg::TimerTypeCountdownToTime::TIME_PERIOD_PM);
+        QCOMPARE(timermath::targetOfDay(t.countdown_to_time()), 15 * 3600.0);
+        QCOMPARE(timermath::value(t, 0, 14 * 3600), 3600.0);
+        QCOMPARE(timermath::value(t, 0, 16 * 3600), 0.0);
+    }
+
+    void timerFormat()
+    {
+        TFmt d = timermath::defaultFormat();
+        QCOMPARE(timermath::format(300, d), QString("5:00"));
+        QCOMPARE(timermath::format(299.2, d), QString("5:00"));        // countdowns round up
+        QCOMPARE(timermath::format(3725, d), QString("1:02:05"));
+        QCOMPARE(timermath::format(-65, d), QString("-1:05"));
+        TFmt l; l.set_hour(TFmt::STYLE_LONG); l.set_minute(TFmt::STYLE_LONG); l.set_second(TFmt::STYLE_LONG);
+        QCOMPARE(timermath::format(65, l), QString("00:01:05"));
+        TFmt h; h.set_minute(TFmt::STYLE_SHORT); h.set_second(TFmt::STYLE_LONG);   // hours hidden -> fold into minutes
+        QCOMPARE(timermath::format(4500, h), QString("75:00"));
+        TFmt s; s.set_second(TFmt::STYLE_SHORT);
+        QCOMPARE(timermath::format(4500, s), QString("4500"));
+        TFmt ms = d; ms.set_millisecond(TFmt::STYLE_LONG); ms.set_show_milliseconds_under_minute_only(true);
+        QCOMPARE(timermath::format(12.345, ms), QString("12.34"));
+        QCOMPARE(timermath::format(75.5, ms), QString("1:16"));
+    }
+
+    void tokens()
+    {
+        rv::data::Message m;
+        m.set_message_text("Child {Number}: {Countdown} at {Clock}");
+        msgtext::syncTokens(m, [](const QString &n) { return n == "Countdown" ? QString("ABC") : QString(); });
+        QCOMPARE(m.tokens_size(), 3);
+        QVERIFY(m.tokens(0).has_text());
+        QVERIFY(m.tokens(1).has_timer());
+        QCOMPARE(QString::fromStdString(m.tokens(1).timer().timer_uuid().string()), QString("ABC"));
+        QVERIFY(m.tokens(2).has_clock());
+        auto *v = m.add_token_values();
+        v->set_token_name("Number");
+        v->mutable_text()->set_value("42");
+        auto dyn = [](const rv::data::Message::Token &t, const rv::data::Message::TokenValue *) { return t.has_clock() ? QString("9:00") : QString("4:59"); };
+        QCOMPARE(msgtext::substitute(m, nullptr, dyn), QString("Child 42: 4:59 at 9:00"));
+        msgtext::Values ov;
+        auto *o = ov.Add(); o->set_token_name("Number"); o->mutable_text()->set_value("7");
+        QCOMPARE(msgtext::substitute(m, &ov, dyn), QString("Child 7: 4:59 at 9:00"));
+        // removing a reference drops the token, keeping the others
+        m.set_message_text("{Number}");
+        msgtext::syncTokens(m, {});
+        QCOMPARE(m.tokens_size(), 1);
+    }
+
+    void messageSlideRenders()
+    {
+        rv::data::Slide s = msgtext::buildSlide("Hello world", nullptr);
+        QImage img = render::slideImage(s, QSize(480, 270), {}, Qt::transparent);
+        int lit = 0;
+        for (int y = 0; y < img.height(); ++y) for (int x = 0; x < img.width(); ++x) if (qAlpha(img.pixel(x, y)) > 0) ++lit;
+        QVERIFY2(lit > 1000, qPrintable(QString::number(lit)));
+        QVERIFY(qAlpha(img.pixel(240, 30)) == 0);                       // top of the frame stays clear (lower third)
+    }
+
+    void timersRuntimeAndRoundTrip()
+    {
+        auto *t = Timers::instance();
+        QString id = t->add("Count");
+        t->setDuration(id, "2:00");
+        QCOMPARE(t->text(id), QString("00:02:00"));
+        t->increment(id, 30);
+        QCOMPARE(t->text(id), QString("00:02:30"));
+        t->start(id);
+        QVERIFY(t->isRunning(id));
+        t->stopAndReset(id);
+        QVERIFY(!t->isRunning(id));
+        rv::data::TimersDocument doc;
+        QVERIFY(ctl::load("Timers", doc));
+        QCOMPARE(QString::fromStdString(doc.timers(doc.timers_size() - 1).name()), QString("Count"));
+        QCOMPARE(doc.timers(doc.timers_size() - 1).configuration().countdown().duration(), 120.0);
+    }
+
+    void actionsExecute()
+    {
+        auto *t = Timers::instance();
+        QString id = t->uuidByName("Count");
+        QVariantMap a = Actions::newAction("timer");
+        a["target"] = id; a["targetName"] = "Count"; a["op"] = 3; a["delay"] = 0;
+        rv::data::Action pa = Actions::fromMap(a);
+        QCOMPARE(pa.type(), rv::data::Action::ACTION_TYPE_TIMER);
+        QCOMPARE(Actions::toMap(pa)["op"].toInt(), 3);
+        // via a macro (MacrosDocument round trip + action engine)
+        auto *m = Macros::instance();
+        QString mid = m->add("Start Count");
+        m->addAction(mid, a);
+        m->trigger(mid);
+        QVERIFY(t->isRunning(id));
+        rv::data::MacrosDocument md;
+        QVERIFY(ctl::load("Macros", md));
+        QCOMPARE(md.macros(md.macros_size() - 1).actions(0).timer().action_type(), rv::data::Action::TimerType::ACTION_RESET_AND_START);
+        // stop by name only (no uuid) resolves too
+        QVariantMap stop = a; stop["target"] = ""; stop["op"] = 1;
+        Actions::instance()->runMap(stop);
+        QVERIFY(!t->isRunning(id));
+    }
+
+    void propsAndMessages()
+    {
+        auto *p = Props::instance();
+        QString id = p->add("Bug");
+        p->show(id);
+        QVERIFY(p->isActive(id));
+        QString coll = p->addCollection("Lower Thirds");
+        p->addToCollection(id, coll);
+        QString id2 = p->add("Bug 2");   // added to current collection
+        p->setSingleProp(coll, true);
+        p->show(id2);
+        QVERIFY(!p->isActive(id) && p->isActive(id2));
+        QVariantMap clr = Actions::newAction("clear");
+        clr["layer"] = int(rv::data::Action::ClearType::CLEAR_TARGET_LAYER_PROP);
+        Actions::instance()->runMap(clr);
+        QVERIFY(!p->anyActive());
+        rv::data::PropDocument pd;
+        QVERIFY(ctl::load("Props", pd));
+        QCOMPARE(pd.cues_size(), 2);
+        QCOMPARE(pd.prop_collections(0).items_size(), 2);
+
+        auto *ms = Messages::instance();
+        QString mid = ms->add("Hi");
+        ms->setText(mid, "Hello {Name}");
+        ms->setTokenValue(mid, "Name", "Ann");
+        QCOMPARE(ms->preview(mid), QString("Hello Ann"));
+        ms->show(mid);
+        QVERIFY(ms->isActive(mid));
+        emit AppController::instance()->clearRequested("messages");
+        QVERIFY(!ms->isActive(mid));
+        rv::data::MessageDocument mdoc;
+        QVERIFY(ctl::load("Messages", mdoc));
+        QCOMPARE(QString::fromStdString(mdoc.messages(0).message_text()), QString("Hello {Name}"));
+    }
+
+    void clearGroups()
+    {
+        auto g = ClearGroups::defaultGroup();
+        for (const QString &k : ClearGroups::elementKeys()) QVERIFY2(ClearGroups::hasElement(g, k), qPrintable(k));
+        ClearGroups::setElement(g, "props", false);
+        QVERIFY(!ClearGroups::hasElement(g, "props"));
+        QVERIFY(ClearGroups::hasElement(g, "presentation") && ClearGroups::hasElement(g, "announcements"));
+        QVERIFY(!ClearGroups::instance()->list().isEmpty());
+    }
+
+    void autoAdvance()
+    {
+        rv::data::Cue c;
+        QCOMPARE(Actions::autoAdvanceSeconds(c, 0), 0.0);
+        QCOMPARE(Actions::autoAdvanceSeconds(c, 8), 8.0);
+        c.set_completion_target_type(rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT);
+        c.set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_TIME);
+        c.set_completion_time(2.5);
+        QCOMPARE(Actions::autoAdvanceSeconds(c, 8), 2.5);
+        QVector<int> order{3, 1, 2, 0};
+        QVector<bool> en{true, false, true, true};
+        QCOMPARE(Actions::autoAdvanceTarget(order, en, 3, rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT), 2);   // skips disabled cue 1
+        QCOMPARE(Actions::autoAdvanceTarget(order, en, 0, rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT), -1);
+        QCOMPARE(Actions::autoAdvanceTarget(order, en, 0, rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST), 3);  // loop to beginning
+    }
+
+    void calendar()
+    {
+        rv::data::Calendar::Event e;
+        QDateTime base(QDate(2026, 12, 20), QTime(10, 0)); // Sunday
+        e.mutable_date()->set_seconds(base.toSecsSinceEpoch());
+        QVERIFY(calmath::occursBetween(e, base.addSecs(-5), base));
+        QVERIFY(!calmath::occursBetween(e, base, base.addDays(30)));
+        e.add_recurrence_days(rv::data::Calendar::Event::DAY_OF_WEEK_SUNDAY);
+        QDateTime next = base.addDays(7);
+        QVERIFY(calmath::occursBetween(e, next.addSecs(-1), next));
+        QCOMPARE(calmath::nextOccurrence(e, base), next);
+        e.add_recurrence_excluded_dates_v2()->set_seconds(next.toSecsSinceEpoch());
+        QCOMPARE(calmath::nextOccurrence(e, base), base.addDays(14));
+        e.mutable_recurrence_limit_date()->set_seconds(base.addDays(10).toSecsSinceEpoch());
+        QVERIFY(!calmath::nextOccurrence(e, base).isValid());
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QTemporaryDir root;
+    qputenv("AMBON_ROOT", root.path().toUtf8());
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    app.setOrganizationName("AmbonTest");
+    TestControls t;
+    return QTest::qExec(&t, argc, argv);
+}
+
+#include "test_controls.moc"

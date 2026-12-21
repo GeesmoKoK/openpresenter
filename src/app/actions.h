@@ -1,0 +1,69 @@
+#pragma once
+#include <QElapsedTimer>
+#include <QObject>
+#include <QQmlEngine>
+#include <QTimer>
+#include <QVariantMap>
+#include "action.pb.h"
+#include "cue.pb.h"
+
+// Runtime action engine (SPEC §4.17) + Go To Next auto-advance (§3.1.4).
+// Every enabled action of a triggered cue runs after its own delay_time. Actions whose target
+// system belongs to another module are emitted as externalAction(type, params) — see actionTypes().
+//
+// QML map form of an action: {type, name, enabled, delay, uuid, raw (base64 of the original
+// protobuf, so fields the editor does not show survive)} + type parameters (see toMap()).
+class Actions : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(double autoAdvanceRemaining READ autoAdvanceRemaining NOTIFY autoAdvanceChanged) // seconds, -1 = none
+    Q_PROPERTY(double autoAdvanceTotal READ autoAdvanceTotal NOTIFY autoAdvanceChanged)
+public:
+    static Actions *instance();
+    static Actions *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+
+    static QVariantMap toMap(const rv::data::Action &a);
+    static rv::data::Action fromMap(const QVariantMap &m);
+    Q_INVOKABLE static QString describe(const QVariantMap &m);
+    Q_INVOKABLE static QVariantList actionTypes();          // palette: [{type, name, category}]
+    Q_INVOKABLE static QVariantMap newAction(const QString &type);
+
+    Q_INVOKABLE void runMap(const QVariantMap &m) { run(fromMap(m)); }
+    Q_INVOKABLE void runMaps(const QVariantList &list);
+    Q_INVOKABLE void clearTarget(int target, bool announcements = false);
+    Q_INVOKABLE void cancelAutoAdvance();
+    Q_INVOKABLE void showTab(const QString &tab) { emit tabRequested(tab); } // View ▸ Timers/Messages/... selects a Show Controls tab
+    Q_INVOKABLE void demo();   // sample show-controls content (screenshots / first run)
+
+    void run(const rv::data::Action &a);                     // honours delay_time
+    void runNow(const rv::data::Action &a);
+    void runList(const google::protobuf::RepeatedPtrField<rv::data::Action> &list, bool skipSlides = false);
+    void runCue(const QString &path, int cue);
+
+    // Go To Next: seconds until auto-advance for a cue (0 = none), and the cue index it targets.
+    static double autoAdvanceSeconds(const rv::data::Cue &cue, double slideShowDuration);
+    static int autoAdvanceTarget(const QVector<int> &order, const QVector<bool> &enabled, int current, rv::data::Cue::CompletionTargetType type, int explicitCue = -1);
+
+    double autoAdvanceRemaining() const;
+    double autoAdvanceTotal() const { return m_advanceTotal; }
+
+signals:
+    // type: look, mask, stageLayout, slideDestination, videoInput, audioInput, mediaBinPlaylist,
+    // communication, capture, background, announcementsPresentation, announcementsClear,
+    // videoStream, externalPresentation, multiScreen, unknown. params = toMap(action).
+    void externalAction(const QString &type, const QVariantMap &params);
+    void actionRun(const QVariantMap &params);
+    void autoAdvanceChanged();
+    void tabRequested(const QString &tab);
+
+private:
+    explicit Actions(QObject *parent = nullptr);
+    void scheduleAdvance(const QString &path, int cue);
+    int m_depth = 0;   // macro recursion guard
+    QTimer m_advance, m_advanceTick;
+    QElapsedTimer m_advanceClock;
+    double m_advanceTotal = 0;
+    QString m_advancePath;
+    int m_advanceCue = -1;
+};

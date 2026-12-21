@@ -36,41 +36,49 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        LayerStack {
-            objectName: "preview"
-            Layout.fillWidth: true
-            Layout.preferredHeight: width * 9 / 16
-        }
-        ComboBox {
-            Layout.fillWidth: true; Layout.margins: 4
-            implicitHeight: 24
-            font.pixelSize: Theme.small
-            model: [qsTr("Audience")].concat(Qt.application.screens.length > 1 ? [qsTr("Stage")] : [])
-        }
+        ScreensPreview { Layout.fillWidth: true }
 
         // clear row
         RowLayout {
             Layout.fillWidth: true; Layout.margins: 4
             spacing: 3
+            // main clear group (default "Clear All"); right-click ▸ Configure Clear Groups… (SPEC §4.4)
             AbstractButton {
                 id: clearAllBtn
                 objectName: "clearAll"
+                readonly property var group: ClearGroups.list.length ? ClearGroups.list[0] : null
+                readonly property color tint: group && group.tinted ? group.tint : Theme.control
                 Layout.fillWidth: true
                 implicitHeight: 30
                 hoverEnabled: true
-                onClicked: App.clearAll()
-                background: Rectangle { radius: 4; color: clearAllBtn.down ? Qt.darker(Theme.clearAll, 1.3) : clearAllBtn.hovered ? Qt.lighter(Theme.clearAll, 1.1) : Theme.clearAll }
+                onClicked: group ? ClearGroups.trigger(group.uuid) : App.clearAll()
+                background: Rectangle { radius: 4; color: clearAllBtn.down ? Qt.darker(clearAllBtn.tint, 1.3) : clearAllBtn.hovered ? Qt.lighter(clearAllBtn.tint, 1.1) : clearAllBtn.tint }
                 contentItem: Row {
                     spacing: 4
                     leftPadding: 6
-                    Icon { name: "x"; size: 14; color: "white"; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: qsTr("Clear All"); color: "white"; font.pixelSize: Theme.small; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                    MacrosGlyph { kind: clearAllBtn.group ? ClearGroups.iconNames[clearAllBtn.group.imageType] : "All"; size: 14; color: "white"; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: clearAllBtn.group ? clearAllBtn.group.name : qsTr("Clear All"); color: "white"; font.pixelSize: Theme.small; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
                 }
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Clear All (F1)")
+                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: (group ? group.name : qsTr("Clear All")) + " (F1)"
+                MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: clearMenu.popup() }
+                Menu { id: clearMenu; MenuItem { text: qsTr("Configure Clear Groups…"); onTriggered: ClearGroups.configure() } }
+            }
+            Repeater {   // additional user clear groups
+                model: ClearGroups.list.slice(1).filter(g => !g.hidden)
+                AbstractButton {
+                    id: cgb
+                    implicitWidth: 30; implicitHeight: 30
+                    hoverEnabled: true
+                    onClicked: ClearGroups.trigger(modelData.uuid)
+                    background: Rectangle { radius: 4; color: cgb.down ? Theme.controlPressed : cgb.hovered ? Theme.controlHover : Theme.control }
+                    contentItem: Item { MacrosGlyph { anchors.centerIn: parent; size: 15; kind: ClearGroups.iconNames[modelData.imageType]; color: modelData.tinted ? modelData.tint : Theme.iconActive } }
+                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: modelData.name
+                    MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: clearMenu.popup() }
+                }
             }
             ClearButton { objectName: "clearAudio"; iconName: "audio"; text: qsTr("Clear Audio (F5)"); layerActive: App.audioSource.length > 0; onClicked: App.clearAudio() }
-            ClearButton { objectName: "clearMessages"; iconName: "messages"; text: qsTr("Clear Messages (F6)"); onClicked: App.clearRequested("messages") }
-            ClearButton { objectName: "clearProps"; iconName: "props"; text: qsTr("Clear Props (F4)"); onClicked: App.clearRequested("props") }
+            ClearButton { objectName: "clearMessages"; iconName: "messages"; text: qsTr("Clear Messages (F6)"); layerActive: Messages.anyActive; onClicked: App.clearRequested("messages") }
+            ClearButton { objectName: "clearProps"; iconName: "props"; text: qsTr("Clear Props (F4)"); layerActive: Props.anyActive; onClicked: App.clearRequested("props") }
             ClearButton { objectName: "clearAnnouncements"; iconName: "announcements"; text: qsTr("Clear Announcements (F7)"); layerColor: Theme.announce; onClicked: App.clearRequested("announcements") }
             ClearButton { objectName: "clearSlide"; iconName: "slide"; text: qsTr("Clear Slide (F2)"); layerActive: App.slideLayer; onClicked: App.clearSlide() }
             ClearButton { objectName: "clearMedia"; iconName: "media"; text: qsTr("Clear Media (F3)"); layerActive: App.mediaSource.length > 0; layerColor: Theme.media; onClicked: App.clearMedia() }
@@ -96,6 +104,14 @@ Rectangle {
                             contentItem: Text { id: tt; text: modelData.t; color: Theme.textDim; font.pixelSize: Theme.tiny; horizontalAlignment: Text.AlignHCenter }
                         }
                     }
+                    Item { Layout.fillWidth: true }
+                    Text {   // Go To Next countdown (SPEC §3.1.4)
+                        objectName: "autoAdvance"
+                        visible: Actions.autoAdvanceRemaining >= 0
+                        text: qsTr("Next in %1s").arg(Math.ceil(Actions.autoAdvanceRemaining))
+                        color: Theme.live; font.pixelSize: Theme.tiny; font.family: "monospace"
+                        MouseArea { anchors.fill: parent; onClicked: Actions.cancelAutoAdvance(); ToolTip.visible: containsMouse; hoverEnabled: true; ToolTip.text: qsTr("Click to cancel auto-advance") }
+                    }
                 }
                 RowLayout {
                     spacing: 2
@@ -116,6 +132,17 @@ Rectangle {
                     Text { text: "-" + root.fmt((parent.audio ? MediaEngine.audioDuration - MediaEngine.audioPosition : MediaEngine.duration - MediaEngine.position)); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                 }
             }
+        }
+        // Slide Destination = Stage (Ctrl+0): red indicator, click to revert (SPEC §1.6)
+        AbstractButton {
+            objectName: "stageOnlyIndicator"
+            visible: Screens.stageOnly
+            Layout.fillWidth: true; Layout.margins: 4
+            implicitHeight: 22
+            onClicked: Screens.stageOnly = false
+            background: Rectangle { radius: 4; color: Theme.clearAll }
+            contentItem: Text { text: qsTr("Stage Only"); color: "white"; font.bold: true; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            ToolTip.visible: hovered; ToolTip.text: qsTr("Slides go to stage screens only. Click to show them on audience screens again (Ctrl+0).")
         }
     }
 }

@@ -1,28 +1,101 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Window
 import Ambon
 
-// A fullscreen audience or stage output on one physical screen (SPEC §4.1).
+// One output of a screen (SPEC §4.1): fullscreen on a physical display, or a Windowed Output.
+// Shows the screen's sub-rect (grouped / edge blend), with rotation, corner pin, colour adjust and edge-blend ramps.
 Window {
     id: w
-    property var targetScreen
-    property string kind: "audience"   // "audience" | "stage"
-    property bool windowed: false
-    screen: targetScreen
-    x: targetScreen ? targetScreen.virtualX : 100
-    y: targetScreen ? targetScreen.virtualY : 100
-    width: windowed ? 960 : (targetScreen ? targetScreen.width : 960)
-    height: windowed ? 540 : (targetScreen ? targetScreen.height : 540)
+    property string screenUuid
+    property int outputIndex: -1        // -1 = whole screen (windowed output)
+    property string display             // QScreen name
+    property bool windowed: outputIndex < 0
+    readonly property var scr: { Screens.revision; return Screens.screen(screenUuid) }
+    readonly property bool stage: scr.type === "stage"
+    readonly property var out: scr.outputs && outputIndex >= 0 ? scr.outputs[outputIndex] : ({ ux: 0, uy: 0, uw: 1, uh: 1, gamma: 1, blackLevel: 0, brightness: 0, contrast: 1, rotation: 0, cornerPin: false })
+    readonly property var targetScreen: { const s = Qt.application.screens; for (let i = 0; i < s.length; ++i) if (s[i].name === display) return s[i]; return null }
+
+    screen: windowed ? null : targetScreen
+    x: targetScreen && !windowed ? targetScreen.virtualX : 120
+    y: targetScreen && !windowed ? targetScreen.virtualY : 120
+    width: !windowed && targetScreen ? targetScreen.width : 960
+    height: !windowed && targetScreen ? targetScreen.height : Math.round(960 * (scr.height || 1080) / (scr.width || 1920))
     flags: windowed ? Qt.Window : (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
     visibility: windowed ? Window.Windowed : Window.FullScreen
     color: "black"
-    title: kind === "audience" ? qsTr("Audience") : qsTr("Stage")
+    title: (scr.name || "") + (windowed ? " — " + qsTr("Windowed Output") : "")
+    onClosing: if (windowed) Screens.toggleWindowedOutput(screenUuid)
 
-    LayerStack {
-        visible: w.kind === "audience"
-        anchors.centerIn: parent
-        width: Math.min(parent.width, parent.height * 16 / 9)
-        height: width * 9 / 16
+    Item {
+        id: content
+        anchors.fill: parent
+        visible: !adjust.visible
+        rotation: w.out.rotation || 0
+        transform: Matrix4x4 { matrix: w.out.cornerPin ? w.homography(content.width, content.height) : Qt.matrix4x4() }
+
+        // the screen canvas, offset so this output shows only its unit rect
+        Item {
+            readonly property real cw: content.width / (w.out.uw || 1)
+            readonly property real ch: content.height / (w.out.uh || 1)
+            x: -(w.out.ux || 0) * cw; y: -(w.out.uy || 0) * ch; width: cw; height: ch
+            LayerStack { anchors.fill: parent; visible: !w.stage; screenUuid: w.screenUuid }
+            StageDisplay { anchors.fill: parent; visible: w.stage; screenUuid: w.screenUuid }
+        }
+        // edge-blend ramps (overlap with the neighbour projectors)
+        Repeater {
+            model: w.scr.arrangement === "edgeblend" && w.outputIndex >= 0 ? [-1, 1] : []
+            Rectangle {
+                readonly property int side: modelData
+                readonly property var blend: (w.scr.blends || [])[side < 0 ? w.outputIndex - 1 : w.outputIndex]
+                readonly property real px: blend ? blend.width * content.width / (w.out.width || 1920) : 0
+                visible: !!blend
+                width: px; height: content.height
+                x: side < 0 ? 0 : content.width - px
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, side < 0 ? w.ramp(1, blend) : w.ramp(0, blend)) }
+                    GradientStop { position: 0.25; color: Qt.rgba(0, 0, 0, side < 0 ? w.ramp(0.75, blend) : w.ramp(0.25, blend)) }
+                    GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, w.ramp(0.5, blend)) }
+                    GradientStop { position: 0.75; color: Qt.rgba(0, 0, 0, side < 0 ? w.ramp(0.25, blend) : w.ramp(0.75, blend)) }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, side < 0 ? w.ramp(0, blend) : w.ramp(1, blend)) }
+                }
+            }
+        }
+        // black level lift (Color Adjustment / blend compensation)
+        Rectangle { anchors.fill: parent; color: "white"; opacity: Math.min(0.5, (w.out.blackLevel || 0) * 0.25) }
     }
-    StageDisplay { anchors.fill: parent; visible: w.kind === "stage" }
+    MultiEffect {
+        id: adjust
+        anchors.fill: content
+        source: content
+        visible: (w.out.brightness || 0) !== 0 || (w.out.contrast === undefined ? 1 : w.out.contrast) !== 1
+                 || (w.out.red || 1) !== 1 || (w.out.green || 1) !== 1 || (w.out.blue || 1) !== 1
+        brightness: Math.max(-1, Math.min(1, w.out.brightness || 0))
+        contrast: Math.max(-1, Math.min(1, (w.out.contrast === undefined ? 1 : w.out.contrast) - 1))
+        colorization: Math.min(1, Math.abs(3 - (w.out.red || 1) - (w.out.green || 1) - (w.out.blue || 1)))
+        colorizationColor: Qt.rgba(Math.min(1, w.out.red || 1), Math.min(1, w.out.green || 1), Math.min(1, w.out.blue || 1), 1)
+    }
+    ScreensFindMouse { anchors.fill: parent }
+
+    // overlap position t (0 = inner edge, 1 = outer edge) -> darkness of the ramp
+    function ramp(t, b) {
+        if (!b) return 0
+        const k = b.mode === 0 ? t : b.mode === 1 ? t * t * (3 - 2 * t) : t * t
+        return Math.max(0, Math.min(1, k * (b.intensity || 1)))
+    }
+    // unit-square -> corner-pinned quad homography in item pixels
+    function homography(W, H) {
+        const o = w.out
+        const x0 = o.tlx * W, y0 = o.tly * H, x1 = o.trx * W, y1 = o.try * H, x2 = o.brx * W, y2 = o.bry * H, x3 = o.blx * W, y3 = o.bly * H
+        const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3
+        let a, b, c = x0, d, e, f = y0, g = 0, h = 0
+        if (Math.abs(dx3) < 1e-9 && Math.abs(dy3) < 1e-9) { a = x1 - x0; b = x3 - x0; d = y1 - y0; e = y3 - y0 }
+        else {
+            const den = dx1 * dy2 - dx2 * dy1
+            g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den
+            a = x1 - x0 + g * x1; b = x3 - x0 + h * x3; d = y1 - y0 + g * y1; e = y3 - y0 + h * y3
+        }
+        return Qt.matrix4x4(a / W, b / H, 0, c, d / W, e / H, 0, f, 0, 0, 1, 0, g / W, h / H, 0, 1)
+    }
 }

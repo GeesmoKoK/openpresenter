@@ -22,6 +22,7 @@ MediaEngine::MediaEngine(QObject *parent) : QObject(parent)
         connect(p, &QMediaPlayer::durationChanged, this, &MediaEngine::stateChanged);
         connect(p, &QMediaPlayer::positionChanged, this, &MediaEngine::positionChanged);
     }
+    connect(&m_audio, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus st) { if (st == QMediaPlayer::EndOfMedia) emit audioEnded(); });
     connect(AppController::instance(), &AppController::layersChanged, this, &MediaEngine::sync);
 }
 

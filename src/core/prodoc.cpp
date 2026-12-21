@@ -154,7 +154,10 @@ QString resolveUrl(const rv::data::URL &url, const QStringList &mediaDirs)
     }
     if (!url.relative_path().empty()) candidates << QString::fromStdString(url.relative_path());
     // Never touch network locations named by a document (UNC/SMB would leak credentials on Windows).
-    auto remote = [](const QString &c) { return c.startsWith("//") || c.startsWith("\\\\") || c.contains("://"); };
+    auto remote = [](const QString &c) {
+        const QString n = QDir::fromNativeSeparators(QString(c).replace('\\', '/'));
+        return n.startsWith("//") || n.contains("://");
+    };
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), remote), candidates.end());
     for (const QString &c : candidates)
         if (QFileInfo::exists(c)) return c;

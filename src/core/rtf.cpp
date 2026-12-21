@@ -319,6 +319,7 @@ QByteArray fromDocument(const QTextDocument *doc)
     };
 
     QString body;
+    bool kernUsed = false, hlUsed = false;
     for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
         QTextBlockFormat bf = b.blockFormat();
         Qt::Alignment a = bf.alignment();
@@ -326,6 +327,11 @@ QByteArray fromDocument(const QTextDocument *doc)
         body += (a & Qt::AlignHCenter) ? "\\qc" : (a & Qt::AlignRight) ? "\\qr" : (a & Qt::AlignJustify) ? "\\qj" : "\\ql";
         if (bf.topMargin()) body += QString("\\sb%1").arg(qRound(bf.topMargin() * 20));
         if (bf.bottomMargin()) body += QString("\\sa%1").arg(qRound(bf.bottomMargin() * 20));
+        if (bf.leftMargin()) body += QString("\\li%1").arg(qRound(bf.leftMargin() * 20));
+        if (bf.rightMargin()) body += QString("\\ri%1").arg(qRound(bf.rightMargin() * 20));
+        if (bf.textIndent()) body += QString("\\fi%1").arg(qRound(bf.textIndent() * 20));
+        if (bf.lineHeightType() == QTextBlockFormat::ProportionalHeight && bf.lineHeight() != 100)
+            body += QString("\\sl%1\\slmult1").arg(qRound(bf.lineHeight() / 100 * 240));
         body += "\\partightenfactor0\n";
         for (auto it = b.begin(); !it.atEnd(); ++it) {
             QTextFragment fr = it.fragment();
@@ -336,7 +342,14 @@ QByteArray fromDocument(const QTextDocument *doc)
             body += (f.fontItalic() && !ps.contains("Italic")) ? "\\i" : "\\i0";
             body += f.fontUnderline() ? "\\ul" : "\\ulnone";
             body += f.fontStrikeOut() ? "\\strike" : "\\strike0";
-            if (f.fontCapitalization() == QFont::AllUppercase) body += "\\caps";
+            body += f.fontCapitalization() == QFont::AllUppercase ? "\\caps" : "\\caps0";
+            // kerning/highlight persist across runs in RTF, so reset them once they were used
+            const double kern = f.fontLetterSpacingType() == QFont::AbsoluteSpacing ? f.fontLetterSpacing() : 0;
+            if (kern != 0 || kernUsed) body += QString("\\expndtw%1").arg(qRound(kern * 20));
+            kernUsed |= kern != 0;
+            const bool hl = f.background().style() != Qt::NoBrush && f.background().color().alpha();
+            if (hl || hlUsed) body += QString("\\cb%1").arg(hl ? colorIdx(f.background().color()) : 0);
+            hlUsed |= hl;
             QColor fg = f.foreground().color();
             body += QString("\\cf%1").arg(colorIdx(fg));
             if (f.textOutline().style() != Qt::NoPen && f.fontPointSize() > 0) {

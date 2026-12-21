@@ -69,6 +69,10 @@ public:
     Q_INVOKABLE void setPlaylistItemArrangement(int index, const QString &arrangementUuid);
     Q_INVOKABLE bool importPlaylistFile(const QString &file);
     Q_INVOKABLE bool savePlaylists();
+    // raw playlist tree access for LibraryOps (import/export, folders, templates)
+    rv::data::PlaylistDocument &playlistDocument() { return m_playlists; }
+    rv::data::Playlist *playlistNode(const QString &uuid) { return findPlaylist(uuid); }
+    void commitPlaylists() { playlistEdited(); }
 
     QString selectedPath() const { return m_selectedPath; }
     void setSelectedPath(const QString &p);

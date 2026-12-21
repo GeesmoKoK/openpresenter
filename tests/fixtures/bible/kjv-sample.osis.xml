@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="KJV" osisRefWork="Bible">
+    <header><work osisWork="KJV"><title>King James Version (OSIS sample)</title></work></header>
+    <div type="book" osisID="John">
+      <chapter osisID="John.3">
+        <verse osisID="John.3.16">For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.</verse>
+        <verse sID="John.3.17" osisID="John.3.17"/>For God sent not his Son into the world to condemn the world;<note>footnote</note> but that the world through him might be saved.<verse eID="John.3.17"/>
+      </chapter>
+    </div>
+  </osisText>
+</osis>

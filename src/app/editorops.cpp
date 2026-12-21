@@ -1,0 +1,1367 @@
+#include "editorops.h"
+#include "docstore.h"
+#include "renderer.h"
+#include "rtf.h"
+#include <QDateTime>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImageReader>
+#include <QPainter>
+#include <QQuickTextDocument>
+#include <QScreen>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QUrl>
+#include <numeric>
+
+using namespace rv::data;
+using GE = Graphics::Element;
+using Shape = Graphics::Path::Shape;
+
+namespace {
+
+QString localFile(const QString &s) { QUrl u(s); return u.isLocalFile() ? u.toLocalFile() : s; }
+bool isVideo(const QString &f)
+{
+    static const QStringList ext = {"mp4", "mov", "m4v", "avi", "mkv", "webm", "mpg", "mpeg", "wmv"};
+    return ext.contains(QFileInfo(f).suffix().toLower());
+}
+
+QRectF rectOf(const GE &e) { const auto &b = e.bounds(); return {b.origin().x(), b.origin().y(), b.size().width(), b.size().height()}; }
+void setRect(GE *e, const QRectF &r)
+{
+    auto *b = e->mutable_bounds();
+    b->mutable_origin()->set_x(r.x()); b->mutable_origin()->set_y(r.y());
+    b->mutable_size()->set_width(std::max(1.0, r.width())); b->mutable_size()->set_height(std::max(1.0, r.height()));
+}
+QByteArray rtfOf(const GE &e) { return QByteArray::fromStdString(e.text().rtf_data()); }
+
+QVariantMap shadowMap(const Graphics::Shadow &s, const QString &pre)
+{
+    QColor c = pro::color(s.color(), true);
+    return {{pre + "enable", s.enable()}, {pre + "color", c.isValid() ? c : QColor(Qt::black)}, {pre + "opacity", s.opacity()},
+            {pre + "angle", s.angle()}, {pre + "offset", s.offset()}, {pre + "radius", s.radius()}};
+}
+bool setShadow(Graphics::Shadow *s, const QString &k, const QVariant &v)
+{
+    if (k == "enable") s->set_enable(v.toBool());
+    else if (k == "color") pro::setColor(s->mutable_color(), v.value<QColor>());
+    else if (k == "opacity") s->set_opacity(v.toDouble());
+    else if (k == "angle") s->set_angle(v.toDouble());
+    else if (k == "offset") s->set_offset(v.toDouble());
+    else if (k == "radius") s->set_radius(v.toDouble());
+    else return false;
+    return true;
+}
+
+QVariantMap transitionMap(bool has, const Transition &t, const QString &pre)
+{
+    return {{pre + "enable", has}, {pre + "effect", has ? QString::fromStdString(t.effect().name()) : QString()},
+            {pre + "duration", has ? t.duration() : 1.0}};
+}
+// ponytail: render_id is our own effect id; the effect catalogue/parameters live in Advanced Transitions
+void setTransition(Transition *t, const QString &k, const QVariant &v)
+{
+    if (k == "effect") {
+        t->mutable_effect()->set_name(v.toString().toStdString());
+        t->mutable_effect()->set_render_id(v.toString().toLower().remove(' ').toStdString());
+        t->mutable_effect()->set_enabled(true);
+        if (!t->effect().has_uuid()) pro::newUuid(t->mutable_effect()->mutable_uuid());
+    } else if (k == "duration") t->set_duration(v.toDouble());
+}
+void initTransition(Transition *t) { t->set_duration(1); setTransition(t, "effect", QStringLiteral("Dissolve")); }
+
+Media::DrawingProperties *drawingOf(Media *m)
+{
+    switch (m->TypeProperties_case()) {
+    case Media::kVideo: return m->mutable_video()->mutable_drawing();
+    case Media::kLiveVideo: return m->mutable_live_video()->mutable_drawing();
+    case Media::kWebContent: return m->mutable_web_content()->mutable_drawing();
+    case Media::kHlsStream: return m->mutable_hls_stream()->mutable_drawing();
+    default: return m->mutable_image()->mutable_drawing();
+    }
+}
+const Media::DrawingProperties &drawingOf(const Media &m)
+{
+    switch (m.TypeProperties_case()) {
+    case Media::kVideo: return m.video().drawing();
+    case Media::kLiveVideo: return m.live_video().drawing();
+    case Media::kWebContent: return m.web_content().drawing();
+    case Media::kHlsStream: return m.hls_stream().drawing();
+    default: return m.image().drawing();
+    }
+}
+
+QString fillType(const Graphics::Fill &f)
+{
+    switch (f.FillType_case()) {
+    case Graphics::Fill::kGradient: return "gradient";
+    case Graphics::Fill::kMedia: return "media";
+    case Graphics::Fill::kBackgroundEffect: return f.backgroundeffect().has_backgroundinvert() ? "invert" : "blur";
+    default: return "color";
+    }
+}
+
+void newElementUuids(Slide::Element &se)
+{
+    pro::newUuid(se.mutable_element()->mutable_uuid());
+    se.clear_build_in();
+    se.clear_build_out();
+    if (se.element().fill().has_media()) pro::newUuid(se.mutable_element()->mutable_fill()->mutable_media()->mutable_uuid());
+}
+
+// Fragments of [s,e) with their format; collected first because setCharFormat invalidates iterators.
+template <class F> void eachFragment(QTextDocument *d, int s, int e, F fn)
+{
+    struct Piece { int a, z; QTextCharFormat f; };
+    QVector<Piece> pieces;
+    for (QTextBlock b = d->findBlock(s); b.isValid() && b.position() <= e; b = b.next())
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            QTextFragment fr = it.fragment();
+            int a = std::max(s, fr.position()), z = std::min(e, fr.position() + fr.length());
+            if (a < z) pieces.push_back({a, z, fr.charFormat()});
+        }
+    for (auto &p : pieces) {
+        fn(p.f);
+        QTextCursor c(d);
+        c.setPosition(p.a);
+        c.setPosition(p.z, QTextCursor::KeepAnchor);
+        c.setCharFormat(p.f);
+    }
+}
+
+const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "bold", "italic", "underline", "strike", "capsRtf", "color",
+                               "highlight", "kerning", "kerning.delta", "tstroke.enable", "tstroke.width", "tstroke.color"};
+const QStringList kBlockKeys = {"align", "lineMult", "spaceBefore", "spaceAfter", "firstIndent", "headIndent", "tailIndent"};
+
+} // namespace
+
+bool EditorOps::applyTextFormat(QTextDocument *d, int s, int e, const QString &key, const QVariant &v)
+{
+    if (s >= e) { s = 0; e = d->characterCount(); }
+    if (kCharKeys.contains(key)) {
+        eachFragment(d, s, e, [&](QTextCharFormat &f) {
+            const QString ps = f.property(rtf::PsFontName).toString();
+            if (key == "font.family") f.setFontFamilies(QStringList{v.toString()});
+            else if (key == "font.size") f.setFontPointSize(std::max(1.0, v.toDouble()));
+            else if (key == "font.grow") f.setFontPointSize(std::max(1.0, f.fontPointSize() + v.toDouble()));
+            else if (key == "bold") {
+                f.setFontWeight(v.toBool() ? QFont::Bold : QFont::Normal);
+                if (!v.toBool() && (ps.contains("Bold") || ps.contains("Black"))) f.clearProperty(rtf::PsFontName);
+            } else if (key == "italic") {
+                f.setFontItalic(v.toBool());
+                if (!v.toBool() && (ps.contains("Italic") || ps.contains("Oblique"))) f.clearProperty(rtf::PsFontName);
+            } else if (key == "underline") f.setFontUnderline(v.toBool());
+            else if (key == "strike") f.setFontStrikeOut(v.toBool());
+            else if (key == "capsRtf") f.setFontCapitalization(v.toBool() ? QFont::AllUppercase : QFont::MixedCase);
+            else if (key == "color") {
+                QColor c = v.value<QColor>();
+                f.setForeground(c);
+                if (f.textOutline().style() != Qt::NoPen) f.setForeground(c); // fill + stroke
+            } else if (key == "highlight") {
+                QColor c = v.value<QColor>();
+                if (c.alpha() == 0) f.clearBackground(); else f.setBackground(c);
+            } else if (key == "kerning" || key == "kerning.delta") {
+                f.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+                f.setFontLetterSpacing(key == "kerning" ? v.toDouble() : f.fontLetterSpacing() + v.toDouble());
+            } else if (key == "tstroke.enable") {
+                if (v.toBool()) f.setTextOutline(QPen(Qt::black, std::max(1.0, f.fontPointSize() * 0.03)));
+                else f.setTextOutline(Qt::NoPen);
+            } else if (key == "tstroke.width") {
+                QPen p = f.textOutline();
+                if (p.style() == Qt::NoPen) p = QPen(Qt::black);
+                p.setWidthF(v.toDouble());
+                f.setTextOutline(v.toDouble() > 0 ? p : QPen(Qt::NoPen));
+            } else if (key == "tstroke.color") {
+                QPen p = f.textOutline();
+                if (p.style() == Qt::NoPen) p = QPen(Qt::black, std::max(1.0, f.fontPointSize() * 0.03));
+                p.setColor(v.value<QColor>());
+                f.setTextOutline(p);
+            }
+        });
+        return true;
+    }
+    if (kBlockKeys.contains(key)) {
+        for (QTextBlock b = d->findBlock(s); b.isValid() && b.position() <= e; b = b.next()) {
+            QTextBlockFormat bf = b.blockFormat();
+            if (key == "align") {
+                static const Qt::Alignment al[] = {Qt::AlignLeft, Qt::AlignHCenter, Qt::AlignRight, Qt::AlignJustify};
+                bf.setAlignment(al[std::clamp(v.toInt(), 0, 3)]);
+            } else if (key == "lineMult") bf.setLineHeight(v.toDouble() * 100, QTextBlockFormat::ProportionalHeight);
+            else if (key == "spaceBefore") bf.setTopMargin(v.toDouble());
+            else if (key == "spaceAfter") bf.setBottomMargin(v.toDouble());
+            else if (key == "firstIndent") bf.setTextIndent(v.toDouble());
+            else if (key == "headIndent") bf.setLeftMargin(v.toDouble());
+            else if (key == "tailIndent") bf.setRightMargin(v.toDouble());
+            QTextCursor c(d);
+            c.setPosition(b.position());
+            c.setBlockFormat(bf);
+        }
+        return true;
+    }
+    return false;
+}
+
+EditorOps *EditorOps::instance()
+{
+    static EditorOps *s = new EditorOps;
+    return s;
+}
+
+EditorOps::EditorOps(QObject *parent) : QObject(parent)
+{
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(400);
+    connect(&m_saveTimer, &QTimer::timeout, this, &EditorOps::flush);
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_path) refresh(); });
+    connect(qGuiApp, &QGuiApplication::aboutToQuit, this, &EditorOps::flush);
+}
+
+qreal EditorOps::dpi() const
+{
+    auto *s = QGuiApplication::primaryScreen();
+    return s ? s->logicalDotsPerInchY() : 96;
+}
+
+void EditorOps::setPath(const QString &p)
+{
+    if (p == m_path) return;
+    endText(true);
+    flush();
+    m_path = p;
+    m_cue = -1;
+    m_sel.clear();
+    emit targetChanged();
+    emit selectionChanged();
+    refresh();
+}
+
+void EditorOps::setCue(int c)
+{
+    if (c == m_cue) return;
+    endText(true);
+    m_cue = c;
+    m_sel.clear();
+    emit targetChanged();
+    emit selectionChanged();
+    refresh();
+}
+
+void EditorOps::setSelection(const QVariantList &s)
+{
+    if (s == m_sel) return;
+    if (m_editIndex >= 0 && !s.contains(m_editIndex)) endText(true);
+    m_sel = s;
+    emit selectionChanged();
+    refresh();
+}
+
+Presentation *EditorOps::doc() const { return DocStore::instance()->get(m_path); }
+PresentationSlide *EditorOps::pslide() const
+{
+    auto *p = doc();
+    if (!p || m_cue < 0 || m_cue >= p->cues_size()) return nullptr;
+    return pro::mutableSlideOf(p->mutable_cues(m_cue));
+}
+Slide *EditorOps::slide() const { auto *ps = pslide(); return ps ? ps->mutable_base_slide() : nullptr; }
+
+QSizeF EditorOps::slideSize() const
+{
+    auto *s = slide();
+    return s ? render::slideSize(*s) : QSizeF(1920, 1080);
+}
+
+QList<int> EditorOps::selIdx() const
+{
+    QList<int> r;
+    auto *s = slide();
+    for (const auto &v : m_sel)
+        if (s && v.toInt() >= 0 && v.toInt() < s->elements_size()) r << v.toInt();
+    std::sort(r.begin(), r.end());
+    return r;
+}
+
+void EditorOps::snap(const QString &merge)
+{
+    auto *p = doc();
+    if (!p) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!merge.isEmpty() && merge == m_lastMerge && now - m_lastTime < 1500) { m_lastTime = now; return; }
+    m_lastMerge = merge;
+    m_lastTime = now;
+    Snap s{m_path, m_cue, {}};
+    p->SerializeToString(&s.data);
+    m_undo.push_back(std::move(s));
+    // ponytail: whole-document snapshots, 60 deep; switch to per-slide diffs if documents get huge
+    if (m_undo.size() > 60) m_undo.removeFirst();
+    m_redo.clear();
+    emit undoChanged();
+}
+
+void EditorOps::edited()
+{
+    m_pending.insert(m_path);
+    m_saveTimer.start();
+    refresh();
+    emit slideEdited(m_path);
+}
+
+void EditorOps::flush()
+{
+    m_saveTimer.stop();
+    const auto pending = m_pending;
+    m_pending.clear();
+    for (const QString &p : pending) {
+        DocStore::instance()->touch(p);
+        DocStore::instance()->save(p);
+    }
+}
+
+void EditorOps::undo()
+{
+    if (m_undo.isEmpty()) return;
+    endText(true);
+    Snap s = m_undo.takeLast();
+    auto *p = DocStore::instance()->get(s.path);
+    if (!p) return;
+    Snap cur{s.path, s.cue, {}};
+    p->SerializeToString(&cur.data);
+    m_redo.push_back(std::move(cur));
+    p->ParseFromString(s.data);
+    m_lastMerge.clear();
+    emit undoChanged();
+    if (s.path == m_path && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
+    m_pending.insert(s.path);
+    m_saveTimer.start();
+    refresh();
+    emit slideEdited(s.path);
+}
+
+void EditorOps::redo()
+{
+    if (m_redo.isEmpty()) return;
+    endText(true);
+    Snap s = m_redo.takeLast();
+    auto *p = DocStore::instance()->get(s.path);
+    if (!p) return;
+    Snap cur{s.path, s.cue, {}};
+    p->SerializeToString(&cur.data);
+    m_undo.push_back(std::move(cur));
+    p->ParseFromString(s.data);
+    m_lastMerge.clear();
+    emit undoChanged();
+    if (s.path == m_path && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
+    m_pending.insert(s.path);
+    m_saveTimer.start();
+    refresh();
+    emit slideEdited(s.path);
+}
+
+// ------------------------------------------------------------------ reading
+
+void EditorOps::refresh()
+{
+    m_elements.clear();
+    auto *s = slide();
+    if (s) {
+        for (int i = 0; i < s->elements_size(); ++i) {
+            const GE &e = s->elements(i).element();
+            QRectF r = rectOf(e);
+            bool hasText = e.has_text() && !rtf::toPlainText(rtfOf(e)).isEmpty();
+            QString kind = hasText ? "text" : e.fill().has_media() ? "media" : "shape";
+            bool overflow = false;
+            if (hasText && e.text().scale_behavior() == Graphics::Text::SCALE_BEHAVIOR_NONE) {
+                QTextDocument d;
+                rtf::toDocument(rtfOf(e), &d);
+                d.setDocumentMargin(0);
+                const auto &m = e.text().margins();
+                d.setTextWidth(std::max(1.0, r.width() - m.left() - m.right()));
+                overflow = d.size().height() > r.height() - m.top() - m.bottom() + 1;
+            }
+            m_elements << QVariantMap{{"x", r.x()}, {"y", r.y()}, {"w", r.width()}, {"h", r.height()}, {"rotation", e.rotation()},
+                                      {"name", QString::fromStdString(e.name())}, {"locked", e.locked()}, {"hidden", e.hidden()},
+                                      {"kind", kind}, {"overflow", overflow}, {"aspectLock", e.aspect_ratio_locked()}};
+        }
+    }
+    // drop selection entries that no longer exist
+    QVariantList sel;
+    for (const auto &v : m_sel) if (v.toInt() >= 0 && v.toInt() < m_elements.size()) sel << v;
+    if (sel != m_sel) { m_sel = sel; emit selectionChanged(); }
+    emit elementsChanged();
+
+    QVariantMap p;
+    auto idx = selIdx();
+    if (s && !idx.isEmpty()) p = elementProps(s->elements(idx.first()));
+    p["selected"] = idx.size();
+    if (auto *ps = pslide()) {
+        const Slide &b = ps->base_slide();
+        QSizeF sz = render::slideSize(b);
+        p["slide.bg.enable"] = b.draws_background_color();
+        p["slide.bg.color"] = b.has_background_color() ? pro::color(b.background_color()) : QColor(Qt::black);
+        p["slide.w"] = sz.width();
+        p["slide.h"] = sz.height();
+        p["slide.notes"] = rtf::toPlainText(QByteArray::fromStdString(ps->notes().rtf_data()));
+        QString label;
+        for (const auto &a : doc()->cues(m_cue).actions()) if (a.has_slide()) label = QString::fromStdString(a.label().text());
+        p["slide.label"] = label;
+        p.insert(transitionMap(ps->has_transition(), ps->transition(), "slide.trans."));
+        QVariantList guides;
+        for (const auto &g : b.guidelines())
+            guides << QVariantMap{{"vertical", g.orientation() == AlignmentGuide::GUIDELINE_ORIENTATION_VERTICAL}, {"location", g.location()}};
+        p["slide.guides"] = guides;
+        QVariantList order;
+        for (const auto &id : b.element_build_order())
+            for (const auto &se : b.elements()) {
+                const bool in = pro::uuid(se.build_in().uuid()) == pro::uuid(id), out = pro::uuid(se.build_out().uuid()) == pro::uuid(id);
+                if ((in && se.has_build_in()) || (out && se.has_build_out()))
+                    order << QVariantMap{{"name", QString::fromStdString(se.element().name())}, {"dir", in ? tr("In") : tr("Out")},
+                                         {"effect", QString::fromStdString((in ? se.build_in() : se.build_out()).transition().effect().name())}};
+            }
+        p["slide.buildOrder"] = order;
+    }
+    if (auto *d = doc()) {
+        p["pres.bg.enable"] = d->background().is_enabled();
+        p["pres.bg.color"] = d->background().has_color() ? pro::color(d->background().color()) : QColor(Qt::black);
+        p["pres.category"] = QString::fromStdString(d->category());
+        p["pres.notes"] = QString::fromStdString(d->notes());
+        const auto &c = d->ccli();
+        p["pres.ccli.author"] = QString::fromStdString(c.author());
+        p["pres.ccli.artist"] = QString::fromStdString(c.artist_credits());
+        p["pres.ccli.title"] = QString::fromStdString(c.song_title());
+        p["pres.ccli.publisher"] = QString::fromStdString(c.publisher());
+        p["pres.ccli.year"] = c.copyright_year();
+        p["pres.ccli.number"] = c.song_number();
+        p["pres.ccli.display"] = c.display();
+        p["pres.ccli.album"] = QString::fromStdString(c.album());
+        p["pres.key.original"] = QString::fromStdString(d->music().original_music_key());
+        p["pres.key.user"] = QString::fromStdString(d->music().user_music_key());
+        p["pres.dest"] = int(d->content_destination());
+        p["pres.duration"] = d->slide_show_duration();
+        p["pres.chordChart"] = pro::resolveUrl(d->chord_chart());
+        p.insert(transitionMap(d->has_transition(), d->transition(), "pres.trans."));
+        QSizeF sz(1920, 1080);
+        for (const auto &cue : d->cues()) if (auto *ps = pro::slideOf(cue)) { sz = render::slideSize(ps->base_slide()); break; }
+        p["pres.w"] = sz.width();
+        p["pres.h"] = sz.height();
+    }
+    m_props = p;
+    emit propsChanged();
+}
+
+QVariantMap EditorOps::elementProps(const Slide::Element &se) const
+{
+    const GE &e = se.element();
+    QRectF r = rectOf(e);
+    QVariantMap p{{"name", QString::fromStdString(e.name())}, {"x", r.x()}, {"y", r.y()}, {"w", r.width()}, {"h", r.height()},
+                  {"rotation", e.rotation()}, {"opacity", e.opacity() > 0 ? e.opacity() : 1.0}, {"locked", e.locked()},
+                  {"hidden", e.hidden()}, {"aspectLock", e.aspect_ratio_locked()}, {"flip", int(e.flipmode())}};
+    const auto &sh = e.path().shape();
+    p["shape"] = int(sh.type() == Shape::TYPE_UNKNOWN ? Shape::TYPE_RECTANGLE : sh.type());
+    p["roundness"] = sh.rounded_rectangle().roundness();
+    p["sides"] = sh.polygon().number_sides() ? sh.polygon().number_sides() : 6u;
+    p["points"] = sh.star().number_points() ? sh.star().number_points() : 5u;
+    p["inner"] = sh.star().inner_radius() > 0 ? sh.star().inner_radius() : 0.4;
+    // fill
+    const auto &f = e.fill();
+    p["fill.enable"] = f.enable();
+    p["fill.type"] = fillType(f);
+    p["fill.color"] = f.has_color() ? pro::color(f.color()) : QColor(Qt::white);
+    const auto &g = f.gradient();
+    p["grad.type"] = int(g.type());
+    p["grad.angle"] = g.angle();
+    p["grad.length"] = g.length() > 0 ? g.length() : 1.0;
+    p["grad.c0"] = g.stops_size() ? pro::color(g.stops(0).color()) : QColor(Qt::black);
+    p["grad.c1"] = g.stops_size() > 1 ? pro::color(g.stops(g.stops_size() - 1).color()) : QColor(Qt::white);
+    p["blur.amount"] = f.backgroundeffect().backgroundblur().blur_amount();
+    p["blur.saturation"] = f.backgroundeffect().backgroundblur().saturation();
+    const auto &dr = drawingOf(f.media());
+    p["media.file"] = f.has_media() ? pro::resolveUrl(f.media().url(), DocStore::instance()->mediaDirs()) : QString();
+    p["media.kind"] = f.media().has_video() ? "video" : f.media().has_live_video() ? "liveVideo" : f.media().has_web_content() ? "web" : "image";
+    p["media.web"] = QString::fromStdString(f.media().web_content().url().absolute_string());
+    p["media.input"] = f.media().live_video().live_video().live_video_index();
+    p["media.scale"] = int(dr.scale_behavior());
+    p["media.align"] = int(dr.scale_alignment());
+    p["media.flipH"] = dr.flipped_horizontally();
+    p["media.flipV"] = dr.flipped_vertically();
+    p["media.blur"] = dr.is_blurred();
+    p["media.rotation"] = int(dr.native_rotation());
+    p["media.crop"] = dr.crop_enable();
+    p["media.cropL"] = dr.crop_insets().left();
+    p["media.cropR"] = dr.crop_insets().right();
+    p["media.cropT"] = dr.crop_insets().top();
+    p["media.cropB"] = dr.crop_insets().bottom();
+    p["media.invert"] = dr.alpha_inverted();
+    // stroke / shadow / feather
+    const auto &st = e.stroke();
+    p["stroke.enable"] = st.enable();
+    p["stroke.style"] = int(st.style());
+    p["stroke.width"] = st.width();
+    p["stroke.color"] = st.has_color() ? pro::color(st.color()) : QColor(Qt::white);
+    p.insert(shadowMap(e.shadow(), "shadow."));
+    p["feather.enable"] = e.feather().enable();
+    p["feather.style"] = int(e.feather().style());
+    p["feather.radius"] = e.feather().radius();
+    // text (rich text from the RTF, the rest from Graphics.Text)
+    const auto &t = e.text();
+    p["hasText"] = e.has_text();
+    QTextDocument d;
+    rtf::toDocument(rtfOf(e), &d);
+    QTextCursor c(&d);
+    c.movePosition(QTextCursor::End);
+    QTextCharFormat cf = c.charFormat();
+    QTextBlockFormat bf = c.blockFormat();
+    const bool empty = d.isEmpty();
+    p["font.family"] = empty ? QString("Arial") : cf.fontFamilies().toStringList().value(0);
+    p["font.size"] = empty || cf.fontPointSize() <= 0 ? 72.0 : cf.fontPointSize();
+    p["bold"] = cf.fontWeight() >= QFont::Bold;
+    p["italic"] = cf.fontItalic();
+    p["underline"] = cf.fontUnderline();
+    p["strike"] = cf.fontStrikeOut();
+    p["capsRtf"] = cf.fontCapitalization() == QFont::AllUppercase;
+    p["color"] = empty ? QColor(Qt::white) : cf.foreground().color();
+    p["highlight"] = cf.background().style() == Qt::NoBrush ? QColor(Qt::transparent) : cf.background().color();
+    p["kerning"] = cf.fontLetterSpacingType() == QFont::AbsoluteSpacing ? cf.fontLetterSpacing() : 0.0;
+    p["tstroke.enable"] = cf.textOutline().style() != Qt::NoPen;
+    p["tstroke.width"] = cf.textOutline().style() != Qt::NoPen ? cf.textOutline().widthF() : 0.0;
+    p["tstroke.color"] = cf.textOutline().style() != Qt::NoPen ? cf.textOutline().color() : QColor(Qt::black);
+    Qt::Alignment a = bf.alignment();
+    p["align"] = (a & Qt::AlignHCenter) ? 1 : (a & Qt::AlignRight) ? 2 : (a & Qt::AlignJustify) ? 3 : 0;
+    p["lineMult"] = bf.lineHeightType() == QTextBlockFormat::ProportionalHeight ? bf.lineHeight() / 100.0 : 1.0;
+    p["spaceBefore"] = bf.topMargin();
+    p["spaceAfter"] = bf.bottomMargin();
+    p["firstIndent"] = bf.textIndent();
+    p["headIndent"] = bf.leftMargin();
+    p["tailIndent"] = bf.rightMargin();
+    const auto &at = t.attributes();
+    p["caps"] = int(at.capitalization());
+    p["superscript"] = at.superscript();
+    p["ligature"] = int(at.ligature_style());
+    p["ul.style"] = int(at.underline_style().style());
+    p["ul.pattern"] = int(at.underline_style().pattern());
+    p["ul.byWord"] = at.underline_style().by_word();
+    p["ul.color"] = at.has_underline_color() ? pro::color(at.underline_color()) : QColor(Qt::white);
+    p["st.style"] = int(at.strikethrough_style().style());
+    p["st.pattern"] = int(at.strikethrough_style().pattern());
+    p["st.color"] = at.has_strikethrough_color() ? pro::color(at.strikethrough_color()) : QColor(Qt::white);
+    const auto &para = at.paragraph_style();
+    p["lineSpacing"] = para.line_spacing();
+    p["minLine"] = para.minimum_line_height();
+    p["maxLine"] = para.maximum_line_height();
+    p["tabInterval"] = para.default_tab_interval();
+    p["list.enable"] = para.text_list().is_enabled();
+    p["list.type"] = int(para.text_list().number_type());
+    p["list.prefix"] = QString::fromStdString(para.text_list().prefix());
+    p["list.suffix"] = QString::fromStdString(para.text_list().postfix());
+    p["list.start"] = para.text_list().starting_number();
+    int fc = at.fill_case();
+    p["tfill.type"] = fc == Graphics::Text::Attributes::kTextGradientFill ? "gradient" : fc == Graphics::Text::Attributes::kCutOutFill ? "cutout"
+                    : fc == Graphics::Text::Attributes::kMediaFill ? "media"
+                    : fc == Graphics::Text::Attributes::kBackgroundEffect ? (at.background_effect().has_backgroundinvert() ? "invert" : "blur") : "color";
+    p["tgrad.c0"] = at.text_gradient_fill().gradient().stops_size() ? pro::color(at.text_gradient_fill().gradient().stops(0).color()) : QColor(Qt::white);
+    p["tgrad.c1"] = at.text_gradient_fill().gradient().stops_size() > 1 ? pro::color(at.text_gradient_fill().gradient().stops(1).color()) : QColor(Qt::black);
+    p["tgrad.angle"] = at.text_gradient_fill().gradient().angle();
+    p["tgrad.stretch"] = at.text_gradient_fill().stretch_to_document_bounds();
+    p["valign"] = int(t.vertical_alignment());
+    p["scale"] = int(t.scale_behavior());
+    p["ml"] = t.margins().left();
+    p["mr"] = t.margins().right();
+    p["mt"] = t.margins().top();
+    p["mb"] = t.margins().bottom();
+    p["transform"] = int(t.transform());
+    p["delim"] = QString::fromStdString(t.transformdelimiter());
+    p.insert(shadowMap(t.shadow(), "tshadow."));
+    p["chord.enable"] = t.chord_pro().enabled();
+    p["chord.notation"] = int(t.chord_pro().notation());
+    p["chord.color"] = t.chord_pro().has_color() ? pro::color(t.chord_pro().color()) : QColor(Qt::white);
+    const auto &lm = e.text_line_mask();
+    p["lmask.enable"] = lm.enabled();
+    p["lmask.style"] = int(lm.mask_style());
+    p["lmask.height"] = lm.height_offset();
+    p["lmask.vertical"] = lm.vertical_offset();
+    p["lmask.width"] = lm.width_offset();
+    p["lmask.horizontal"] = lm.horizontal_offset();
+    // Slide.Element
+    const auto &sc = se.text_scroller();
+    p["scroll.enable"] = sc.should_scroll();
+    p["scroll.rate"] = sc.scroll_rate();
+    p["scroll.repeat"] = sc.should_repeat();
+    p["scroll.distance"] = sc.repeat_distance();
+    p["scroll.dir"] = int(sc.scrolling_direction());
+    p["scroll.offscreen"] = sc.starts_off_screen();
+    p["scroll.fadeL"] = sc.fade_left();
+    p["scroll.fadeR"] = sc.fade_right();
+    for (auto [pre, has, b] : {std::tuple{QStringLiteral("buildIn."), se.has_build_in(), &se.build_in()},
+                               std::tuple{QStringLiteral("buildOut."), se.has_build_out(), &se.build_out()}}) {
+        p[pre + "enable"] = has;
+        p[pre + "effect"] = QString::fromStdString(b->transition().effect().name());
+        p[pre + "duration"] = has ? b->transition().duration() : 1.0;
+        p[pre + "start"] = int(b->start());
+        p[pre + "delay"] = b->delaytime();
+    }
+    p["reveal"] = int(se.reveal_type());
+    p["revealFrom"] = se.reveal_from_index();
+    QString ticker;
+    for (const auto &dl : se.data_links()) if (dl.has_ticker()) ticker = QString::fromStdString(dl.ticker().text_type().text());
+    p["ticker"] = ticker;
+    return p;
+}
+
+// ------------------------------------------------------------------ writing
+
+void EditorOps::setProp(const QString &key, const QVariant &value)
+{
+    if (key.startsWith("slide.")) { if (!slide()) return; snap(key); setSlideProp(key.mid(6), value); edited(); return; }
+    if (key.startsWith("pres.")) { if (!doc()) return; snap(key); setPresProp(key.mid(5), value); edited(); return; }
+    if (m_editDoc && m_editIndex >= 0 && (kCharKeys.contains(key) || kBlockKeys.contains(key))) {
+        applyTextFormat(m_editDoc->textDocument(), m_selStart, m_selEnd, key, value);
+        return;
+    }
+    auto *s = slide();
+    auto idx = selIdx();
+    if (!s || idx.isEmpty()) return;
+    snap(key + QString::number(m_cue));
+    for (int i : idx) setElementProp(*s, *s->mutable_elements(i), key, value);
+    edited();
+}
+
+void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, const QVariant &v)
+{
+    GE &e = *se.mutable_element();
+    QRectF r = rectOf(e);
+    // geometry & transform
+    if (k == "name") e.set_name(v.toString().toStdString());
+    else if (k == "x") { r.moveLeft(v.toDouble()); setRect(&e, r); }
+    else if (k == "y") { r.moveTop(v.toDouble()); setRect(&e, r); }
+    else if (k == "w") { double nw = v.toDouble(); if (e.aspect_ratio_locked() && r.width() > 0) r.setHeight(r.height() * nw / r.width()); r.setWidth(nw); setRect(&e, r); }
+    else if (k == "h") { double nh = v.toDouble(); if (e.aspect_ratio_locked() && r.height() > 0) r.setWidth(r.width() * nh / r.height()); r.setHeight(nh); setRect(&e, r); }
+    else if (k == "rotation") e.set_rotation(v.toDouble());
+    else if (k == "opacity") e.set_opacity(std::max(0.001, v.toDouble())); // 0 reads as "unset" in PP files
+    else if (k == "locked") e.set_locked(v.toBool());
+    else if (k == "hidden") e.set_hidden(v.toBool());
+    else if (k == "aspectLock") e.set_aspect_ratio_locked(v.toBool());
+    else if (k == "flip") e.set_flipmode(GE::FlipMode(std::clamp(v.toInt(), 0, 3)));
+    // shape
+    else if (k == "shape") {
+        auto *sh = e.mutable_path()->mutable_shape();
+        sh->set_type(Shape::Type(v.toInt()));
+        if (v.toInt() == Shape::TYPE_ROUNDED_RECTANGLE && !sh->has_rounded_rectangle()) sh->mutable_rounded_rectangle()->set_roundness(0.2);
+        if (v.toInt() == Shape::TYPE_POLYGON && !sh->has_polygon()) sh->mutable_polygon()->set_number_sides(6);
+        if (v.toInt() == Shape::TYPE_STAR && !sh->has_star()) { sh->mutable_star()->set_number_points(5); sh->mutable_star()->set_inner_radius(0.4); }
+        if ((v.toInt() == Shape::TYPE_RIGHT_ARROW || v.toInt() == Shape::TYPE_DOUBLE_ARROW) && !sh->has_arrow()) {
+            sh->mutable_arrow()->mutable_corner()->set_x(0.6); sh->mutable_arrow()->mutable_corner()->set_y(0.25);
+        }
+    }
+    else if (k == "roundness") e.mutable_path()->mutable_shape()->mutable_rounded_rectangle()->set_roundness(v.toDouble());
+    else if (k == "sides") e.mutable_path()->mutable_shape()->mutable_polygon()->set_number_sides(std::clamp(v.toInt(), 3, 64));
+    else if (k == "points") e.mutable_path()->mutable_shape()->mutable_star()->set_number_points(std::clamp(v.toInt(), 3, 64));
+    else if (k == "inner") e.mutable_path()->mutable_shape()->mutable_star()->set_inner_radius(v.toDouble());
+    // fill
+    else if (k == "fill.enable") e.mutable_fill()->set_enable(v.toBool());
+    else if (k == "fill.type") {
+        auto *f = e.mutable_fill();
+        f->set_enable(true);
+        const QString t = v.toString();
+        if (t == "color" && !f->has_color()) pro::setColor(f->mutable_color(), Qt::white);
+        else if (t == "gradient" && !f->has_gradient()) {
+            for (auto [c, pos] : {std::pair{QColor(Qt::black), 0.0}, {QColor(Qt::white), 1.0}}) {
+                auto *st = f->mutable_gradient()->add_stops();
+                pro::setColor(st->mutable_color(), c); st->set_position(pos); st->set_blend_point(0.5);
+            }
+            f->mutable_gradient()->set_length(1);
+        } else if (t == "media" && !f->has_media()) pro::newUuid(f->mutable_media()->mutable_uuid());
+        else if (t == "blur") f->mutable_backgroundeffect()->mutable_backgroundblur()->set_blur_amount(f->backgroundeffect().backgroundblur().blur_amount() > 0 ? f->backgroundeffect().backgroundblur().blur_amount() : 0.5);
+        else if (t == "invert") f->mutable_backgroundeffect()->mutable_backgroundinvert();
+    }
+    else if (k == "fill.color") { e.mutable_fill()->set_enable(true); pro::setColor(e.mutable_fill()->mutable_color(), v.value<QColor>()); }
+    else if (k.startsWith("grad.")) {
+        auto *g = e.mutable_fill()->mutable_gradient();
+        if (k == "grad.type") g->set_type(Graphics::Gradient::Type(v.toInt()));
+        else if (k == "grad.angle") g->set_angle(v.toDouble());
+        else if (k == "grad.length") g->set_length(v.toDouble());
+        else if (k == "grad.c0" || k == "grad.c1") {
+            while (g->stops_size() < 2) { auto *st = g->add_stops(); st->set_position(g->stops_size() - 1); st->set_blend_point(0.5); }
+            pro::setColor(g->mutable_stops(k == "grad.c0" ? 0 : g->stops_size() - 1)->mutable_color(), v.value<QColor>());
+        }
+    }
+    else if (k == "blur.amount") e.mutable_fill()->mutable_backgroundeffect()->mutable_backgroundblur()->set_blur_amount(v.toDouble());
+    else if (k == "blur.saturation") e.mutable_fill()->mutable_backgroundeffect()->mutable_backgroundblur()->set_saturation(v.toDouble());
+    else if (k.startsWith("media.")) {
+        auto *m = e.mutable_fill()->mutable_media();
+        if (k == "media.file") {
+            const QString file = localFile(v.toString());
+            const bool video = isVideo(file);
+            if (video && !m->has_video()) m->mutable_video();
+            if (!video && !m->has_image()) m->mutable_image();
+            pro::setFileUrl(m->mutable_url(), file);
+            pro::newUuid(m->mutable_uuid());
+            e.mutable_fill()->set_enable(true);
+        } else if (k == "media.web") {
+            auto *w = m->mutable_web_content();
+            w->mutable_url()->set_absolute_string(v.toString().toStdString());
+            *m->mutable_url() = w->url();
+        } else if (k == "media.input") m->mutable_live_video()->mutable_live_video()->set_live_video_index(v.toInt());
+        else {
+            auto *d = drawingOf(m);
+            if (k == "media.scale") d->set_scale_behavior(Media::ScaleBehavior(v.toInt()));
+            else if (k == "media.align") d->set_scale_alignment(Media::ScaleAlignment(v.toInt()));
+            else if (k == "media.flipH") d->set_flipped_horizontally(v.toBool());
+            else if (k == "media.flipV") d->set_flipped_vertically(v.toBool());
+            else if (k == "media.blur") d->set_is_blurred(v.toBool());
+            else if (k == "media.rotation") d->set_native_rotation(Media::DrawingProperties::NativeRotationType(v.toInt()));
+            else if (k == "media.crop") d->set_crop_enable(v.toBool());
+            else if (k == "media.cropL") d->mutable_crop_insets()->set_left(v.toDouble());
+            else if (k == "media.cropR") d->mutable_crop_insets()->set_right(v.toDouble());
+            else if (k == "media.cropT") d->mutable_crop_insets()->set_top(v.toDouble());
+            else if (k == "media.cropB") d->mutable_crop_insets()->set_bottom(v.toDouble());
+            else if (k == "media.invert") d->set_alpha_inverted(v.toBool());
+        }
+    }
+    // stroke / shadow / feather
+    else if (k == "stroke.enable") { e.mutable_stroke()->set_enable(v.toBool()); if (v.toBool() && e.stroke().width() <= 0) e.mutable_stroke()->set_width(3); }
+    else if (k == "stroke.style") e.mutable_stroke()->set_style(Graphics::Stroke::Style(v.toInt()));
+    else if (k == "stroke.width") e.mutable_stroke()->set_width(v.toDouble());
+    else if (k == "stroke.color") pro::setColor(e.mutable_stroke()->mutable_color(), v.value<QColor>());
+    else if (k.startsWith("shadow.")) setShadow(e.mutable_shadow(), k.mid(7), v);
+    else if (k == "feather.enable") e.mutable_feather()->set_enable(v.toBool());
+    else if (k == "feather.style") e.mutable_feather()->set_style(Graphics::Feather::Style(v.toInt()));
+    else if (k == "feather.radius") e.mutable_feather()->set_radius(v.toDouble());
+    // rich text (RTF) + mirrored default attributes
+    else if (kCharKeys.contains(k) || kBlockKeys.contains(k)) {
+        auto *t = e.mutable_text();
+        QTextDocument d;
+        rtf::toDocument(rtfOf(e), &d);
+        if (d.isEmpty()) return;
+        applyTextFormat(&d, 0, d.characterCount(), k, v);
+        t->set_rtf_data(rtf::fromDocument(&d).toStdString());
+        auto *at = t->mutable_attributes();
+        if (k == "font.family") { at->mutable_font()->set_family(v.toString().toStdString()); at->mutable_font()->set_name(v.toString().toStdString()); }
+        else if (k == "font.size") at->mutable_font()->set_size(v.toDouble());
+        else if (k == "bold") at->mutable_font()->set_bold(v.toBool());
+        else if (k == "italic") at->mutable_font()->set_italic(v.toBool());
+        else if (k == "color") pro::setColor(at->mutable_text_solid_fill(), v.value<QColor>());
+        else if (k == "kerning") at->set_kerning(v.toDouble());
+        else if (k == "highlight") pro::setColor(at->mutable_background_color(), v.value<QColor>());
+        else if (k == "tstroke.width") at->set_stroke_width(v.toDouble());
+        else if (k == "tstroke.color") pro::setColor(at->mutable_stroke_color(), v.value<QColor>());
+        else if (k == "align") {
+            static const Graphics::Text::Attributes::Alignment al[] = {Graphics::Text::Attributes::ALIGNMENT_LEFT, Graphics::Text::Attributes::ALIGNMENT_CENTER,
+                                                                      Graphics::Text::Attributes::ALIGNMENT_RIGHT, Graphics::Text::Attributes::ALIGNMENT_JUSTIFIED};
+            at->mutable_paragraph_style()->set_alignment(al[std::clamp(v.toInt(), 0, 3)]);
+        } else if (k == "lineMult") at->mutable_paragraph_style()->set_line_height_multiple(v.toDouble());
+        else if (k == "spaceBefore") at->mutable_paragraph_style()->set_paragraph_spacing_before(v.toDouble());
+        else if (k == "spaceAfter") at->mutable_paragraph_style()->set_paragraph_spacing(v.toDouble());
+        else if (k == "firstIndent") at->mutable_paragraph_style()->set_first_line_head_indent(v.toDouble());
+        else if (k == "headIndent") at->mutable_paragraph_style()->set_head_indent(v.toDouble());
+        else if (k == "tailIndent") at->mutable_paragraph_style()->set_tail_indent(v.toDouble());
+    }
+    // Graphics.Text attributes the RTF can't carry
+    else if (k == "caps") {
+        e.mutable_text()->mutable_attributes()->set_capitalization(Graphics::Text::Attributes::Capitalization(v.toInt()));
+        setElementProp(s, se, "capsRtf", v.toInt() == Graphics::Text::Attributes::CAPITALIZATION_ALL_CAPS);
+    }
+    else if (k == "superscript") e.mutable_text()->mutable_attributes()->set_superscript(v.toInt());
+    else if (k == "ligature") e.mutable_text()->mutable_attributes()->set_ligature_style(Graphics::Text::Attributes::LigatureStyle(v.toInt()));
+    else if (k.startsWith("ul.") || k.startsWith("st.")) {
+        auto *at = e.mutable_text()->mutable_attributes();
+        const bool ul = k.startsWith("ul.");
+        auto *u = ul ? at->mutable_underline_style() : at->mutable_strikethrough_style();
+        const QString f = k.mid(3);
+        if (f == "style") {
+            u->set_style(Graphics::Text::Attributes::Underline::Style(v.toInt()));
+            setElementProp(s, se, ul ? "underline" : "strike", v.toInt() != 0);
+        } else if (f == "pattern") u->set_pattern(Graphics::Text::Attributes::Underline::Pattern(v.toInt()));
+        else if (f == "byWord") u->set_by_word(v.toBool());
+        else if (f == "color") pro::setColor(ul ? at->mutable_underline_color() : at->mutable_strikethrough_color(), v.value<QColor>());
+    }
+    else if (k == "lineSpacing") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_line_spacing(v.toDouble());
+    else if (k == "minLine") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_minimum_line_height(v.toDouble());
+    else if (k == "maxLine") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_maximum_line_height(v.toDouble());
+    else if (k == "tabInterval") e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->set_default_tab_interval(v.toDouble());
+    else if (k.startsWith("list.")) {
+        auto *l = e.mutable_text()->mutable_attributes()->mutable_paragraph_style()->mutable_text_list();
+        if (k == "list.enable") l->set_is_enabled(v.toBool());
+        else if (k == "list.type") l->set_number_type(Graphics::Text::Attributes::Paragraph::TextList::NumberType(v.toInt()));
+        else if (k == "list.prefix") l->set_prefix(v.toString().toStdString());
+        else if (k == "list.suffix") l->set_postfix(v.toString().toStdString());
+        else if (k == "list.start") l->set_starting_number(v.toInt());
+    }
+    else if (k == "tfill.type") {
+        auto *at = e.mutable_text()->mutable_attributes();
+        const QString t = v.toString();
+        if (t == "color") {
+            QTextDocument d;
+            rtf::toDocument(rtfOf(e), &d);
+            QTextCursor c(&d);
+            c.movePosition(QTextCursor::End);
+            pro::setColor(at->mutable_text_solid_fill(), d.isEmpty() ? QColor(Qt::white) : c.charFormat().foreground().color());
+        }
+        else if (t == "gradient" && !at->has_text_gradient_fill()) {
+            for (auto [c, pos] : {std::pair{QColor(Qt::white), 0.0}, {QColor(Qt::gray), 1.0}}) {
+                auto *st = at->mutable_text_gradient_fill()->mutable_gradient()->add_stops();
+                pro::setColor(st->mutable_color(), c); st->set_position(pos); st->set_blend_point(0.5);
+            }
+        } else if (t == "cutout") at->mutable_cut_out_fill();
+        else if (t == "media") at->mutable_media_fill();
+        else if (t == "blur") at->mutable_background_effect()->mutable_backgroundblur()->set_blur_amount(0.5);
+        else if (t == "invert") at->mutable_background_effect()->mutable_backgroundinvert();
+    }
+    else if (k.startsWith("tgrad.")) {
+        auto *gf = e.mutable_text()->mutable_attributes()->mutable_text_gradient_fill();
+        auto *g = gf->mutable_gradient();
+        while (g->stops_size() < 2) { auto *st = g->add_stops(); st->set_position(g->stops_size() - 1); }
+        if (k == "tgrad.c0") pro::setColor(g->mutable_stops(0)->mutable_color(), v.value<QColor>());
+        else if (k == "tgrad.c1") pro::setColor(g->mutable_stops(1)->mutable_color(), v.value<QColor>());
+        else if (k == "tgrad.angle") g->set_angle(v.toDouble());
+        else if (k == "tgrad.stretch") gf->set_stretch_to_document_bounds(v.toBool());
+    }
+    else if (k == "valign") e.mutable_text()->set_vertical_alignment(Graphics::Text::VerticalAlignment(v.toInt()));
+    else if (k == "scale") e.mutable_text()->set_scale_behavior(Graphics::Text::ScaleBehavior(v.toInt()));
+    else if (k == "ml") e.mutable_text()->mutable_margins()->set_left(v.toDouble());
+    else if (k == "mr") e.mutable_text()->mutable_margins()->set_right(v.toDouble());
+    else if (k == "mt") e.mutable_text()->mutable_margins()->set_top(v.toDouble());
+    else if (k == "mb") e.mutable_text()->mutable_margins()->set_bottom(v.toDouble());
+    else if (k == "transform") e.mutable_text()->set_transform(Graphics::Text::Transform(v.toInt()));
+    else if (k == "delim") e.mutable_text()->set_transformdelimiter(v.toString().toStdString());
+    else if (k.startsWith("tshadow.")) setShadow(e.mutable_text()->mutable_shadow(), k.mid(8), v);
+    else if (k == "chord.enable") e.mutable_text()->mutable_chord_pro()->set_enabled(v.toBool());
+    else if (k == "chord.notation") e.mutable_text()->mutable_chord_pro()->set_notation(Graphics::Text::ChordPro::Notation(v.toInt()));
+    else if (k == "chord.color") pro::setColor(e.mutable_text()->mutable_chord_pro()->mutable_color(), v.value<QColor>());
+    else if (k.startsWith("lmask.")) {
+        auto *lm = e.mutable_text_line_mask();
+        if (k == "lmask.enable") lm->set_enabled(v.toBool());
+        else if (k == "lmask.style") lm->set_mask_style(Graphics::Text::LineFillMask::LineMaskStyle(v.toInt()));
+        else if (k == "lmask.height") lm->set_height_offset(v.toDouble());
+        else if (k == "lmask.vertical") lm->set_vertical_offset(v.toDouble());
+        else if (k == "lmask.width") lm->set_width_offset(v.toDouble());
+        else if (k == "lmask.horizontal") lm->set_horizontal_offset(v.toDouble());
+    }
+    else if (k.startsWith("scroll.")) {
+        auto *sc = se.mutable_text_scroller();
+        if (k == "scroll.enable") { sc->set_should_scroll(v.toBool()); if (sc->scroll_rate() <= 0) sc->set_scroll_rate(0.5); }
+        else if (k == "scroll.rate") sc->set_scroll_rate(v.toDouble());
+        else if (k == "scroll.repeat") sc->set_should_repeat(v.toBool());
+        else if (k == "scroll.distance") sc->set_repeat_distance(v.toDouble());
+        else if (k == "scroll.dir") sc->set_scrolling_direction(Slide::Element::TextScroller::Direction(v.toInt()));
+        else if (k == "scroll.offscreen") sc->set_starts_off_screen(v.toBool());
+        else if (k == "scroll.fadeL") sc->set_fade_left(v.toDouble());
+        else if (k == "scroll.fadeR") sc->set_fade_right(v.toDouble());
+    }
+    else if (k == "ticker") {
+        for (auto &dl : *se.mutable_data_links()) if (dl.has_ticker()) dl.mutable_ticker()->mutable_text_type()->set_text(v.toString().toStdString());
+        auto *t = e.mutable_text();
+        t->set_rtf_data(rtf::replaceText(rtfOf(e), v.toString()).toStdString());
+    }
+    // builds
+    else if (k.startsWith("buildIn.") || k.startsWith("buildOut.")) {
+        const bool in = k.startsWith("buildIn.");
+        const QString f = k.mid(in ? 8 : 9);
+        auto *order = s.mutable_element_build_order();
+        if (f == "enable") {
+            const bool has = in ? se.has_build_in() : se.has_build_out();
+            if (v.toBool() && !has) {
+                auto *b = in ? se.mutable_build_in() : se.mutable_build_out();
+                pro::newUuid(b->mutable_uuid());
+                *b->mutable_elementuuid() = e.uuid();
+                initTransition(b->mutable_transition());
+                *order->Add() = b->uuid();
+            } else if (!v.toBool() && has) {
+                const QString id = pro::uuid((in ? se.build_in() : se.build_out()).uuid());
+                for (int i = order->size() - 1; i >= 0; --i) if (pro::uuid(order->Get(i)) == id) order->DeleteSubrange(i, 1);
+                in ? se.clear_build_in() : se.clear_build_out();
+            }
+            return;
+        }
+        if (!(in ? se.has_build_in() : se.has_build_out())) setElementProp(s, se, (in ? "buildIn." : "buildOut.") + QString("enable"), true);
+        auto *b = in ? se.mutable_build_in() : se.mutable_build_out();
+        if (f == "effect" || f == "duration") setTransition(b->mutable_transition(), f, v);
+        else if (f == "start") b->set_start(Slide::Element::Build::Start(v.toInt()));
+        else if (f == "delay") b->set_delaytime(v.toDouble());
+    }
+    else if (k == "reveal") se.set_reveal_type(Slide::Element::TextRevealType(v.toInt()));
+    else if (k == "revealFrom") se.set_reveal_from_index(v.toUInt());
+}
+
+void EditorOps::setSlideProp(const QString &k, const QVariant &v)
+{
+    auto *ps = pslide();
+    Slide *s = ps->mutable_base_slide();
+    if (k == "bg.enable") s->set_draws_background_color(v.toBool());
+    else if (k == "bg.color") { s->set_draws_background_color(true); pro::setColor(s->mutable_background_color(), v.value<QColor>()); }
+    else if (k == "w") s->mutable_size()->set_width(std::max(16.0, v.toDouble()));
+    else if (k == "h") s->mutable_size()->set_height(std::max(16.0, v.toDouble()));
+    else if (k == "notes") ps->mutable_notes()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(ps->notes().rtf_data()), v.toString()).toStdString());
+    else if (k == "label") { for (auto &a : *doc()->mutable_cues(m_cue)->mutable_actions()) if (a.has_slide()) a.mutable_label()->set_text(v.toString().toStdString()); }
+    else if (k == "trans.enable") { if (v.toBool()) initTransition(ps->mutable_transition()); else ps->clear_transition(); }
+    else if (k.startsWith("trans.")) setTransition(ps->mutable_transition(), k.mid(6), v);
+}
+
+void EditorOps::setPresProp(const QString &k, const QVariant &v)
+{
+    auto *d = doc();
+    auto str = [&] { return v.toString().toStdString(); };
+    if (k == "bg.enable") d->mutable_background()->set_is_enabled(v.toBool());
+    else if (k == "bg.color") { d->mutable_background()->set_is_enabled(true); pro::setColor(d->mutable_background()->mutable_color(), v.value<QColor>()); }
+    else if (k == "category") d->set_category(str());
+    else if (k == "notes") d->set_notes(str());
+    else if (k == "ccli.author") d->mutable_ccli()->set_author(str());
+    else if (k == "ccli.artist") d->mutable_ccli()->set_artist_credits(str());
+    else if (k == "ccli.title") d->mutable_ccli()->set_song_title(str());
+    else if (k == "ccli.publisher") d->mutable_ccli()->set_publisher(str());
+    else if (k == "ccli.year") d->mutable_ccli()->set_copyright_year(v.toUInt());
+    else if (k == "ccli.number") d->mutable_ccli()->set_song_number(v.toUInt());
+    else if (k == "ccli.display") d->mutable_ccli()->set_display(v.toBool());
+    else if (k == "ccli.album") d->mutable_ccli()->set_album(str());
+    else if (k == "key.original") d->mutable_music()->set_original_music_key(str());
+    else if (k == "key.user") d->mutable_music()->set_user_music_key(str());
+    else if (k == "dest") d->set_content_destination(Action::ContentDestination(v.toInt()));
+    else if (k == "duration") d->set_slide_show_duration(v.toDouble());
+    else if (k == "chordChart") pro::setFileUrl(d->mutable_chord_chart(), localFile(v.toString()));
+    else if (k == "trans.enable") { if (v.toBool()) initTransition(d->mutable_transition()); else d->clear_transition(); }
+    else if (k.startsWith("trans.")) setTransition(d->mutable_transition(), k.mid(6), v);
+    else if (k == "size") {
+        const QSizeF sz = v.toSizeF();
+        for (auto &c : *d->mutable_cues())
+            if (auto *ps = pro::mutableSlideOf(&c)) {
+                ps->mutable_base_slide()->mutable_size()->set_width(sz.width());
+                ps->mutable_base_slide()->mutable_size()->set_height(sz.height());
+            }
+    }
+}
+
+void EditorOps::setGeometry(int i, double x, double y, double w, double h)
+{
+    auto *s = slide();
+    if (!s || i < 0 || i >= s->elements_size()) return;
+    snap("geometry");
+    setRect(s->mutable_elements(i)->mutable_element(), QRectF(x, y, w, h));
+    edited();
+}
+
+void EditorOps::setRotation(int i, double deg)
+{
+    auto *s = slide();
+    if (!s || i < 0 || i >= s->elements_size()) return;
+    snap("geometry");
+    s->mutable_elements(i)->mutable_element()->set_rotation(std::fmod(deg + 360.0, 360.0));
+    edited();
+}
+
+void EditorOps::nudge(double dx, double dy)
+{
+    auto *s = slide();
+    auto idx = selIdx();
+    if (!s || idx.isEmpty()) return;
+    snap("nudge");
+    for (int i : idx) {
+        GE *e = s->mutable_elements(i)->mutable_element();
+        if (!e->locked()) setRect(e, rectOf(*e).translated(dx, dy));
+    }
+    edited();
+}
+
+int EditorOps::addElement(const GE &e)
+{
+    auto *s = slide();
+    auto *se = s->add_elements();
+    *se->mutable_element() = e;
+    if (e.has_text()) se->set_info(Slide::Element::INFO_IS_TEXT_ELEMENT);
+    int i = s->elements_size() - 1;
+    m_sel = {i};
+    emit selectionChanged();
+    return i;
+}
+
+int EditorOps::insert(const QString &kind, const QVariant &arg)
+{
+    auto *s = slide();
+    if (!s) return -1;
+    snap();
+    const QSizeF sz = render::slideSize(*s);
+    GE e = pro::defaultTextElement(tr("Text"), sz.width(), sz.height());
+    if (kind == "text" || kind == "ticker") {
+        setRect(&e, QRectF(sz.width() * 0.25, sz.height() * 0.4, sz.width() * 0.5, sz.height() * 0.2));
+        e.mutable_stroke()->set_enable(false);
+        if (kind == "ticker") {
+            e.set_name(tr("Ticker").toStdString());
+            setRect(&e, QRectF(0, sz.height() * 0.85, sz.width(), sz.height() * 0.1));
+            e.mutable_text()->set_rtf_data(rtf::replaceText(rtfOf(e), tr("Ticker text")).toStdString());
+            int i = addElement(e);
+            auto *se = s->mutable_elements(i);
+            se->set_info(Slide::Element::INFO_IS_TEXT_ELEMENT | Slide::Element::INFO_IS_TEXT_TICKER);
+            auto *t = se->add_data_links()->mutable_ticker();
+            t->mutable_text_type()->set_text(tr("Ticker text").toStdString());
+            t->set_play_rate(0.5);
+            t->set_should_loop(true);
+            edited();
+            return i;
+        }
+        int i = addElement(e);
+        edited();
+        return i;
+    }
+    e.clear_text();
+    e.mutable_stroke()->set_enable(false);
+    auto *f = e.mutable_fill();
+    f->set_enable(true);
+    double w = sz.width() * 0.25, h = w;
+    if (kind == "shape") {
+        static const QStringList names = {"", "Rectangle", "Ellipse", "Isosceles Triangle", "Right Triangle", "Rhombus", "Star", "Polygon",
+                                          "Custom Shape", "Right Arrow", "Double Arrow", "Rounded Rectangle"};
+        const int type = std::clamp(arg.toInt(), 1, 11);
+        e.set_name(tr(qPrintable(names[type])).toStdString());
+        pro::setColor(f->mutable_color(), QColor(200, 200, 200));
+        if (type == Shape::TYPE_RIGHT_ARROW || type == Shape::TYPE_DOUBLE_ARROW) h = w / 2;
+    } else if (kind == "media") {
+        const QString file = localFile(arg.toString());
+        e.set_name(QFileInfo(file).completeBaseName().toStdString());
+        QSize natural = QImageReader(file).size();
+        if (natural.isValid() && natural.width() > 0) {
+            QSizeF fit = QSizeF(natural).scaled(sz * 0.6, Qt::KeepAspectRatio);
+            w = fit.width(); h = fit.height();
+        } else { w = sz.width() * 0.5; h = sz.height() * 0.5; }
+    } else if (kind == "web") {
+        e.set_name(tr("Web").toStdString());
+        w = sz.width() * 0.5; h = sz.height() * 0.5;
+    } else if (kind == "videoInput") {
+        e.set_name(tr("Video Input").toStdString());
+        w = sz.width() * 0.5; h = sz.height() * 0.5;
+        pro::newUuid(f->mutable_media()->mutable_uuid());
+        f->mutable_media()->mutable_live_video()->mutable_live_video()->set_live_video_index(arg.toInt());
+        drawingOf(f->mutable_media())->set_scale_behavior(Media::SCALE_BEHAVIOR_FILL);
+    } else return -1;
+    setRect(&e, QRectF((sz.width() - w) / 2, (sz.height() - h) / 2, w, h));
+    int i = addElement(e);
+    auto &se = *s->mutable_elements(i);
+    if (kind == "shape") setElementProp(*s, se, "shape", std::clamp(arg.toInt(), 1, 11));
+    else if (kind == "media") {
+        setElementProp(*s, se, "media.file", arg);
+        drawingOf(se.mutable_element()->mutable_fill()->mutable_media())->set_scale_behavior(Media::SCALE_BEHAVIOR_FIT);
+    } else if (kind == "web") {
+        pro::newUuid(se.mutable_element()->mutable_fill()->mutable_media()->mutable_uuid());
+        setElementProp(*s, se, "media.web", arg.toString().isEmpty() ? QStringLiteral("https://") : arg.toString());
+    }
+    edited();
+    return i;
+}
+
+void EditorOps::removeSelected()
+{
+    auto *s = slide();
+    auto idx = selIdx();
+    if (!s || idx.isEmpty()) return;
+    endText(false);
+    snap();
+    auto *order = s->mutable_element_build_order();
+    for (int k = idx.size() - 1; k >= 0; --k) {
+        const auto &se = s->elements(idx[k]);
+        QStringList ids{pro::uuid(se.build_in().uuid()), pro::uuid(se.build_out().uuid())};
+        for (int i = order->size() - 1; i >= 0; --i) if (ids.contains(pro::uuid(order->Get(i)))) order->DeleteSubrange(i, 1);
+        s->mutable_elements()->DeleteSubrange(idx[k], 1);
+    }
+    m_sel.clear();
+    emit selectionChanged();
+    edited();
+}
+
+void EditorOps::copySelected()
+{
+    auto *s = slide();
+    auto idx = selIdx();
+    if (!s || idx.isEmpty()) return;
+    m_clip.clear();
+    for (int i : idx) m_clip << s->elements(i).SerializeAsString();
+    emit clipboardChanged();
+}
+
+void EditorOps::paste()
+{
+    auto *s = slide();
+    if (!s || m_clip.isEmpty()) return;
+    snap();
+    QSet<QString> ids;
+    for (const auto &se : s->elements()) ids << pro::uuid(se.element().uuid());
+    QVariantList sel;
+    for (const auto &bytes : m_clip) {
+        Slide::Element se;
+        if (!se.ParseFromString(bytes)) continue;
+        if (ids.contains(pro::uuid(se.element().uuid()))) setRect(se.mutable_element(), rectOf(se.element()).translated(20, 20));
+        newElementUuids(se);
+        *s->add_elements() = se;
+        sel << s->elements_size() - 1;
+    }
+    m_sel = sel;
+    emit selectionChanged();
+    edited();
+}
+
+void EditorOps::duplicateSelected()
+{
+    const auto keep = m_clip;
+    copySelected();
+    paste();
+    m_clip = keep;
+    emit clipboardChanged();
+}
+
+void EditorOps::selectAll()
+{
+    QVariantList all;
+    for (int i = 0; i < m_elements.size(); ++i) all << i;
+    setSelection(all);
+}
+
+static void reorder(Slide *s, const QVector<int> &order)
+{
+    QVector<Slide::Element> copy;
+    for (int i : order) copy << s->elements(i);
+    for (int i = 0; i < copy.size(); ++i) s->mutable_elements(i)->Swap(&copy[i]);
+}
+
+void EditorOps::arrange(const QString &op)
+{
+    auto *s = slide();
+    auto idx = selIdx();
+    if (!s || idx.isEmpty()) return;
+    snap();
+    const int n = s->elements_size();
+    QVector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    QSet<int> sel(idx.begin(), idx.end());
+    if (op == "front" || op == "back") {
+        QVector<int> a, b;
+        for (int i : order) (sel.contains(i) ? a : b) << i;
+        order = op == "front" ? b + a : a + b;
+    } else if (op == "forward") {
+        for (int i = n - 2; i >= 0; --i) if (sel.contains(order[i]) && !sel.contains(order[i + 1])) std::swap(order[i], order[i + 1]);
+    } else if (op == "backward") {
+        for (int i = 1; i < n; ++i) if (sel.contains(order[i]) && !sel.contains(order[i - 1])) std::swap(order[i], order[i - 1]);
+    }
+    reorder(s, order);
+    QVariantList ns;
+    for (int i = 0; i < n; ++i) if (sel.contains(order[i])) ns << i;
+    m_sel = ns;
+    emit selectionChanged();
+    edited();
+}
+
+void EditorOps::moveElement(int from, int to)
+{
+    auto *s = slide();
+    if (!s || from == to || from < 0 || to < 0 || from >= s->elements_size() || to >= s->elements_size()) return;
+    snap();
+    QVector<int> order(s->elements_size());
+    std::iota(order.begin(), order.end(), 0);
+    order.move(from, to);
+    reorder(s, order);
+    m_sel = {to};
+    emit selectionChanged();
+    edited();
+}
+
+void EditorOps::align(const QString &op)
+{
+    auto *s = slide();
+    auto idx = selIdx();
+    if (!s || idx.isEmpty()) return;
+    snap();
+    QRectF box;
+    if (idx.size() == 1) box = QRectF(QPointF(), render::slideSize(*s));
+    else for (int i : idx) box |= rectOf(s->elements(i).element());
+    if (op == "distH" || op == "distV") {
+        if (idx.size() < 3) return;
+        const bool h = op == "distH";
+        std::sort(idx.begin(), idx.end(), [&](int a, int b) {
+            QRectF ra = rectOf(s->elements(a).element()), rb = rectOf(s->elements(b).element());
+            return h ? ra.left() < rb.left() : ra.top() < rb.top();
+        });
+        double total = 0;
+        for (int i : idx) total += h ? rectOf(s->elements(i).element()).width() : rectOf(s->elements(i).element()).height();
+        double gap = ((h ? box.width() : box.height()) - total) / (idx.size() - 1), pos = h ? box.left() : box.top();
+        for (int i : idx) {
+            GE *e = s->mutable_elements(i)->mutable_element();
+            QRectF r = rectOf(*e);
+            h ? r.moveLeft(pos) : r.moveTop(pos);
+            pos += (h ? r.width() : r.height()) + gap;
+            setRect(e, r);
+        }
+    } else {
+        for (int i : idx) {
+            GE *e = s->mutable_elements(i)->mutable_element();
+            if (e->locked()) continue;
+            QRectF r = rectOf(*e);
+            if (op == "left") r.moveLeft(box.left());
+            else if (op == "hcenter") r.moveLeft(box.center().x() - r.width() / 2);
+            else if (op == "right") r.moveRight(box.right());
+            else if (op == "top") r.moveTop(box.top());
+            else if (op == "vcenter") r.moveTop(box.center().y() - r.height() / 2);
+            else if (op == "bottom") r.moveBottom(box.bottom());
+            setRect(e, r);
+        }
+    }
+    edited();
+}
+
+void EditorOps::setElementFlag(int index, const QString &key, const QVariant &v)
+{
+    auto *s = slide();
+    if (!s || index < 0 || index >= s->elements_size()) return;
+    snap();
+    setElementProp(*s, *s->mutable_elements(index), key, v);
+    edited();
+}
+
+void EditorOps::fitTextHeight(int index)
+{
+    auto *s = slide();
+    if (!s || index < 0 || index >= s->elements_size()) return;
+    GE *e = s->mutable_elements(index)->mutable_element();
+    QTextDocument d;
+    rtf::toDocument(rtfOf(*e), &d);
+    d.setDocumentMargin(0);
+    const auto &m = e->text().margins();
+    QRectF r = rectOf(*e);
+    d.setTextWidth(std::max(1.0, r.width() - m.left() - m.right()));
+    snap();
+    r.setHeight(std::ceil(d.size().height() + m.top() + m.bottom()));
+    setRect(e, r);
+    edited();
+}
+
+void EditorOps::moveBuild(int from, int to)
+{
+    auto *s = slide();
+    if (!s) return;
+    auto *order = s->mutable_element_build_order();
+    if (from < 0 || to < 0 || from >= order->size() || to >= order->size() || from == to) return;
+    snap();
+    for (int i = from; i != to; i += (to > from ? 1 : -1)) order->SwapElements(i, i + (to > from ? 1 : -1));
+    edited();
+}
+
+void EditorOps::addGuide(bool vertical, double location)
+{
+    auto *s = slide();
+    if (!s) return;
+    snap();
+    auto *g = s->add_guidelines();
+    pro::newUuid(g->mutable_uuid());
+    g->set_orientation(vertical ? AlignmentGuide::GUIDELINE_ORIENTATION_VERTICAL : AlignmentGuide::GUIDELINE_ORIENTATION_HORIZONTAL);
+    g->set_location(location);
+    edited();
+}
+
+void EditorOps::removeGuide(int i)
+{
+    auto *s = slide();
+    if (!s || i < 0 || i >= s->guidelines_size()) return;
+    snap();
+    s->mutable_guidelines()->DeleteSubrange(i, 1);
+    edited();
+}
+
+// ------------------------------------------------------------------ on-canvas text editing
+
+void EditorOps::beginText(QQuickTextDocument *qd, int index)
+{
+    auto *s = slide();
+    if (!qd || !s || index < 0 || index >= s->elements_size()) return;
+    if (m_editIndex >= 0) endText(true);
+    QTextDocument src;
+    rtf::toDocument(rtfOf(s->elements(index).element()), &src);
+    // copied block by block: a fragment insert drops the first block's format and keeps the 72 dpi device out
+    QTextDocument *d = qd->textDocument();
+    d->clear();
+    d->setDocumentMargin(0);
+    QTextCursor c(d);
+    for (QTextBlock b = src.begin(); b.isValid(); b = b.next()) {
+        if (b != src.begin()) c.insertBlock(b.blockFormat(), b.charFormat());
+        else { c.setBlockFormat(b.blockFormat()); c.setBlockCharFormat(b.charFormat()); }
+        for (auto it = b.begin(); !it.atEnd(); ++it) c.insertText(it.fragment().text(), it.fragment().charFormat());
+    }
+    if (src.isEmpty()) {
+        QTextCharFormat f;
+        f.setFontFamilies(QStringList{"Arial"});
+        f.setFontPointSize(72);
+        f.setForeground(Qt::white);
+        c.setCharFormat(f);
+        QTextBlockFormat bf;
+        bf.setAlignment(Qt::AlignHCenter);
+        c.setBlockFormat(bf);
+    }
+    m_editDoc = qd;
+    m_editIndex = index;
+    m_selStart = m_selEnd = 0;
+    emit editingChanged();
+}
+
+void EditorOps::endText(bool commit)
+{
+    if (m_editIndex < 0) return;
+    const int index = m_editIndex;
+    m_editIndex = -1;
+    auto *s = slide();
+    if (commit && m_editDoc && s && index < s->elements_size()) {
+        QTextDocument *d = m_editDoc->textDocument();
+        eachFragment(d, 0, d->characterCount(), [](QTextCharFormat &f) {
+            if (f.fontPointSize() <= 0) f.setFontPointSize(72);
+            if (f.fontFamilies().toStringList().isEmpty()) f.setFontFamilies(QStringList{"Arial"});
+        });
+        const std::string data = rtf::fromDocument(d).toStdString();
+        GE *e = s->mutable_elements(index)->mutable_element();
+        if (data != e->text().rtf_data()) {
+            snap();
+            e->mutable_text()->set_rtf_data(data);
+            if (!e->text().has_margins() && e->text().vertical_alignment() == Graphics::Text::VERTICAL_ALIGNMENT_TOP)
+                e->mutable_text()->set_vertical_alignment(Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE);
+            edited();
+        }
+    }
+    m_editDoc = nullptr;
+    emit editingChanged();
+    refresh();
+}
+
+// ------------------------------------------------------------------ canvas painter
+
+EditorSlideView::EditorSlideView(QQuickItem *parent) : QQuickPaintedItem(parent)
+{
+    setAntialiasing(true);
+    auto *ops = EditorOps::instance();
+    connect(this, &EditorSlideView::changed, this, [this] { update(); });
+    connect(ops, &EditorOps::slideEdited, this, [this] { update(); });
+    connect(ops, &EditorOps::targetChanged, this, [this] { update(); });
+    connect(ops, &EditorOps::elementsChanged, this, [this] { update(); });
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this] { update(); });
+}
+
+void EditorSlideView::paint(QPainter *p)
+{
+    auto *ops = EditorOps::instance();
+    auto *store = DocStore::instance();
+    auto *doc = store->get(ops->path());
+    auto *ps = store->slide(ops->path(), ops->cue());
+    const QRectF r(0, 0, width(), height());
+    p->fillRect(r, Qt::black);
+    if (!ps) return;
+    const Slide &s = ps->base_slide();
+    if (doc->background().is_enabled() && doc->background().has_color()) p->fillRect(r, pro::color(doc->background().color()));
+    const QSizeF size = render::slideSize(s);
+    render::Context ctx = store->renderContext();
+    p->save();
+    p->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
+    p->scale(width() / size.width(), height() / size.height());
+    p->setClipRect(QRectF(QPointF(), size));
+    if (s.draws_background_color()) p->fillRect(QRectF(QPointF(), size), pro::color(s.background_color()));
+    for (int i = 0; i < s.elements_size(); ++i) {
+        if (i == m_skip) {
+            // keep the box look (fill/stroke) while its text is open in the editor
+            GE e = s.elements(i).element();
+            e.clear_text();
+            render::paintElement(p, e, ctx);
+            continue;
+        }
+        render::paintElement(p, s.elements(i).element(), ctx);
+    }
+    p->restore();
+}

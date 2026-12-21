@@ -1,0 +1,30 @@
+import QtQuick
+import Ambon
+
+// Owns every output window (SPEC §4.1) and the output-system tool windows. Instantiate once in Main.
+// Open a tool window from anywhere with Screens.openWindow(name).
+Item {
+    id: root
+    Instantiator {
+        model: Screens.outputWindows
+        delegate: OutputWindow { screenUuid: modelData.screen; outputIndex: modelData.index; display: modelData.display; visible: true }
+    }
+    property var windows: ({})
+    readonly property var files: ({ screens: "ScreensWindow.qml", looks: "LooksWindow.qml", stageEditor: "StageEditor.qml",
+                                    testPatterns: "ScreensTestPatternsWindow.qml", masks: "ScreensMasksWindow.qml", transitions: "TransitionWindow.qml" })
+    function open(name) {
+        const parts = name.split(":"), key = parts[0]
+        if (!files[key]) return
+        let w = windows[key]
+        if (!w) {
+            const c = Qt.createComponent(files[key])
+            if (c.status !== Component.Ready) { console.warn(c.errorString()); return }
+            w = c.createObject(root)
+            windows[key] = w
+        }
+        if (parts.length > 1 && w.hasOwnProperty("which")) w.which = parts[1]
+        w.show(); w.raise(); w.requestActivate()
+    }
+    Connections { target: Screens; function onWindowRequested(name) { root.open(name) } }
+    ScreensFindMouse { anchors.fill: parent }
+}

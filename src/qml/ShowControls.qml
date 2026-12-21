@@ -6,10 +6,23 @@ import Ambon
 // Show Controls (SPEC §1.7): Audio, Stage, Timers, Messages, Props, Macros.
 Rectangle {
     id: root
+    objectName: "showControls"
     color: Theme.panel
     property int current: 1
     readonly property var tabs: [{ i: "audio", t: qsTr("Audio") }, { i: "stage", t: qsTr("Stage") }, { i: "timers", t: qsTr("Timers") },
                                  { i: "messages", t: qsTr("Messages") }, { i: "props", t: qsTr("Props") }, { i: "macros", t: qsTr("Macros") }]
+
+    // windows opened from menus / the clear row
+    Connections { target: ClearGroups; function onConfigureRequested() { root.openWindow(clearGroupsWindow) } }
+    Connections { target: Actions; function onTabRequested(t) { const i = root.tabs.findIndex(x => x.i === t); if (i >= 0) root.current = i } }
+    Connections { target: CalendarSchedule; function onWindowRequested() { root.openWindow(calendarWindow) } }
+    Component { id: clearGroupsWindow; ClearGroupsWindow {} }
+    Component { id: calendarWindow; CalendarWindow {} }
+    property var windows: ({})
+    function openWindow(c) {
+        if (!windows[c]) windows[c] = c.createObject(root)
+        windows[c].show(); windows[c].raise(); windows[c].requestActivate()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -31,39 +44,30 @@ Rectangle {
                     }
                 }
             }
+            // "+" adds an item to the current tab (SPEC §1.7)
+            ToolButtonPP {
+                anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                objectName: "showControlsAdd"
+                iconName: "plus"; showLabel: false
+                implicitWidth: 28; implicitHeight: 26
+                visible: !!stack.children[root.current] && typeof stack.children[root.current].addItem === "function"
+                onClicked: stack.children[root.current].addItem()
+                ToolTip.text: qsTr("New")
+            }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
         }
         StackLayout {
+            id: stack
             Layout.fillWidth: true; Layout.fillHeight: true
             currentIndex: root.current
             // Audio
             AudioBin {}
-            // Stage
-            Item {
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 10
-                    spacing: 6
-                    Text { text: qsTr("Current Slide"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    Text { Layout.fillWidth: true; text: App.liveText; color: Theme.text; wrapMode: Text.Wrap; font.pixelSize: Theme.body; maximumLineCount: 6; elide: Text.ElideRight }
-                    Text { text: qsTr("Next Slide"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    Text { Layout.fillWidth: true; text: App.nextText; color: Theme.textDim; wrapMode: Text.Wrap; font.pixelSize: Theme.body; maximumLineCount: 6; elide: Text.ElideRight }
-                    Item { Layout.fillHeight: true }
-                    Text { text: qsTr("Stage Message"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    RowLayout {
-                        TextField { id: stageMsg; objectName: "stageMessage"; Layout.fillWidth: true; color: Theme.text; background: Rectangle { radius: 4; color: Theme.control } }
-                        Button { text: App.stageMessage.length ? qsTr("Hide") : qsTr("Show"); onClicked: App.stageMessage = App.stageMessage.length ? "" : stageMsg.text }
-                    }
-                }
-            }
-            Placeholder { text: qsTr("Timers") }
-            Placeholder { text: qsTr("Messages") }
-            Placeholder { text: qsTr("Props") }
-            Placeholder { text: qsTr("Macros") }
+            // Stage (layout picker per stage screen + stage message)
+            StageControls {}
+            TimersPanel {}
+            MessagesPanel {}
+            PropsPanel {}
+            MacrosPanel {}
         }
-    }
-
-    component Placeholder: Item {
-        property string text
-        Text { anchors.centerIn: parent; text: parent.text; color: Theme.textDisabled; font.pixelSize: Theme.body }
     }
 }

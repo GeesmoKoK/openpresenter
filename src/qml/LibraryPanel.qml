@@ -4,35 +4,91 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import Ambon
 
-// Library & Playlist sidebar: outline (libraries, playlists) above, detail list below (SPEC §1.3).
+// Library & Playlist sidebar: outline (libraries, playlist tree) above, detail list below (SPEC §1.3).
 Rectangle {
     id: root
     color: Theme.panel
     property string selection: "library:" + App.currentLibrary   // "library:<name>" | "playlist:<uuid>"
     readonly property bool playlistMode: selection.startsWith("playlist:")
     property string filter: ""
+    property var collapsed: ({})
+    property string sortKey: "name"
+    property bool sortDesc: false
+    property var columns: Prefs.value("library/columns", ["name"])
+    readonly property var columnDefs: [
+        { key: "name", title: qsTr("Name") }, { key: "category", title: qsTr("Category") },
+        { key: "lastUsed", title: qsTr("Last Used") }, { key: "modified", title: qsTr("Modified") },
+        { key: "arrangement", title: qsTr("Arrangement") }]
+    readonly property var folders: App.playlists.filter(p => p.folder)
+
+    function selectPlaylist(uuid) { App.currentPlaylist = uuid; selection = "playlist:" + uuid }
+    function rename(title, text, fn) { renameDialog.title = title; renameField.text = text; renameDialog.apply = fn; renameDialog.open() }
+    function fmtDate(d) { return d ? Qt.formatDate(d, Locale.ShortFormat) : "" }
+    function cell(doc, key) {
+        if (key === "modified") return fmtDate(doc.modified)
+        const info = LibraryOps.docInfo(doc.path)
+        return key === "lastUsed" ? fmtDate(info.lastUsed) : (info[key] || "")
+    }
+    function toggleColumn(key) {
+        const c = columns.slice()
+        const i = c.indexOf(key)
+        if (i >= 0) c.splice(i, 1); else c.push(key)
+        columns = c
+        Prefs.setValue("library/columns", c)
+    }
+
+    readonly property var outlineModel: {
+        const out = [{ section: qsTr("LIBRARIES") }]
+        for (const l of App.libraries) out.push({ kind: "library", name: l })
+        out.push({ section: qsTr("PLAYLISTS") })
+        let hide = -1
+        for (const p of App.playlists) {
+            if (hide >= 0 && p.depth > hide) continue
+            hide = -1
+            out.push(Object.assign({ kind: "playlist" }, p))
+            if (p.folder && root.collapsed[p.uuid]) hide = p.depth
+        }
+        return out
+    }
+    readonly property var libraryModel: {
+        const f = root.filter.toLowerCase()
+        const docs = App.documents.filter(d => !f || d.name.toLowerCase().indexOf(f) >= 0)
+        if (root.sortKey !== "name") {
+            const k = root.sortKey
+            docs.sort((a, b) => String(root.cell(a, k)).localeCompare(String(root.cell(b, k))))
+        }
+        if (root.sortDesc) docs.reverse()
+        return docs
+    }
 
     component SectionHeader: Rectangle {
         property alias text: t.text
         height: 24; color: "transparent"
         Text { id: t; x: 10; anchors.verticalCenter: parent.verticalCenter; color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small; font.weight: Font.DemiBold; font.letterSpacing: 0.3 }
     }
-    component Row22: Rectangle {
-        property bool selected: false
-        property alias text: rt.text
-        property string iconName: "doc"
-        property int indent: 0
-        property color iconColor: Theme.textDim
-        signal clicked(var mouse)
-        signal doubleClicked()
-        height: Theme.rowHeight
-        color: selected ? Theme.select : ma.containsMouse ? Theme.panelAlt : "transparent"
-        Icon { id: ic; name: parent.iconName; size: 14; color: parent.selected ? "white" : parent.iconColor; x: 10 + parent.indent * 14; anchors.verticalCenter: parent.verticalCenter }
-        Text { id: rt; anchors.left: ic.right; anchors.leftMargin: 6; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-               color: parent.selected ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.body; elide: Text.ElideRight }
-        MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: (m) => parent.clicked(m); onDoubleClicked: parent.doubleClicked() }
+
+    // drag payload carrier (presentations from the library/search, playlist items, playlists)
+    Rectangle {
+        id: dragProxy
+        property string kind     // "doc" | "item" | "playlist"
+        property var payload
+        property alias label: dragLabel.text
+        z: 100
+        visible: Drag.active
+        width: dragLabel.implicitWidth + 20; height: 22; radius: 4
+        color: Theme.select; opacity: 0.9
+        Drag.keys: [kind]
+        Drag.hotSpot.x: 8; Drag.hotSpot.y: 11
+        Text { id: dragLabel; anchors.centerIn: parent; color: "white"; font.pixelSize: Theme.small }
     }
+    // MouseArea helper: drag.target = dragProxy, call start() on press and finish() on release
+    function dragStart(area, mouse, kind, payload, label) {
+        const p = area.mapToItem(root, mouse.x, mouse.y)
+        dragProxy.x = p.x - 8; dragProxy.y = p.y - 11
+        dragProxy.kind = kind; dragProxy.payload = payload; dragProxy.label = label
+    }
+    function dragMove(area) { if (area.drag.active && !dragProxy.Drag.active) dragProxy.Drag.active = true }
+    function dragFinish() { if (dragProxy.Drag.active) { dragProxy.Drag.drop(); dragProxy.Drag.active = false } }
 
     SplitView {
         anchors.fill: parent
@@ -56,27 +112,83 @@ Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     ScrollBar.vertical: ScrollBar {}
-                    model: [{ section: qsTr("LIBRARIES") }].concat(App.libraries.map(l => ({ kind: "library", name: l })))
-                           .concat([{ section: qsTr("PLAYLISTS") }]).concat(App.playlists.map(p => Object.assign({ kind: "playlist" }, p)))
+                    model: root.outlineModel
                     delegate: Loader {
                         width: outline.width
                         sourceComponent: modelData.section ? sec : row
                         Component { id: sec; SectionHeader { text: modelData.section } }
                         Component {
                             id: row
-                            Row22 {
-                                text: modelData.name
-                                indent: modelData.depth || 0
-                                iconName: modelData.kind === "library" ? "library" : modelData.folder ? "folder" : "playlist"
-                                selected: root.selection === modelData.kind + ":" + (modelData.kind === "library" ? modelData.name : modelData.uuid)
-                                onClicked: (m) => {
-                                    if (modelData.kind === "library") { App.currentLibrary = modelData.name; root.selection = "library:" + modelData.name }
-                                    else if (!modelData.folder) { App.currentPlaylist = modelData.uuid; root.selection = "playlist:" + modelData.uuid }
-                                    if (m.button === Qt.RightButton && modelData.kind === "playlist") { playlistMenu.uuid = modelData.uuid; playlistMenu.name = modelData.name; playlistMenu.popup() }
+                            Rectangle {
+                                id: orow
+                                readonly property bool isLib: modelData.kind === "library"
+                                readonly property bool sel: root.selection === modelData.kind + ":" + (isLib ? modelData.name : modelData.uuid)
+                                height: Theme.rowHeight
+                                color: drop.containsDrag ? Theme.controlHover : sel ? Theme.select : oma.containsMouse ? Theme.panelAlt : "transparent"
+                                Icon {
+                                    id: disc
+                                    visible: !!modelData.folder
+                                    name: "chevron"; size: 12; color: Theme.textDim
+                                    x: 2 + (modelData.depth || 0) * 14; anchors.verticalCenter: parent.verticalCenter
+                                    rotation: root.collapsed[modelData.uuid] ? -90 : 0
                                 }
-                                onDoubleClicked: if (modelData.kind === "playlist") { renameDialog.uuid = modelData.uuid; renameField.text = modelData.name; renameDialog.open() }
+                                Icon {
+                                    id: oic
+                                    name: orow.isLib ? "library" : modelData.folder ? "folder" : "playlist"
+                                    size: 14; color: orow.sel ? "white" : Theme.textDim
+                                    x: 16 + (modelData.depth || 0) * 14; anchors.verticalCenter: parent.verticalCenter
+                                }
+                                Text {
+                                    anchors.left: oic.right; anchors.leftMargin: 6; anchors.right: cnt.left; anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData.name; elide: Text.ElideRight
+                                    color: orow.sel ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.body
+                                }
+                                Text {
+                                    id: cnt
+                                    anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                    visible: modelData.kind === "playlist" && !modelData.folder
+                                    text: modelData.count || ""; color: orow.sel ? "white" : Theme.textDim; font.pixelSize: Theme.tiny
+                                }
+                                MouseArea {
+                                    id: oma
+                                    anchors.fill: parent; hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    drag.target: orow.isLib ? null : dragProxy
+                                    onPressed: (m) => { if (!orow.isLib) root.dragStart(oma, m, "playlist", modelData.uuid, modelData.name) }
+                                    onPositionChanged: root.dragMove(oma)
+                                    onReleased: root.dragFinish()
+                                    onClicked: (m) => {
+                                        if (modelData.folder && (m.x < 30 + modelData.depth * 14 || m.button === Qt.LeftButton)) {
+                                            const c = Object.assign({}, root.collapsed); c[modelData.uuid] = !c[modelData.uuid]; root.collapsed = c
+                                        }
+                                        if (orow.isLib) { App.currentLibrary = modelData.name; root.selection = "library:" + modelData.name }
+                                        else if (!modelData.folder) root.selectPlaylist(modelData.uuid)
+                                        if (m.button !== Qt.RightButton) return
+                                        if (orow.isLib) { libraryMenu.name = modelData.name; libraryMenu.popup() }
+                                        else { playlistMenu.uuid = modelData.uuid; playlistMenu.name = modelData.name; playlistMenu.folder = !!modelData.folder; playlistMenu.popup() }
+                                    }
+                                    onDoubleClicked: if (!orow.isLib) root.rename(qsTr("Rename Playlist"), modelData.name, t => App.renamePlaylist(modelData.uuid, t))
+                                }
+                                DropArea {
+                                    id: drop
+                                    anchors.fill: parent
+                                    enabled: !orow.isLib
+                                    keys: modelData.folder ? ["playlist"] : ["doc"]
+                                    onDropped: (d) => {
+                                        const src = d.source
+                                        if (src.kind === "doc") App.addToPlaylist(src.payload, -1, modelData.uuid)
+                                        else if (src.kind === "playlist") LibraryOps.movePlaylist(src.payload, modelData.uuid)
+                                    }
+                                }
                             }
                         }
+                    }
+                    // drop a playlist on empty space: move to the top level
+                    DropArea {
+                        anchors.left: parent.left; anchors.right: parent.right
+                        y: outline.contentHeight; height: Math.max(0, outline.height - outline.contentHeight)
+                        keys: ["playlist"]
+                        onDropped: (d) => LibraryOps.movePlaylist(d.source.payload, "")
                     }
                 }
             }
@@ -87,52 +199,124 @@ Rectangle {
             ColumnLayout {
                 anchors.fill: parent
                 spacing: 0
+                // column header (library only); right-click toggles columns
+                Rectangle {
+                    Layout.fillWidth: true; Layout.preferredHeight: 20
+                    visible: !root.playlistMode
+                    color: Theme.panelAlt
+                    Row {
+                        anchors.fill: parent; anchors.leftMargin: 30
+                        Repeater {
+                            model: root.columnDefs.filter(c => root.columns.indexOf(c.key) >= 0 || c.key === "name")
+                            Item {
+                                width: modelData.key === "name" ? parent.width - 30 - (root.columns.filter(k => k !== "name").length * 84) : 84
+                                height: parent.height
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData.title + (root.sortKey === modelData.key ? (root.sortDesc ? " ▾" : " ▴") : "")
+                                    color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; elide: Text.ElideRight; width: parent.width - 4
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: (m) => {
+                                        if (m.button === Qt.RightButton) { columnMenu.popup(); return }
+                                        if (root.sortKey === modelData.key) root.sortDesc = !root.sortDesc
+                                        else { root.sortKey = modelData.key; root.sortDesc = false }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 ListView {
                     id: detail
                     objectName: "detailList"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     ScrollBar.vertical: ScrollBar {}
-                    model: root.playlistMode ? App.playlistItems
-                                             : App.documents.filter(d => !root.filter || d.name.toLowerCase().indexOf(root.filter.toLowerCase()) >= 0)
-                    delegate: Loader {
+                    model: root.playlistMode ? App.playlistItems : root.libraryModel
+                    delegate: Rectangle {
+                        id: drow
                         width: detail.width
-                        sourceComponent: modelData.kind === "header" ? headerRow : itemRow
-                        Component {
-                            id: headerRow
-                            Rectangle {
-                                height: Theme.rowHeight
-                                color: modelData.color
-                                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.name; font.bold: true; color: "white"; font.pixelSize: Theme.body }
-                                MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: { itemMenu.index = index; itemMenu.path = ""; itemMenu.popup() } }
-                            }
+                        height: Theme.rowHeight
+                        readonly property var doc: modelData
+                        readonly property bool isHeader: modelData.kind === "header"
+                        readonly property bool live: !!modelData.path && App.livePath === modelData.path
+                        readonly property bool sel: root.playlistMode ? App.selectedItem === index : App.selectedPath === modelData.path
+                        color: isHeader ? modelData.color : sel ? Theme.select : dma.containsMouse ? Theme.panelAlt : "transparent"
+                        border.width: modelData.kind === "placeholder" ? 1 : 0
+                        border.color: Theme.textDim
+                        Rectangle { visible: rowDrop.containsDrag; width: parent.width; height: 2; color: Theme.select; z: 2 }
+                        Icon {
+                            id: liveIc
+                            visible: drow.live; name: "speaker"; size: 12; color: Theme.live
+                            x: 3; anchors.verticalCenter: parent.verticalCenter
                         }
-                        Component {
-                            id: itemRow
-                            Row22 {
-                                text: modelData.name + (modelData.arrangementName ? "  —  " + modelData.arrangementName : "")
-                                iconName: modelData.kind === "placeholder" ? "placeholder" : modelData.missing ? "warning" : "doc"
-                                iconColor: modelData.missing ? Theme.warn : (App.livePath && App.livePath === modelData.path ? Theme.live : Theme.textDim)
-                                selected: root.playlistMode ? App.selectedItem === index : App.selectedPath === modelData.path
-                                onClicked: (m) => {
-                                    if (root.playlistMode) App.selectedItem = index
-                                    else App.selectedPath = modelData.path
-                                    if (m.button === Qt.RightButton) { itemMenu.index = index; itemMenu.path = modelData.path || ""; itemMenu.popup() }
-                                }
+                        Icon {
+                            id: dic
+                            visible: !drow.isHeader
+                            name: modelData.kind === "placeholder" ? "placeholder" : modelData.missing ? "warning" : modelData.kind === "cue" ? "media" : "doc"
+                            size: 14; x: 16; anchors.verticalCenter: parent.verticalCenter
+                            color: modelData.missing ? Theme.warn : drow.sel ? "white" : drow.live ? Theme.live : Theme.textDim
+                        }
+                        Row {
+                            anchors.left: dic.right; anchors.leftMargin: 6; anchors.right: parent.right; anchors.rightMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+                            Text {
+                                width: parent.width - (root.playlistMode ? (badge.visible ? 20 : 0) : root.columns.filter(k => k !== "name").length * 84) - 4
+                                text: modelData.name + (modelData.arrangementName ? "  ·  " + modelData.arrangementName : "")
+                                color: drow.isHeader || drow.sel ? "white" : Theme.text
+                                font.family: Theme.font; font.pixelSize: Theme.body; font.bold: drow.isHeader
+                                font.italic: modelData.kind === "placeholder"
+                                elide: Text.ElideRight
+                            }
+                            Repeater {
+                                model: root.playlistMode ? [] : root.columns.filter(k => k !== "name")
+                                Text { width: 78; text: root.cell(drow.doc, modelData); color: drow.sel ? "white" : Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                            }
+                            Icon { id: badge; visible: !!modelData.announcements; name: "target"; size: 13; color: Theme.announce; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                        MouseArea {
+                            id: dma
+                            anchors.fill: parent; hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            drag.target: dragProxy
+                            onPressed: (m) => root.dragStart(dma, m, root.playlistMode ? "item" : "doc", root.playlistMode ? index : modelData.path, modelData.name)
+                            onPositionChanged: root.dragMove(dma)
+                            onReleased: root.dragFinish()
+                            onClicked: (m) => {
+                                if (root.playlistMode) App.selectedItem = index
+                                else App.selectedPath = modelData.path
+                                if (m.button !== Qt.RightButton) return
+                                itemMenu.index = index; itemMenu.path = modelData.path || ""; itemMenu.name = modelData.name
+                                itemMenu.kind = modelData.kind || "presentation"; itemMenu.announcements = !!modelData.announcements
+                                itemMenu.arrangement = modelData.arrangement || ""
+                                itemMenu.popup()
+                            }
+                            onDoubleClicked: if (drow.isHeader || modelData.kind === "placeholder") root.rename(qsTr("Rename"), modelData.name, t => { App.removePlaylistItem(index); drow.isHeader ? App.addHeader(t, modelData.color, index) : App.addPlaceholder(t, index) })
+                        }
+                        DropArea {
+                            id: rowDrop
+                            anchors.fill: parent
+                            enabled: root.playlistMode
+                            keys: ["doc", "item"]
+                            onDropped: (d) => {
+                                if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, d.source.payload < index ? index - 1 : index)
+                                else App.addToPlaylist(d.source.payload, index)
                             }
                         }
                     }
+                    // drop below the last row: append / move to end; files from the desktop: import
                     DropArea {
-                        anchors.fill: parent
-                        onDropped: (drop) => {
-                            if (!drop.hasUrls) return
-                            for (const u of drop.urls) {
-                                const s = u.toString()
-                                if (s.toLowerCase().endsWith(".pro")) {
-                                    const p = App.importFile(s)
-                                    if (p && root.playlistMode) App.addToPlaylist(p)
-                                }
-                            }
+                        anchors.left: parent.left; anchors.right: parent.right
+                        y: detail.contentHeight; height: Math.max(Theme.rowHeight, detail.height - detail.contentHeight)
+                        keys: ["doc", "item", "text/uri-list"]
+                        onDropped: (d) => {
+                            if (d.hasUrls) { LibraryOps.importFiles(d.urls.map(String), root.playlistMode); return }
+                            if (!root.playlistMode) return
+                            if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, App.playlistItems.length - 1)
+                            else App.addToPlaylist(d.source.payload)
                         }
                     }
                 }
@@ -155,42 +339,120 @@ Rectangle {
         }
     }
 
+    ImportExport { id: porter }
+
     Menu {
         id: plusMenu
         MenuItem { text: qsTr("New Presentation…"); onTriggered: newPresDialog.open() }
-        MenuItem { text: qsTr("New Library"); onTriggered: newLibDialog.open() }
-        MenuItem { text: qsTr("New Playlist"); onTriggered: { const u = App.createPlaylist(qsTr("Untitled Playlist")); App.currentPlaylist = u; root.selection = "playlist:" + u } }
+        MenuItem { text: qsTr("New Library"); onTriggered: root.rename(qsTr("New Library"), "", t => { if (App.createLibrary(t)) { App.currentLibrary = t; root.selection = "library:" + t } }) }
+        MenuItem { text: qsTr("New Playlist"); onTriggered: root.selectPlaylist(App.createPlaylist(qsTr("Untitled Playlist"))) }
         MenuItem { text: qsTr("New Playlist Folder"); onTriggered: App.createPlaylist(qsTr("New Folder"), true) }
+        Menu {
+            id: templMenu
+            title: qsTr("New Playlist from Template")
+            enabled: templates.count > 0
+            Instantiator {
+                id: templates
+                model: LibraryOps.playlistTemplates()
+                delegate: MenuItem { text: modelData; onTriggered: root.selectPlaylist(LibraryOps.newPlaylistFromTemplate(modelData)) }
+                onObjectAdded: (i, o) => templMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => templMenu.removeItem(o)
+            }
+        }
+        onAboutToShow: templates.model = LibraryOps.playlistTemplates()
         MenuSeparator {}
-        MenuItem { text: qsTr("Import…"); onTriggered: importDialog.open() }
+        MenuItem { text: qsTr("Import…"); onTriggered: porter.importFiles(root.playlistMode) }
     }
     Menu {
         id: playlistPlus
-        MenuItem { text: qsTr("New Header"); onTriggered: App.addHeader(qsTr("Header"), "#5164E1") }
-        MenuItem { text: qsTr("New Placeholder"); onTriggered: App.addPlaceholder(qsTr("Placeholder")) }
-        MenuItem { text: qsTr("Add Presentation…"); onTriggered: importDialog.open() }
+        MenuItem { text: qsTr("New Header"); onTriggered: App.addHeader(qsTr("Header"), "#5164E1", App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }
+        MenuItem { text: qsTr("New Placeholder"); onTriggered: App.addPlaceholder(qsTr("Placeholder"), App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }
+        MenuItem { text: qsTr("Add Presentation…"); onTriggered: porter.importFiles(true) }
+    }
+    Menu {
+        id: libraryMenu
+        property string name
+        MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Library"), libraryMenu.name, t => LibraryOps.renameLibrary(libraryMenu.name, t)) }
+        MenuItem { text: qsTr("Delete"); enabled: App.libraries.length > 1; onTriggered: { deleteLib.name = libraryMenu.name; deleteLib.open() } }
+        MenuItem { text: qsTr("Reveal in File Manager"); onTriggered: LibraryOps.reveal(App.libraryDir(libraryMenu.name)) }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Export…"); onTriggered: porter.exportLibrary(libraryMenu.name) }
     }
     Menu {
         id: playlistMenu
-        property string uuid; property string name
-        MenuItem { text: qsTr("Rename"); onTriggered: { renameDialog.uuid = playlistMenu.uuid; renameField.text = playlistMenu.name; renameDialog.open() } }
+        property string uuid; property string name; property bool folder
+        MenuItem { text: qsTr("New Playlist"); visible: playlistMenu.folder; height: visible ? implicitHeight : 0
+                   onTriggered: root.selectPlaylist(App.createPlaylist(qsTr("Untitled Playlist"), false, playlistMenu.uuid)) }
+        MenuItem { text: qsTr("New Folder"); visible: playlistMenu.folder; height: visible ? implicitHeight : 0
+                   onTriggered: App.createPlaylist(qsTr("New Folder"), true, playlistMenu.uuid) }
+        MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Playlist"), playlistMenu.name, t => App.renamePlaylist(playlistMenu.uuid, t)) }
+        MenuItem { text: qsTr("Duplicate"); onTriggered: LibraryOps.duplicatePlaylist(playlistMenu.uuid) }
         MenuItem { text: qsTr("Delete"); onTriggered: App.deletePlaylist(playlistMenu.uuid) }
+        Menu {
+            title: qsTr("Move to")
+            MenuItem { text: qsTr("Top Level"); onTriggered: LibraryOps.movePlaylist(playlistMenu.uuid, "") }
+            Repeater { model: root.folders.filter(f => f.uuid !== playlistMenu.uuid)
+                       MenuItem { text: modelData.name; onTriggered: LibraryOps.movePlaylist(playlistMenu.uuid, modelData.uuid) } }
+        }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Save as Playlist Template"); enabled: !playlistMenu.folder; onTriggered: LibraryOps.saveAsPlaylistTemplate(playlistMenu.uuid) }
+        MenuItem { text: qsTr("Export…"); onTriggered: porter.exportPlaylist(playlistMenu.uuid) }
     }
     Menu {
         id: itemMenu
         property int index: -1
-        property string path
+        property string path; property string name; property string kind; property string arrangement
+        property bool announcements
+        readonly property bool isPres: path.length > 0
+        onAboutToShow: arrangementsRep.model = isPres ? LibraryOps.arrangements(path) : []
         Menu {
             title: qsTr("Add to")
-            enabled: itemMenu.path.length > 0
+            enabled: itemMenu.isPres
             Repeater {
                 model: App.playlists.filter(p => !p.folder)
                 MenuItem { text: modelData.name; onTriggered: App.addToPlaylist(itemMenu.path, -1, modelData.uuid) }
             }
         }
-        MenuItem { text: qsTr("Duplicate"); enabled: !root.playlistMode && itemMenu.path.length > 0; onTriggered: App.duplicatePresentation(itemMenu.path) }
+        Menu {
+            title: qsTr("Arrangement")
+            enabled: itemMenu.isPres && root.playlistMode
+            MenuItem { text: qsTr("Master"); checkable: true; checked: !itemMenu.arrangement; onTriggered: App.setPlaylistItemArrangement(itemMenu.index, "") }
+            Repeater {
+                id: arrangementsRep
+                MenuItem { text: modelData.name; checkable: true; checked: itemMenu.arrangement === modelData.uuid
+                           onTriggered: App.setPlaylistItemArrangement(itemMenu.index, modelData.uuid) }
+            }
+        }
+        Menu {
+            title: qsTr("Destination")
+            enabled: itemMenu.isPres && root.playlistMode
+            MenuItem { text: qsTr("Presentation"); checkable: true; checked: !itemMenu.announcements; onTriggered: LibraryOps.setItemDestination(itemMenu.index, false) }
+            MenuItem { text: qsTr("Announcements"); checkable: true; checked: itemMenu.announcements; onTriggered: LibraryOps.setItemDestination(itemMenu.index, true) }
+        }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Rename"); enabled: itemMenu.isPres
+                   onTriggered: root.rename(qsTr("Rename Presentation"), itemMenu.name, t => App.renamePresentation(itemMenu.path, t)) }
+        MenuItem { text: qsTr("Duplicate"); enabled: itemMenu.isPres; onTriggered: App.duplicatePresentation(itemMenu.path) }
+        MenuItem { text: qsTr("Reveal in Library"); enabled: itemMenu.isPres && root.playlistMode
+                   onTriggered: { const lib = itemMenu.path.split("/").slice(-2, -1)[0]; App.currentLibrary = lib; root.selection = "library:" + lib; App.selectedPath = itemMenu.path } }
+        MenuItem { text: qsTr("Reveal in File Manager"); enabled: itemMenu.isPres; onTriggered: LibraryOps.reveal(itemMenu.path) }
         MenuItem { text: root.playlistMode ? qsTr("Remove from Playlist") : qsTr("Delete")
                    onTriggered: root.playlistMode ? App.removePlaylistItem(itemMenu.index) : App.deletePresentation(itemMenu.path) }
+        MenuSeparator {}
+        Menu {
+            title: qsTr("Export")
+            enabled: itemMenu.isPres
+            MenuItem { text: qsTr("Presentation…"); onTriggered: porter.exportPresentation(itemMenu.path) }
+            MenuItem { text: qsTr("Bundle…"); onTriggered: porter.exportBundle(itemMenu.path) }
+            MenuItem { text: qsTr("Text…"); onTriggered: porter.exportText(itemMenu.path) }
+        }
+    }
+    Menu {
+        id: columnMenu
+        Repeater {
+            model: root.columnDefs.filter(c => c.key !== "name")
+            MenuItem { text: modelData.title; checkable: true; checked: root.columns.indexOf(modelData.key) >= 0; onTriggered: root.toggleColumn(modelData.key) }
+        }
     }
 
     Dialog {
@@ -198,7 +460,7 @@ Rectangle {
         title: qsTr("New Presentation")
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: presName; width: 260; placeholderText: qsTr("Name") }
+        TextField { id: presName; width: 260; placeholderText: qsTr("Name"); onAccepted: newPresDialog.accept() }
         onOpened: { presName.text = ""; presName.forceActiveFocus() }
         onAccepted: {
             const p = App.newPresentation(presName.text)
@@ -208,34 +470,21 @@ Rectangle {
         }
     }
     Dialog {
-        id: newLibDialog
-        title: qsTr("New Library")
+        id: renameDialog
+        property var apply
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: libName; width: 260; placeholderText: qsTr("Name") }
-        onAccepted: if (libName.text) { App.createLibrary(libName.text); App.currentLibrary = libName.text }
+        TextField { id: renameField; width: 260; onAccepted: renameDialog.accept() }
+        onOpened: { renameField.selectAll(); renameField.forceActiveFocus() }
+        onAccepted: if (renameField.text.trim() && apply) apply(renameField.text.trim())
     }
     Dialog {
-        id: renameDialog
-        property string uuid
-        title: qsTr("Rename Playlist")
+        id: deleteLib
+        property string name
+        title: qsTr("Delete Library")
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: renameField; width: 260 }
-        onAccepted: App.renamePlaylist(uuid, renameField.text)
-    }
-    FileDialog {
-        id: importDialog
-        title: qsTr("Import")
-        fileMode: FileDialog.OpenFiles
-        nameFilters: [qsTr("ProPresenter files (*.pro *.proPlaylist)"), qsTr("All files (*)")]
-        onAccepted: {
-            for (const f of selectedFiles) {
-                const s = f.toString()
-                if (s.toLowerCase().endsWith(".proplaylist")) { App.importPlaylistFile(s); continue }
-                const p = App.importFile(s)
-                if (p && root.playlistMode) App.addToPlaylist(p)
-            }
-        }
+        standardButtons: Dialog.Yes | Dialog.No
+        Label { text: qsTr("Move the library “%1” and its presentations to the trash?").arg(deleteLib.name) }
+        onAccepted: LibraryOps.deleteLibrary(name)
     }
 }

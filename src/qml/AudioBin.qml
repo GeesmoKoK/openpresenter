@@ -1,45 +1,154 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
-import Qt.labs.folderlistmodel
 import Ambon
 
-// Audio Bin (Show Controls ▸ Audio): tracks from the media folder, click to play on the Audio layer.
+// Show Controls ▸ Audio (SPEC §4.13): audio playlists (collapsible, left), tracks (right),
+// playback behaviour, Tune / Sound Effect per track. Click a track to play it.
 Item {
     id: root
-    FolderListModel {
-        id: files
-        folder: "file://" + App.proRoot + "/Media"
-        nameFilters: ["*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.aif", "*.aiff", "*.opus"]
-        showDirs: false
-        caseSensitive: false
-    }
+    property bool outlineOpen: width > 300
+    function addItem() { AudioPlaylists.createPlaylist(qsTr("Audio Playlist %1").arg(AudioPlaylists.playlists.length + 1)) }
+    function fmt(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        ListView {
-            id: list
+        RowLayout {
             Layout.fillWidth: true; Layout.fillHeight: true
-            clip: true
-            model: files
-            ScrollBar.vertical: ScrollBar {}
-            delegate: Rectangle {
-                width: list.width; height: Theme.rowHeight
-                readonly property bool playing: App.audioSource === fileUrl.toString()
-                color: playing ? Theme.select : index % 2 ? Theme.panel : Theme.panelAlt
-                Icon { id: note; name: playing ? "speaker" : "audio"; size: 14; x: 8; anchors.verticalCenter: parent.verticalCenter; color: Theme.textDim }
-                Text { anchors.left: note.right; anchors.leftMargin: 6; anchors.verticalCenter: parent.verticalCenter; text: fileBaseName; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: parent.width - 40 }
-                MouseArea { anchors.fill: parent; onClicked: App.triggerAudio(fileUrl.toString()) }
+            spacing: 0
+            // playlists outline
+            Rectangle {
+                Layout.preferredWidth: root.outlineOpen ? 110 : 0; Layout.fillHeight: true
+                visible: root.outlineOpen
+                color: Theme.panelAlt
+                ListView {
+                    id: lists
+                    anchors.fill: parent
+                    clip: true
+                    model: AudioPlaylists.playlists
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: lists.width; height: Theme.rowHeight
+                        color: AudioPlaylists.currentPlaylist === modelData.uuid ? Theme.highlight : "transparent"
+                        Row {
+                            x: 6 + modelData.depth * 10; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                            Icon { name: modelData.folder ? "folder" : "playlist"; size: 12; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: modelData.name; color: Theme.text; font.pixelSize: Theme.small; width: lists.width - 30 - modelData.depth * 10; elide: Text.ElideRight }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: (e) => { if (!modelData.folder) AudioPlaylists.currentPlaylist = modelData.uuid; if (e.button === Qt.RightButton) plMenu.popup() }
+                            onDoubleClicked: AudioPlaylists.playPlaylist(modelData.uuid)
+                        }
+                        Menu {
+                            id: plMenu
+                            MenuItem { text: qsTr("Play Playlist"); enabled: !modelData.folder; onTriggered: AudioPlaylists.playPlaylist(modelData.uuid) }
+                            MenuItem { text: qsTr("Rename…"); onTriggered: { renameField.text = modelData.name; renameDialog.target = modelData.uuid; renameDialog.open() } }
+                            MenuItem { text: qsTr("New Playlist in Folder"); enabled: modelData.folder; onTriggered: AudioPlaylists.createPlaylist(qsTr("Audio Playlist"), false, modelData.uuid) }
+                            MenuItem { text: qsTr("Delete"); onTriggered: AudioPlaylists.deletePlaylist(modelData.uuid) }
+                        }
+                    }
+                    Text { anchors.centerIn: parent; visible: lists.count === 0; text: qsTr("No playlists"); color: Theme.textDisabled; font.pixelSize: Theme.tiny }
+                }
+                Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.separator }
             }
-            Text { anchors.centerIn: parent; visible: files.count === 0; text: qsTr("Drop audio files into\n%1").arg(App.proRoot + "/Media"); color: Theme.textDisabled; horizontalAlignment: Text.AlignHCenter; font.pixelSize: Theme.small }
+            // tracks
+            ListView {
+                id: tracks
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true
+                model: AudioPlaylists.tracks
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: trow
+                    required property var modelData
+                    required property int index
+                    width: tracks.width; height: Theme.rowHeight + 2
+                    color: modelData.playing ? Theme.select : index % 2 ? Theme.panel : Theme.panelAlt
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
+                        spacing: 6
+                        Icon { name: trow.modelData.playing ? "speaker" : trow.modelData.sound ? "bell" : "audio"; size: 13; color: trow.modelData.missing ? Theme.err : Theme.textDim }
+                        Text { Layout.fillWidth: true; text: trow.modelData.name; color: trow.modelData.missing ? Theme.textDisabled : Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
+                        Text { text: trow.modelData.sound ? qsTr("SFX") : ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        Text { visible: trow.modelData.playing; text: root.fmt(MediaEngine.audioPosition) + " / " + root.fmt(MediaEngine.audioDuration); color: "white"; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: (e) => e.button === Qt.RightButton ? tMenu.popup() : AudioPlaylists.play(trow.index)
+                    }
+                    Menu {
+                        id: tMenu
+                        MenuItem { text: qsTr("Play"); onTriggered: AudioPlaylists.play(trow.index) }
+                        MenuItem { text: qsTr("Tune"); checkable: true; checked: !trow.modelData.sound; onTriggered: AudioPlaylists.setTrackSound(trow.index, false) }
+                        MenuItem { text: qsTr("Sound Effect"); checkable: true; checked: trow.modelData.sound; onTriggered: AudioPlaylists.setTrackSound(trow.index, true) }
+                        MenuItem { text: qsTr("Rename…"); onTriggered: { renameField.text = trow.modelData.name; renameDialog.target = "track:" + trow.index; renameDialog.open() } }
+                        MenuItem { text: qsTr("Move Up"); enabled: trow.index > 0; onTriggered: AudioPlaylists.moveTrack(trow.index, trow.index - 1) }
+                        MenuItem { text: qsTr("Move Down"); enabled: trow.index < tracks.count - 1; onTriggered: AudioPlaylists.moveTrack(trow.index, trow.index + 1) }
+                        MenuItem { text: qsTr("Remove"); onTriggered: AudioPlaylists.removeTrack(trow.index) }
+                    }
+                }
+                DropArea {
+                    anchors.fill: parent
+                    onDropped: (d) => { if (d.hasUrls) AudioPlaylists.addFiles(d.urls) }
+                }
+                Text {
+                    anchors.centerIn: parent; width: parent.width - 20; visible: tracks.count === 0
+                    text: AudioPlaylists.playlists.length ? qsTr("Drop audio files here or use + below") : qsTr("Click + above to create an audio playlist")
+                    color: Theme.textDisabled; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                }
+            }
         }
+        // footer: outline toggle, add, behaviour, volume
         Rectangle {
             Layout.fillWidth: true; Layout.preferredHeight: 30; color: Theme.toolbar
             RowLayout {
-                anchors.fill: parent; anchors.margins: 4
-                Icon { name: "speaker"; size: 14; color: Theme.textDim }
-                Slider { Layout.fillWidth: true; from: 0; to: 1; value: MediaEngine.audioVolume; onMoved: MediaEngine.audioVolume = value }
+                anchors.fill: parent; anchors.leftMargin: 4; anchors.rightMargin: 6
+                spacing: 4
+                ShowControlsButton { iconName: "playlist"; active: root.outlineOpen; onClicked: root.outlineOpen = !root.outlineOpen; ToolTip.text: qsTr("Playlists") }
+                ShowControlsButton { iconName: "plus"; onClicked: addMenu.popup(); ToolTip.text: qsTr("Add")
+                    Menu {
+                        id: addMenu
+                        MenuItem { text: qsTr("Import Audio…"); onTriggered: fileDialog.open() }
+                        MenuItem { text: qsTr("New Playlist"); onTriggered: root.addItem() }
+                        MenuItem { text: qsTr("New Playlist Folder"); onTriggered: AudioPlaylists.createPlaylist(qsTr("New Folder"), true) }
+                    }
+                }
+                ComboBox {
+                    objectName: "audioBehavior"
+                    implicitHeight: 22; implicitWidth: 96; font.pixelSize: Theme.small
+                    readonly property var keys: ["stop", "next", "repeat", "random", "loop"]
+                    model: [qsTr("Stop"), qsTr("Next"), qsTr("Loop Playlist"), qsTr("Random"), qsTr("Loop Track")]
+                    currentIndex: Math.max(0, keys.indexOf(AudioPlaylists.behavior))
+                    onActivated: AudioPlaylists.behavior = keys[currentIndex]
+                    ToolTip.visible: hovered; ToolTip.text: qsTr("Playback behaviour when a track ends")
+                }
+                ShowControlsButton { iconName: "x"; enabled: AudioPlaylists.effectPlaying; onClicked: AudioPlaylists.stopEffects(); ToolTip.text: qsTr("Stop Sound Effects") }
+                Icon { name: "speaker"; size: 13; color: Theme.textDim }
+                Slider { Layout.fillWidth: true; implicitHeight: 18; from: 0; to: 1; value: MediaEngine.audioVolume; onMoved: MediaEngine.audioVolume = value }
             }
         }
+    }
+
+    FileDialog {
+        id: fileDialog
+        title: qsTr("Import Audio")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [qsTr("Audio files (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.aif *.aiff *.opus *.wma)")]
+        onAccepted: AudioPlaylists.addFiles(selectedFiles)
+    }
+    Dialog {
+        id: renameDialog
+        property string target
+        title: qsTr("Rename")
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        TextField { id: renameField; width: 220; selectByMouse: true }
+        onAccepted: target.startsWith("track:") ? AudioPlaylists.renameTrack(Number(target.slice(6)), renameField.text) : AudioPlaylists.renamePlaylist(target, renameField.text)
     }
 }

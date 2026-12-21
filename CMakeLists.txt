@@ -50,6 +50,8 @@ qt_add_executable(ambon src/main.cpp ${APP_SOURCES})
 qt_add_qml_module(ambon URI Ambon VERSION 1.0 QML_FILES ${QML_FILES} NO_RESOURCE_TARGET_PATH)
 target_include_directories(ambon PRIVATE src/app)
 target_link_libraries(ambon PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia)
+find_package(ZLIB REQUIRED)
+target_link_libraries(ambon PRIVATE ZLIB::ZLIB)
 set_target_properties(ambon PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
 
 enable_testing()
@@ -57,3 +59,26 @@ add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE ambon_core Qt6::Test)
 target_compile_definitions(test_core PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME core COMMAND test_core)
+
+# library/import/export/bible/reflow tests: builds the app sources (no QML module) against fixtures
+add_executable(test_library tests/test_library.cpp ${APP_SOURCES})
+target_include_directories(test_library PRIVATE src/app)
+target_link_libraries(test_library PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test ZLIB::ZLIB)
+target_compile_definitions(test_library PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME library COMMAND test_library)
+
+# presentation editor operations (EditorOps) on a fixture copy
+add_executable(test_editor tests/test_editor.cpp src/app/editorops.cpp src/app/docstore.cpp)
+target_include_directories(test_editor PRIVATE src/app)
+target_link_libraries(test_editor PRIVATE ambon_core Qt6::Quick Qt6::Test)
+target_compile_definitions(test_editor PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME editor COMMAND test_editor)
+set_tests_properties(editor PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# output system: screens/looks/masks/stage-layout config round trip, transitions, stage layouts
+add_executable(test_outputs tests/test_outputs.cpp ${APP_SOURCES})
+target_include_directories(test_outputs PRIVATE src/app)
+target_link_libraries(test_outputs PRIVATE ambon_core Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia Qt6::Test ZLIB::ZLIB)
+target_compile_definitions(test_outputs PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME outputs COMMAND test_outputs)
+set_tests_properties(outputs PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

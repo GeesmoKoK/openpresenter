@@ -70,7 +70,25 @@ Item {
         "trash": "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
         "shape": "M4 4h9v9H4z M15 11a5 5 0 1 1 0 10a5 5 0 1 1 0-10z",
         "image": "M3 5h18v14H3z M3 15l5-5l4 4l3-3l6 6",
-        "video": "M3 5h18v14H3z M10 9l5 3l-5 3z"
+        "video": "M3 5h18v14H3z M10 9l5 3l-5 3z",
+        "web": "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18z M3 12h18 M12 3c-3 3-3 15 0 18 M12 3c3 3 3 15 0 18",
+        "ticker": "M3 8h18v8H3z M6 12h7 M16 10l2 2l-2 2",
+        "link": "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+        "sticker": "M5 4h14v9l-6 7H5z M13 20v-7h6",
+        "undo": "M9 5L4 10l5 5 M4 10h10a5 5 0 0 1 0 10h-3",
+        "redo": "M15 5l5 5l-5 5 M20 10H10a5 5 0 0 0 0 10h3",
+        "alignLeft": "M4 3v18 M7 7h10v4H7z M7 14h6v4H7z",
+        "alignHCenter": "M12 3v18 M6 7h12v4H6z M8 14h8v4H8z",
+        "alignRight": "M20 3v18 M7 7h10v4H7z M11 14h6v4h-6z",
+        "alignTop": "M3 4h18 M7 7h4v10H7z M14 7h4v6h-4z",
+        "alignVCenter": "M3 12h18 M7 6h4v12H7z M14 8h4v8h-4z",
+        "alignBottom": "M3 20h18 M7 7h4v10H7z M14 11h4v6h-4z",
+        "distH": "M3 4v16 M21 4v16 M9 8h6v8H9z",
+        "distV": "M4 3h16 M4 21h16 M8 9h8v6H8z",
+        "front": "M8 8h12v12H8z M4 4h10v2 M4 4v10h2",
+        "back": "M4 4h12v12H4z M18 8h2v12H8v-2",
+        "ruler": "M3 8h18v8H3z M7 8v3 M11 8v4 M15 8v3 M19 8v4",
+        "fit": "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"
     })
 
     Shape {

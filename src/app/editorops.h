@@ -1,0 +1,137 @@
+#pragma once
+#include <QObject>
+#include <QPointer>
+#include <QQmlEngine>
+#include <QQuickPaintedItem>
+#include <QSet>
+#include <QTimer>
+#include <QVariantMap>
+#include "prodoc.h"
+
+#include <QQuickTextDocument>
+class QTextDocument;
+
+// Presentation Editor state + every edit it can make (SPEC §3.2). One editor at a time, so the
+// state (document, slide, selection) lives here and inspector fields bind to props[key].
+// Every edit snapshots the document for undo, mutates the protobuf in place and autosaves.
+class EditorOps : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(QString path READ path WRITE setPath NOTIFY targetChanged)
+    Q_PROPERTY(int cue READ cue WRITE setCue NOTIFY targetChanged)
+    Q_PROPERTY(QVariantList selection READ selection WRITE setSelection NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantList elements READ elements NOTIFY elementsChanged)
+    Q_PROPERTY(QVariantMap props READ props NOTIFY propsChanged)
+    Q_PROPERTY(QSizeF slideSize READ slideSize NOTIFY elementsChanged)
+    Q_PROPERTY(int editingIndex READ editingIndex NOTIFY editingChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoChanged)
+    Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
+    Q_PROPERTY(qreal dpi READ dpi CONSTANT)
+public:
+    explicit EditorOps(QObject *parent = nullptr);
+    static EditorOps *instance();
+    static EditorOps *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+
+    QString path() const { return m_path; }
+    void setPath(const QString &p);
+    int cue() const { return m_cue; }
+    void setCue(int c);
+    QVariantList selection() const { return m_sel; }
+    void setSelection(const QVariantList &s);
+    QVariantList elements() const { return m_elements; }
+    QVariantMap props() const { return m_props; }
+    QSizeF slideSize() const;
+    int editingIndex() const { return m_editIndex; }
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    bool canRedo() const { return !m_redo.isEmpty(); }
+    bool canPaste() const { return !m_clip.isEmpty(); }
+    qreal dpi() const;
+
+    // keys: element keys apply to the selection; "slide.*" to the slide; "pres.*" to the presentation
+    Q_INVOKABLE void setProp(const QString &key, const QVariant &value);
+    Q_INVOKABLE void beginGesture() { m_lastMerge.clear(); }
+    Q_INVOKABLE void setGeometry(int index, double x, double y, double w, double h);
+    Q_INVOKABLE void setRotation(int index, double deg);
+    Q_INVOKABLE void nudge(double dx, double dy);
+    Q_INVOKABLE int insert(const QString &kind, const QVariant &arg = {}); // text | shape (arg=type) | media (file) | web (url) | videoInput | ticker
+    Q_INVOKABLE void removeSelected();
+    Q_INVOKABLE void duplicateSelected();
+    Q_INVOKABLE void copySelected();
+    Q_INVOKABLE void cutSelected() { copySelected(); removeSelected(); }
+    Q_INVOKABLE void paste();
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void arrange(const QString &op);           // front | forward | backward | back
+    Q_INVOKABLE void moveElement(int from, int to);
+    Q_INVOKABLE void align(const QString &op);             // left hcenter right top vcenter bottom distH distV
+    Q_INVOKABLE void setElementFlag(int index, const QString &key, const QVariant &v); // object list toggles
+    Q_INVOKABLE void fitTextHeight(int index);
+    Q_INVOKABLE void moveBuild(int from, int to);
+    Q_INVOKABLE void addGuide(bool vertical, double location);
+    Q_INVOKABLE void removeGuide(int i);
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+    // on-canvas rich text editing
+    Q_INVOKABLE void beginText(QQuickTextDocument *doc, int index);
+    Q_INVOKABLE void endText(bool commit = true);
+    // UI audit hooks: AMBON_EDIT_SELECT=<index>, AMBON_EDIT_TAB=<n>, AMBON_EDIT_TEXT=1
+    Q_INVOKABLE QString env(const QString &name) const { return qEnvironmentVariable(qPrintable(name)); }
+    Q_INVOKABLE void setTextSelection(int start, int end) { m_selStart = start; m_selEnd = end; }
+
+    // shared with tests: applies one text-format key to a cursor range
+    static bool applyTextFormat(QTextDocument *doc, int start, int end, const QString &key, const QVariant &v);
+
+signals:
+    void targetChanged();
+    void selectionChanged();
+    void elementsChanged();
+    void propsChanged();
+    void editingChanged();
+    void undoChanged();
+    void clipboardChanged();
+    void slideEdited(const QString &path); // immediate (thumbnails follow after autosave)
+
+private:
+    rv::data::Presentation *doc() const;
+    rv::data::PresentationSlide *pslide() const;
+    rv::data::Slide *slide() const;
+    QList<int> selIdx() const;
+    void snap(const QString &merge = {});
+    void edited();
+    void refresh();
+    void flush();
+    QVariantMap elementProps(const rv::data::Slide::Element &se) const;
+    void setElementProp(rv::data::Slide &s, rv::data::Slide::Element &se, const QString &key, const QVariant &v);
+    void setSlideProp(const QString &key, const QVariant &v);
+    void setPresProp(const QString &key, const QVariant &v);
+    int addElement(const rv::data::Graphics::Element &e);
+
+    struct Snap { QString path; int cue; std::string data; };
+    QString m_path;
+    int m_cue = -1;
+    QVariantList m_sel, m_elements;
+    QVariantMap m_props;
+    QVector<Snap> m_undo, m_redo;
+    QString m_lastMerge;
+    qint64 m_lastTime = 0;
+    QSet<QString> m_pending;
+    QTimer m_saveTimer;
+    QList<std::string> m_clip; // serialized Slide.Element
+    QPointer<QQuickTextDocument> m_editDoc;
+    int m_editIndex = -1, m_selStart = 0, m_selEnd = 0;
+};
+
+// The slide being edited, without the element whose text is open in the on-canvas editor.
+class EditorSlideView : public QQuickPaintedItem {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(int skip MEMBER m_skip NOTIFY changed)
+public:
+    explicit EditorSlideView(QQuickItem *parent = nullptr);
+    void paint(QPainter *p) override;
+signals:
+    void changed();
+private:
+    int m_skip = -1;
+};

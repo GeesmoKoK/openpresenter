@@ -1,0 +1,922 @@
+#include "importers.h"
+#include "appcontroller.h"
+#include "docstore.h"
+#include "rtf.h"
+#include "settings.h"
+#include "zip.h"
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QTextDocument>
+#include <QUrl>
+#include <QXmlStreamReader>
+#include <google/protobuf/descriptor.h>
+#include <google/protobuf/reflection.h>
+
+using rv::data::Presentation;
+using rv::data::Cue;
+using rv::data::URL;
+
+namespace imp {
+
+QString uniqueFile(const QString &dir, const QString &base, const QString &suffix)
+{
+    QString safe = base.trimmed().isEmpty() ? QStringLiteral("Untitled") : base.trimmed();
+    safe.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-");
+    QString p = QDir(dir).filePath(safe + "." + suffix);
+    for (int i = 2; QFileInfo::exists(p); ++i) p = QDir(dir).filePath(QString("%1 %2.%3").arg(safe).arg(i).arg(suffix));
+    return p;
+}
+
+void forEachUrl(google::protobuf::Message &msg, const std::function<void(URL &)> &fn)
+{
+    if (auto *u = dynamic_cast<URL *>(&msg)) { fn(*u); return; }
+    const auto *refl = msg.GetReflection();
+    std::vector<const google::protobuf::FieldDescriptor *> fields;
+    refl->ListFields(msg, &fields);
+    for (const auto *f : fields) {
+        if (f->cpp_type() != google::protobuf::FieldDescriptor::CPPTYPE_MESSAGE) continue;
+        if (f->is_repeated())
+            for (int i = 0; i < refl->FieldSize(msg, f); ++i) forEachUrl(*refl->MutableRepeatedMessage(&msg, f, i), fn);
+        else forEachUrl(*refl->MutableMessage(&msg, f), fn);
+    }
+}
+
+// local path a URL names (without touching the file system), "" if none
+static QString urlPath(const URL &u)
+{
+    QString abs = QString::fromStdString(u.absolute_string());
+    if (abs.startsWith("file:")) return QUrl(abs).toLocalFile();
+    if (!abs.isEmpty()) return abs;
+    return QString::fromStdString(u.local().path());
+}
+static QString urlFileName(const URL &u) { return QFileInfo(urlPath(u).replace('\\', '/')).fileName(); }
+
+static QColor rgba(const QString &s)
+{
+    const auto v = s.split(' ', Qt::SkipEmptyParts);
+    if (v.size() < 3) return {};
+    return QColor::fromRgbF(v[0].toFloat(), v[1].toFloat(), v[2].toFloat(), v.value(3, "1").toFloat());
+}
+
+static void setUuid(rv::data::UUID *u, const QString &s)
+{
+    if (s.isEmpty()) pro::newUuid(u);
+    else u->set_string(s.toUpper().toStdString());
+}
+
+static QByteArray normalizeRtf(const QByteArray &src)
+{
+    QTextDocument doc;
+    rtf::setSlideMetrics(&doc);
+    rtf::toDocument(src, &doc);
+    return rtf::fromDocument(&doc);
+}
+
+static rv::data::Graphics::Text *firstText(Cue *cue)
+{
+    auto *s = pro::mutableSlideOf(cue);
+    if (!s) return nullptr;
+    for (auto &e : *s->mutable_base_slide()->mutable_elements())
+        if (e.element().has_text()) return e.mutable_element()->mutable_text();
+    return nullptr;
+}
+
+static QString firstTextOf(const Cue &cue)
+{
+    if (auto *s = pro::slideOf(cue))
+        for (const auto &e : s->base_slide().elements())
+            if (e.element().has_text()) return rtf::toPlainText(QByteArray::fromStdString(e.element().text().rtf_data()));
+    return {};
+}
+
+// ---------------------------------------------------------------- ProPresenter 6
+
+bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
+{
+    QXmlStreamReader x(xml);
+    if (!x.readNextStartElement() || x.name() != u"RVPresentationDocument") return false;
+    const auto &d = x.attributes();
+    const double W = d.value("width").toDouble() > 0 ? d.value("width").toDouble() : 1920;
+    const double H = d.value("height").toDouble() > 0 ? d.value("height").toDouble() : 1080;
+    QString title = d.value("CCLISongTitle").toString();
+    p = pro::newPresentation(name.isEmpty() ? title : name);
+    p.set_category(d.value("category").toString().toStdString());
+    p.set_notes(d.value("notes").toString().toStdString());
+    auto *ccli = p.mutable_ccli();
+    ccli->set_song_title(title.toStdString());
+    ccli->set_author(d.value("CCLIAuthor").toString().toStdString());
+    ccli->set_artist_credits(d.value("CCLIArtistCredits").toString().toStdString());
+    ccli->set_publisher(d.value("CCLIPublisher").toString().toStdString());
+    ccli->set_copyright_year(d.value("CCLICopyrightYear").toUInt());
+    ccli->set_song_number(d.value("CCLISongNumber").toUInt());
+    ccli->set_display(d.value("CCLIDisplay") == u"true");
+    if (QColor bg = rgba(d.value("backgroundColor").toString()); bg.isValid()) {
+        pro::setColor(p.mutable_background()->mutable_color(), bg);
+        p.mutable_background()->set_is_enabled(d.value("drawingBackgroundColor") == u"true");
+    }
+    const QString selArr = d.value("selectedArrangementID").toString();
+
+    Presentation::CueGroup *group = nullptr;
+    Cue *cue = nullptr;
+    rv::data::Graphics::Element *element = nullptr;
+    Presentation::Arrangement *arr = nullptr;
+    bool inMediaCue = false, haveRtf = false;
+    QString plain;
+    while (!x.atEnd()) {
+        const auto tok = x.readNext();
+        const auto n = x.name();
+        const auto a = x.attributes();
+        if (tok == QXmlStreamReader::StartElement) {
+            if (n == u"RVSlideGrouping") {
+                group = p.add_cue_groups();
+                setUuid(group->mutable_group()->mutable_uuid(), a.value("uuid").toString());
+                group->mutable_group()->set_name(a.value("name").toString().toStdString());
+                if (QColor c = rgba(a.value("color").toString()); c.isValid()) pro::setColor(group->mutable_group()->mutable_color(), c);
+            } else if (n == u"RVDisplaySlide") {
+                int ci = pro::addTextSlide(p, QString());
+                cue = p.mutable_cues(ci);
+                setUuid(cue->mutable_uuid(), a.value("UUID").toString());
+                cue->set_isenabled(a.value("enabled") != u"false" && a.value("enabled") != u"0");
+                auto *base = pro::mutableSlideOf(cue)->mutable_base_slide();
+                base->clear_elements();
+                base->mutable_size()->set_width(W);
+                base->mutable_size()->set_height(H);
+                if (a.value("drawingBackgroundColor") == u"true")
+                    if (QColor c = rgba(a.value("backgroundColor").toString()); c.isValid()) pro::setColor(base->mutable_background_color(), c);
+                for (auto &act : *cue->mutable_actions())
+                    if (act.has_slide() && !a.value("label").isEmpty()) act.mutable_label()->set_text(a.value("label").toString().toStdString());
+                if (!a.value("notes").isEmpty()) {
+                    auto tmp = pro::defaultTextElement(a.value("notes").toString());
+                    pro::mutableSlideOf(cue)->mutable_notes()->set_rtf_data(tmp.text().rtf_data());
+                }
+                if (group) *group->add_cue_identifiers() = cue->uuid();
+            } else if (n == u"RVTextElement" && cue) {
+                auto *base = pro::mutableSlideOf(cue)->mutable_base_slide();
+                element = base->add_elements()->mutable_element();
+                *element = pro::defaultTextElement(QString(), W, H);
+                setUuid(element->mutable_uuid(), a.value("UUID").toString());
+                element->set_name(a.value("displayName").toString().toStdString());
+                element->set_opacity(a.hasAttribute("opacity") ? a.value("opacity").toDouble() : 1);
+                element->mutable_stroke()->set_enable(a.value("drawingStroke") == u"true");
+                element->mutable_fill()->set_enable(a.value("drawingFill") == u"true");
+                if (QColor c = rgba(a.value("fillColor").toString()); c.isValid()) pro::setColor(element->mutable_fill()->mutable_color(), c);
+                static const rv::data::Graphics::Text::VerticalAlignment va[] = {
+                    rv::data::Graphics::Text::VERTICAL_ALIGNMENT_TOP, rv::data::Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE,
+                    rv::data::Graphics::Text::VERTICAL_ALIGNMENT_BOTTOM};
+                element->mutable_text()->set_vertical_alignment(va[qBound(0, a.value("verticalAlignment").toInt(), 2)]);
+                haveRtf = false;
+                plain.clear();
+            } else if (n == u"RVMediaCue" && a.value("rvXMLIvarName") == u"backgroundMediaCue") {
+                inMediaCue = true;
+            } else if (inMediaCue && cue && (n == u"RVImageElement" || n == u"RVVideoElement")) {
+                QString src = QUrl::fromPercentEncoding(a.value("source").toUtf8());
+                auto *act = cue->add_actions();
+                pro::newUuid(act->mutable_uuid());
+                act->set_isenabled(true);
+                act->set_type(rv::data::Action::ACTION_TYPE_MEDIA);
+                auto *m = act->mutable_media();
+                m->set_layer_type(rv::data::Action::LAYER_TYPE_BACKGROUND);
+                pro::newUuid(m->mutable_element()->mutable_uuid());
+                auto *u = m->mutable_element()->mutable_url();
+                u->set_absolute_string(QUrl::fromLocalFile(QString(src).replace('\\', '/')).toString().toStdString());
+                u->mutable_local()->set_root(rv::data::URL::LocalRelativePath::ROOT_BOOT_VOLUME);
+                u->mutable_local()->set_path(QString(src).replace('\\', '/').toStdString());
+                m->mutable_element()->mutable_metadata()->set_format(QFileInfo(src).suffix().toLower().toStdString());
+                if (n == u"RVVideoElement") m->mutable_video(); else m->mutable_image();
+            } else if (n == u"RVRect3D" && element) {
+                const auto v = x.readElementText().remove('{').remove('}').split(' ', Qt::SkipEmptyParts);
+                if (v.size() >= 5) {
+                    auto *b = element->mutable_bounds();
+                    b->mutable_origin()->set_x(v[0].toDouble()); b->mutable_origin()->set_y(v[1].toDouble());
+                    b->mutable_size()->set_width(v[3].toDouble()); b->mutable_size()->set_height(v[4].toDouble());
+                }
+            } else if (n == u"NSString") {
+                const QString ivar = a.value("rvXMLIvarName").toString();
+                const QString text = x.readElementText();
+                if (element && ivar == "RTFData") {
+                    QByteArray r = QByteArray::fromBase64(text.toLatin1());
+                    if (!r.isEmpty()) { element->mutable_text()->set_rtf_data(normalizeRtf(r).toStdString()); haveRtf = true; }
+                } else if (element && ivar == "PlainText") {
+                    plain = QString::fromUtf8(QByteArray::fromBase64(text.toLatin1())).replace("\r\n", "\n");
+                } else if (arr && ivar.isEmpty()) {
+                    setUuid(arr->add_group_identifiers(), text.trimmed());
+                }
+            } else if (n == u"RVSongArrangement") {
+                arr = p.add_arrangements();
+                setUuid(arr->mutable_uuid(), a.value("uuid").toString());
+                arr->set_name(a.value("name").toString().toStdString());
+                if (!selArr.isEmpty() && selArr.compare(a.value("uuid").toString(), Qt::CaseInsensitive) == 0) *p.mutable_selected_arrangement() = arr->uuid();
+            }
+        } else if (tok == QXmlStreamReader::EndElement) {
+            if (n == u"RVTextElement" && element) {
+                if (!haveRtf) element->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(element->text().rtf_data()), plain).toStdString());
+                element = nullptr;
+            } else if (n == u"RVDisplaySlide") cue = nullptr;
+            else if (n == u"RVSlideGrouping") group = nullptr;
+            else if (n == u"RVSongArrangement") arr = nullptr;
+            else if (n == u"RVMediaCue") inMediaCue = false;
+        }
+    }
+    return !x.hasError() || x.error() == QXmlStreamReader::PrematureEndOfDocumentError;
+}
+
+// ---------------------------------------------------------------- text / reflow
+
+struct Block { QString group; bool header = false; QString text; };
+
+static QVector<Block> parseBlocks(const QString &text)
+{
+    QVector<Block> out;
+    QString group;
+    bool pendingHeader = false; // header seen, no slide yet
+    QStringList cur;
+    auto flush = [&] {
+        if (cur.isEmpty()) return;
+        out << Block{group, pendingHeader, cur.join('\n')};
+        cur.clear();
+        pendingHeader = false;
+    };
+    static const QRegularExpression header(R"(^\s*\[(.*)\]\s*$)");
+    for (const QString &raw : QString(text).replace("\r\n", "\n").split('\n')) {
+        const QString line = raw.trimmed().isEmpty() ? QString() : raw;
+        if (auto m = header.match(line); m.hasMatch()) {
+            flush();
+            if (pendingHeader) out << Block{group, true, {}}; // header with no text: one empty slide
+            group = m.captured(1).trimmed();
+            pendingHeader = true;
+        } else if (line.isEmpty()) flush();
+        else cur << line.trimmed();
+    }
+    flush();
+    if (pendingHeader) out << Block{group, true, {}};
+    return out;
+}
+
+QString reflowText(const Presentation &p)
+{
+    QStringList parts;
+    QString lastGroup = "\x01";
+    for (const auto &r : pro::slidesInOrder(p, QStringLiteral("-"))) {
+        if (r.groupName != lastGroup && !(lastGroup == "\x01" && r.groupName.isEmpty())) parts << "[" + r.groupName + "]";
+        lastGroup = r.groupName;
+        parts << firstTextOf(p.cues(r.cueIndex)).replace(QRegularExpression("\n\\s*\n+"), "\n").trimmed() << QString();
+    }
+    while (!parts.isEmpty() && parts.last().isEmpty()) parts.removeLast();
+    // header directly followed by its slide text: no blank line in between
+    QString out;
+    for (int i = 0; i < parts.size(); ++i) {
+        out += parts[i];
+        if (i + 1 < parts.size()) out += '\n';
+    }
+    return out;
+}
+
+static void freshIds(Cue &c)
+{
+    pro::newUuid(c.mutable_uuid());
+    for (auto &a : *c.mutable_actions()) {
+        pro::newUuid(a.mutable_uuid());
+        if (a.has_slide() && a.slide().has_presentation()) {
+            auto *s = a.mutable_slide()->mutable_presentation()->mutable_base_slide();
+            pro::newUuid(s->mutable_uuid());
+            for (auto &e : *s->mutable_elements()) pro::newUuid(e.mutable_element()->mutable_uuid());
+        }
+    }
+}
+
+static const QColor kPalette[] = {"#3E90DF", "#C93A3A", "#7D3AC9", "#3AC96B", "#C9A23A", "#3AC9C2", "#C93A8E"};
+
+void applyReflow(Presentation &p, const QString &text, const ColorFor &colorFor)
+{
+    const QVector<Block> blocks = parseBlocks(text);
+    QVector<int> existing;
+    for (const auto &r : pro::slidesInOrder(p, QStringLiteral("-")))
+        if (!existing.contains(r.cueIndex)) existing << r.cueIndex;
+
+    QStringList cueIds; // in block order
+    int templ = existing.isEmpty() ? -1 : existing.first();
+    for (int i = 0; i < blocks.size(); ++i) {
+        int ci;
+        if (i < existing.size()) ci = templ = existing[i];
+        else if (templ >= 0) {
+            Cue c = p.cues(templ);
+            freshIds(c);
+            *p.add_cues() = c;
+            ci = p.cues_size() - 1;
+        } else ci = pro::addTextSlide(p, QString());
+        Cue *cue = p.mutable_cues(ci);
+        if (auto *t = firstText(cue)) {
+            const QByteArray old = QByteArray::fromStdString(t->rtf_data());
+            if (rtf::toPlainText(old) != blocks[i].text) t->set_rtf_data(rtf::replaceText(old, blocks[i].text).toStdString());
+        }
+        cueIds << pro::uuid(cue->uuid());
+    }
+    // delete leftovers
+    QSet<QString> keep(cueIds.begin(), cueIds.end());
+    for (int i = p.cues_size() - 1; i >= 0; --i)
+        if (existing.contains(i) && !keep.contains(pro::uuid(p.cues(i).uuid()))) p.mutable_cues()->DeleteSubrange(i, 1);
+
+    // rebuild groups by name, keeping ids/colours of existing ones
+    for (auto &g : *p.mutable_cue_groups()) g.clear_cue_identifiers();
+    auto groupNamed = [&](const QString &name) -> Presentation::CueGroup * {
+        for (auto &g : *p.mutable_cue_groups())
+            if (QString::fromStdString(g.group().name()) == name) return &g;
+        auto *g = p.add_cue_groups();
+        pro::newUuid(g->mutable_group()->mutable_uuid());
+        g->mutable_group()->set_name(name.toStdString());
+        QColor c = colorFor ? colorFor(name) : QColor();
+        pro::setColor(g->mutable_group()->mutable_color(), c.isValid() ? c : kPalette[(p.cue_groups_size() - 1) % 7]);
+        return g;
+    };
+    for (int i = 0; i < blocks.size(); ++i)
+        if (!blocks[i].group.isEmpty()) groupNamed(blocks[i].group)->add_cue_identifiers()->set_string(cueIds[i].toStdString());
+    QSet<QString> dropped;
+    for (int i = p.cue_groups_size() - 1; i >= 0; --i)
+        if (p.cue_groups(i).cue_identifiers_size() == 0) { dropped << pro::uuid(p.cue_groups(i).group().uuid()); p.mutable_cue_groups()->DeleteSubrange(i, 1); }
+    for (auto &a : *p.mutable_arrangements()) {
+        auto *ids = a.mutable_group_identifiers();
+        for (int i = ids->size() - 1; i >= 0; --i)
+            if (dropped.contains(pro::uuid(ids->Get(i)))) ids->DeleteSubrange(i, 1);
+    }
+}
+
+Presentation fromText(const QString &name, const QString &text, const ColorFor &colorFor)
+{
+    Presentation p = pro::newPresentation(name);
+    applyReflow(p, text, colorFor);
+    return p;
+}
+
+// ---------------------------------------------------------------- PowerPoint (text only)
+
+bool fromPptx(const QByteArray &data, const QString &name, Presentation &p)
+{
+    bool ok = false;
+    const auto entries = zip::read(data, &ok);
+    if (!ok) return false;
+    QMap<int, QByteArray> slides;
+    static const QRegularExpression re("^ppt/slides/slide(\\d+)\\.xml$");
+    for (const auto &e : entries)
+        if (auto m = re.match(e.name); m.hasMatch()) slides.insert(m.captured(1).toInt(), e.data);
+    if (slides.isEmpty()) return false;
+    p = pro::newPresentation(name);
+    for (const QByteArray &xml : slides) {
+        QXmlStreamReader x(xml);
+        QStringList shapes, paras;
+        QString para;
+        while (!x.atEnd()) {
+            x.readNext();
+            if (x.isStartElement() && x.name() == u"t") para += x.readElementText();
+            else if (x.isStartElement() && x.name() == u"br") para += '\n';
+            else if (x.isEndElement() && x.name() == u"p" && x.namespaceUri().endsWith(u"drawingml/2006/main")) { paras << para; para.clear(); }
+            else if (x.isEndElement() && x.name() == u"sp") {
+                QString s = paras.join('\n').trimmed();
+                if (!s.isEmpty()) shapes << s;
+                paras.clear();
+            }
+        }
+        pro::addTextSlide(p, shapes.join('\n'));
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------- bundles
+
+QByteArray exportBundle(const Presentation &src, const QString &proName, const QStringList &mediaDirs)
+{
+    Presentation p = src;
+    QList<zip::Entry> entries;
+    QHash<QString, QString> nameOf; // local file -> entry name
+    forEachUrl(p, [&](URL &u) {
+        const QString f = pro::resolveUrl(u, mediaDirs);
+        if (f.isEmpty() || !QFileInfo(f).isFile()) return;
+        QString n = nameOf.value(f);
+        if (n.isEmpty()) {
+            QFile in(f);
+            if (!in.open(QIODevice::ReadOnly)) return;
+            n = QFileInfo(f).fileName();
+            QStringList taken = nameOf.values();
+            for (int i = 2; taken.contains(n); ++i) n = QString("%1 %2.%3").arg(QFileInfo(f).completeBaseName()).arg(i).arg(QFileInfo(f).suffix());
+            nameOf.insert(f, n);
+            entries << zip::Entry{n, in.readAll()};
+        }
+        u.Clear();
+        u.set_absolute_string(n.toStdString());
+        u.set_platform(URL::PLATFORM_MACOS);
+        u.mutable_local()->set_root(URL::LocalRelativePath::ROOT_CURRENT_RESOURCE);
+        u.mutable_local()->set_path(n.toStdString());
+    });
+    entries << zip::Entry{proName + ".pro", QByteArray::fromStdString(p.SerializeAsString())};
+    return zip::write(entries, true);
+}
+
+// writes an archive entry below dir, refusing names that escape it
+static QString writeEntry(const QString &dir, const QString &name, const QByteArray &data)
+{
+    const QString clean = QDir::cleanPath(QString(name).replace('\\', '/').replace(':', '_'));
+    if (clean.startsWith("..") || clean.startsWith('/') || clean.isEmpty()) return {};
+    const QString path = QDir(dir).filePath(clean);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return {};
+    f.write(data);
+    return f.commit() ? path : QString();
+}
+
+bool importBundle(const QByteArray &data, const QString &mediaDir, Presentation &out, QString *proName)
+{
+    bool ok = false;
+    const auto entries = zip::read(data, &ok);
+    if (!ok) return false;
+    const zip::Entry *pro = nullptr;
+    for (const auto &e : entries)
+        if (e.name.endsWith(".pro", Qt::CaseInsensitive) && !e.name.startsWith("__MACOSX")) { pro = &e; break; }
+    if (!pro || !out.ParseFromArray(pro->data.constData(), int(pro->data.size()))) return false;
+    if (proName) *proName = QFileInfo(pro->name).completeBaseName();
+    QHash<QString, QString> written; // entry name and file name -> local path
+    for (const auto &e : entries) {
+        if (&e == pro || e.name.startsWith("__MACOSX")) continue;
+        const QString path = writeEntry(mediaDir, e.name, e.data);
+        if (path.isEmpty()) continue;
+        written.insert(e.name, path);
+        written.insert(QFileInfo(e.name).fileName(), path);
+    }
+    forEachUrl(out, [&](URL &u) {
+        QString path = urlPath(u).replace('\\', '/');
+        QString hit = written.value(path, written.value(path.mid(1), written.value(QFileInfo(path).fileName())));
+        if (!hit.isEmpty()) pro::setFileUrl(&u, hit);
+    });
+    return true;
+}
+
+// ---------------------------------------------------------------- playlists
+
+static void walkItems(rv::data::Playlist &pl, const std::function<void(rv::data::PlaylistItem &)> &fn)
+{
+    // children are a oneof: never call mutable_* on the branch that is not set
+    if (pl.has_items()) for (auto &it : *pl.mutable_items()->mutable_items()) fn(it);
+    if (pl.has_playlists()) for (auto &c : *pl.mutable_playlists()->mutable_playlists()) walkItems(c, fn);
+}
+
+QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libraryDirs, const QStringList &mediaDirs)
+{
+    rv::data::Playlist root;
+    pro::newUuid(root.mutable_uuid());
+    root.set_name("PLAYLIST");
+    root.set_type(rv::data::Playlist::TYPE_PLAYLIST);
+    *root.mutable_playlists()->add_playlists() = src;
+
+    QList<zip::Entry> pros, media;
+    QHash<QString, QString> proEntry; // doc path -> entry
+    QSet<QString> mediaDone;
+    auto addMedia = [&](google::protobuf::Message &m) {
+        forEachUrl(m, [&](URL &u) {
+            const QString f = pro::resolveUrl(u, mediaDirs);
+            if (f.isEmpty() || mediaDone.contains(f) || !QFileInfo(f).isFile()) return;
+            QFile in(f);
+            if (!in.open(QIODevice::ReadOnly)) return;
+            mediaDone.insert(f);
+            QString n = QDir::fromNativeSeparators(f);
+            while (n.startsWith('/')) n.remove(0, 1);
+            media << zip::Entry{n, in.readAll()};
+        });
+    };
+    walkItems(root, [&](rv::data::PlaylistItem &it) {
+        if (it.has_cue()) addMedia(*it.mutable_cue());
+        if (!it.has_presentation()) return;
+        auto *dp = it.mutable_presentation()->mutable_document_path();
+        const QString f = pro::resolveUrl(*dp, libraryDirs);
+        if (f.isEmpty()) return;
+        QString n = proEntry.value(f);
+        if (n.isEmpty()) {
+            Presentation p;
+            if (!pro::loadPresentation(f, p)) return;
+            n = QFileInfo(f).fileName();
+            for (int i = 2; std::any_of(pros.begin(), pros.end(), [&](const zip::Entry &e) { return e.name == n; }); ++i)
+                n = QString("%1 %2.pro").arg(QFileInfo(f).completeBaseName()).arg(i);
+            proEntry.insert(f, n);
+            QFile in(f);
+            in.open(QIODevice::ReadOnly);
+            pros << zip::Entry{n, in.readAll()};
+            addMedia(p);
+        }
+        const std::string abs = QUrl::fromLocalFile(f).toString().toStdString();
+        dp->Clear();
+        dp->set_absolute_string(abs);
+        dp->set_platform(URL::PLATFORM_MACOS);
+        dp->mutable_local()->set_root(URL::LocalRelativePath::ROOT_SHOW);
+        dp->mutable_local()->set_path(n.toStdString());
+    });
+    QList<zip::Entry> all{zip::Entry{"data", QByteArray::fromStdString(root.SerializeAsString())}};
+    all << pros << media;
+    return zip::write(all, false);
+}
+
+bool importPlaylist(const QByteArray &data, const QString &libraryDir, const QString &mediaDir,
+                    QList<rv::data::Playlist> &out, QStringList *written)
+{
+    bool ok = false;
+    const auto entries = zip::read(data, &ok);
+    if (!ok) return false;
+    rv::data::Playlist root;
+    const zip::Entry *dataEntry = nullptr;
+    for (const auto &e : entries)
+        if (e.name == "data") dataEntry = &e;
+    if (!dataEntry) return false;
+    // ProPresenter writes a bare rv.data.Playlist; accept a PlaylistDocument as well
+    const bool asPlaylist = root.ParseFromArray(dataEntry->data.constData(), int(dataEntry->data.size()));
+    if (!asPlaylist || (root.playlists().playlists_size() == 0 && root.items().items_size() == 0)) {
+        rv::data::PlaylistDocument doc;
+        if (!doc.ParseFromArray(dataEntry->data.constData(), int(dataEntry->data.size())) || !doc.has_root_node()) return false;
+        root = doc.root_node();
+    }
+
+    QHash<QString, QString> media, docs; // original path / file name -> written path
+    for (const auto &e : entries) {
+        if (&e == dataEntry || e.name.startsWith("__MACOSX")) continue;
+        if (e.name.endsWith(".pro", Qt::CaseInsensitive) && !e.name.contains('/')) continue;
+        const QString path = writeEntry(mediaDir, e.name, e.data);
+        if (path.isEmpty()) continue;
+        media.insert(e.name, path);
+        media.insert(QFileInfo(e.name).fileName(), path);
+    }
+    for (const auto &e : entries) {
+        if (!e.name.endsWith(".pro", Qt::CaseInsensitive) || e.name.contains('/')) continue;
+        Presentation p;
+        if (!p.ParseFromArray(e.data.constData(), int(e.data.size()))) continue;
+        forEachUrl(p, [&](URL &u) {
+            QString path = urlPath(u).replace('\\', '/');
+            while (path.startsWith('/')) path.remove(0, 1);
+            QString hit = media.value(path, media.value(QFileInfo(path).fileName()));
+            if (!hit.isEmpty()) pro::setFileUrl(&u, hit);
+        });
+        const QString dst = uniqueFile(libraryDir, QFileInfo(e.name).completeBaseName(), "pro");
+        if (!pro::savePresentation(dst, p)) continue;
+        docs.insert(e.name, dst);
+        if (written) *written << dst;
+    }
+    walkItems(root, [&](rv::data::PlaylistItem &it) {
+        if (it.has_presentation()) {
+            const QString hit = docs.value(urlFileName(it.presentation().document_path()));
+            if (!hit.isEmpty()) pro::setFileUrl(it.mutable_presentation()->mutable_document_path(), hit);
+        }
+        if (it.has_cue())
+            forEachUrl(*it.mutable_cue(), [&](URL &u) {
+                QString hit = media.value(urlFileName(u));
+                if (!hit.isEmpty()) pro::setFileUrl(&u, hit);
+            });
+    });
+    if (root.playlists().playlists_size()) for (const auto &c : root.playlists().playlists()) out << c;
+    else out << root;
+    return true;
+}
+
+} // namespace imp
+
+// ======================================================================== LibraryOps (QML)
+
+static AppController *app() { return AppController::instance(); }
+static QColor prefColor(const QString &g) { return Prefs::instance()->groupColor(g); }
+static void commit(const QString &path) { DocStore::instance()->touch(path); DocStore::instance()->save(path); }
+
+QString LibraryOps::finishImport(Presentation &p, const QString &name)
+{
+    const QString path = imp::uniqueFile(app()->libraryDir(), name, "pro");
+    p.set_name(QFileInfo(path).completeBaseName().toStdString());
+    if (!pro::savePresentation(path, p)) return {};
+    return path;
+}
+
+QString LibraryOps::importText(const QString &name, const QString &text)
+{
+    Presentation p = imp::fromText(name, text, prefColor);
+    QString path = finishImport(p, name);
+    app()->refreshLibrary();
+    return path;
+}
+
+QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylist)
+{
+    QStringList made;
+    const QString mediaRoot = QDir(app()->proRoot()).filePath("Media/Imported");
+    for (const QVariant &v : files) {
+        const QString f = AppController::toLocalFile(v.toString());
+        const QFileInfo fi(f);
+        const QString ext = fi.suffix().toLower(), base = fi.completeBaseName();
+        QFile in(f);
+        if (!in.open(QIODevice::ReadOnly)) continue;
+        const QByteArray data = in.readAll();
+        Presentation p;
+        QString path;
+        if (ext == "pro") path = app()->importFile(f);
+        else if (ext == "pro6" || ext == "pro5" || ext == "pro4") { if (imp::fromPro6(data, base, p)) path = finishImport(p, base); }
+        else if (ext == "txt" || ext == "text" || ext == "lyrics") { p = imp::fromText(base, QString::fromUtf8(data), prefColor); path = finishImport(p, base); }
+        else if (ext == "pptx") { if (imp::fromPptx(data, base, p)) path = finishImport(p, base); }
+        else if (ext == "probundle") {
+            QString name;
+            if (imp::importBundle(data, QDir(mediaRoot).filePath(base), p, &name)) path = finishImport(p, name.isEmpty() ? base : name);
+        } else if (ext == "proplaylist") {
+            if (!data.startsWith("PK")) { app()->importPlaylistFile(f); continue; }
+            QList<rv::data::Playlist> pls;
+            QStringList written;
+            if (!imp::importPlaylist(data, app()->libraryDir(), QDir(mediaRoot).filePath(base), pls, &written)) continue;
+            auto *dst = app()->playlistDocument().mutable_root_node()->mutable_playlists();
+            for (const auto &pl : pls) *dst->add_playlists() = pl;
+            app()->commitPlaylists();
+            made << written;
+            continue;
+        }
+        if (path.isEmpty()) continue;
+        made << path;
+        if (addToPlaylist && !app()->currentPlaylist().isEmpty()) app()->addToPlaylist(path);
+    }
+    app()->refreshLibrary();
+    return made;
+}
+
+bool LibraryOps::exportPresentation(const QString &path, const QString &dest)
+{
+    auto *p = DocStore::instance()->get(path);
+    return p && pro::savePresentation(AppController::toLocalFile(dest), *p);
+}
+
+bool LibraryOps::exportBundle(const QString &path, const QString &dest)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return false;
+    QSaveFile f(AppController::toLocalFile(dest));
+    return f.open(QIODevice::WriteOnly) && f.write(imp::exportBundle(*p, QFileInfo(path).completeBaseName(), DocStore::instance()->mediaDirs())) > 0 && f.commit();
+}
+
+bool LibraryOps::exportText(const QString &path, const QString &dest)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return false;
+    QSaveFile f(AppController::toLocalFile(dest));
+    return f.open(QIODevice::WriteOnly) && f.write(imp::reflowText(*p).toUtf8() + '\n') >= 0 && f.commit();
+}
+
+bool LibraryOps::exportPlaylist(const QString &uuid, const QString &dest)
+{
+    auto *pl = app()->playlistNode(uuid);
+    if (!pl) return false;
+    const QStringList libs{app()->libraryDir(), QDir(app()->proRoot()).filePath("Libraries")};
+    QSaveFile f(AppController::toLocalFile(dest));
+    return f.open(QIODevice::WriteOnly) && f.write(imp::exportPlaylist(*pl, libs, DocStore::instance()->mediaDirs())) > 0 && f.commit();
+}
+
+int LibraryOps::exportLibrary(const QString &library, const QString &destDir)
+{
+    const QString dst = QDir(AppController::toLocalFile(destDir)).filePath(library);
+    QDir().mkpath(dst);
+    int n = 0;
+    for (const QFileInfo &fi : QDir(app()->libraryDir(library)).entryInfoList({"*.pro"}, QDir::Files))
+        n += QFile::copy(fi.absoluteFilePath(), QDir(dst).filePath(fi.fileName()));
+    return n;
+}
+
+QString LibraryOps::reflowText(const QString &path)
+{
+    auto *p = DocStore::instance()->get(path);
+    return p ? imp::reflowText(*p) : QString();
+}
+
+void LibraryOps::applyReflow(const QString &path, const QString &text)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p || imp::reflowText(*p) == text) return;
+    imp::applyReflow(*p, text, prefColor);
+    commit(path);
+}
+
+// ---------------------------------------------------------------- arrangements
+
+QVariantList LibraryOps::arrangements(const QString &path)
+{
+    QVariantList out;
+    if (auto *p = DocStore::instance()->get(path))
+        for (const auto &a : p->arrangements()) out << QVariantMap{{"uuid", pro::uuid(a.uuid())}, {"name", QString::fromStdString(a.name())}};
+    return out;
+}
+
+QVariantList LibraryOps::arrangementGroups(const QString &path, const QString &arrangement)
+{
+    QVariantList out;
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return out;
+    QHash<QString, const rv::data::Group *> byId;
+    for (const auto &g : p->cue_groups()) byId.insert(pro::uuid(g.group().uuid()), &g.group());
+    auto add = [&](const QString &id) {
+        if (auto *g = byId.value(id)) out << QVariantMap{{"uuid", id}, {"name", QString::fromStdString(g->name())}, {"color", pro::color(g->color(), true)}};
+    };
+    if (arrangement.isEmpty()) { for (const auto &g : p->cue_groups()) add(pro::uuid(g.group().uuid())); return out; }
+    for (const auto &a : p->arrangements())
+        if (pro::uuid(a.uuid()) == arrangement.toUpper())
+            for (const auto &id : a.group_identifiers()) add(pro::uuid(id));
+    return out;
+}
+
+static Presentation::Arrangement *findArr(Presentation *p, const QString &id)
+{
+    for (auto &a : *p->mutable_arrangements())
+        if (pro::uuid(a.uuid()) == id.toUpper()) return &a;
+    return nullptr;
+}
+
+QString LibraryOps::newArrangement(const QString &path, const QString &name, bool fromMaster)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return {};
+    auto *a = p->add_arrangements();
+    pro::newUuid(a->mutable_uuid());
+    a->set_name(name.toStdString());
+    if (fromMaster)
+        for (const auto &g : p->cue_groups()) *a->add_group_identifiers() = g.group().uuid();
+    *p->mutable_selected_arrangement() = a->uuid();
+    commit(path);
+    return pro::uuid(a->uuid());
+}
+
+QString LibraryOps::duplicateArrangement(const QString &path, const QString &arrangement)
+{
+    auto *p = DocStore::instance()->get(path);
+    auto *src = p ? findArr(p, arrangement) : nullptr;
+    if (!src) return {};
+    Presentation::Arrangement copy = *src;
+    pro::newUuid(copy.mutable_uuid());
+    copy.set_name(copy.name() + " " + tr("copy").toStdString());
+    *p->add_arrangements() = copy;
+    commit(path);
+    return pro::uuid(copy.uuid());
+}
+
+void LibraryOps::renameArrangement(const QString &path, const QString &arrangement, const QString &name)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (auto *a = p ? findArr(p, arrangement) : nullptr) { a->set_name(name.toStdString()); commit(path); }
+}
+
+void LibraryOps::deleteArrangement(const QString &path, const QString &arrangement)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return;
+    for (int i = 0; i < p->arrangements_size(); ++i)
+        if (pro::uuid(p->arrangements(i).uuid()) == arrangement.toUpper()) {
+            p->mutable_arrangements()->DeleteSubrange(i, 1);
+            if (pro::uuid(p->selected_arrangement()) == arrangement.toUpper()) p->clear_selected_arrangement();
+            commit(path);
+            return;
+        }
+}
+
+void LibraryOps::setArrangementGroups(const QString &path, const QString &arrangement, const QStringList &groups)
+{
+    auto *p = DocStore::instance()->get(path);
+    auto *a = p ? findArr(p, arrangement) : nullptr;
+    if (!a) return;
+    a->clear_group_identifiers();
+    for (const QString &g : groups) a->add_group_identifiers()->set_string(g.toUpper().toStdString());
+    commit(path);
+}
+
+// ---------------------------------------------------------------- library / playlist extras
+
+QVariantMap LibraryOps::docInfo(const QString &path)
+{
+    struct Info { QDateTime mtime; QVariantMap map; };
+    static QHash<QString, Info> cache;
+    const QFileInfo fi(path);
+    auto it = cache.find(path);
+    if (it != cache.end() && it->mtime == fi.lastModified()) return it->map;
+    Presentation p;
+    QVariantMap m{{"modified", fi.lastModified()}};
+    if (pro::loadPresentation(path, p)) {
+        m["category"] = QString::fromStdString(p.category());
+        if (p.last_date_used().seconds() > 0) m["lastUsed"] = QDateTime::fromSecsSinceEpoch(p.last_date_used().seconds());
+        for (const auto &a : p.arrangements())
+            if (pro::uuid(a.uuid()) == pro::uuid(p.selected_arrangement())) m["arrangement"] = QString::fromStdString(a.name());
+        m["slides"] = p.cues_size();
+    }
+    cache.insert(path, {fi.lastModified(), m});
+    return m;
+}
+
+bool LibraryOps::renameLibrary(const QString &from, const QString &to)
+{
+    if (to.trimmed().isEmpty() || to.contains('/') || QFileInfo::exists(app()->libraryDir(to))) return false;
+    if (!QDir().rename(app()->libraryDir(from), app()->libraryDir(to))) return false;
+    const QString pl = QDir(app()->proRoot()).filePath("Playlists/");
+    QFile::rename(pl + from, pl + to);
+    if (app()->currentLibrary() == from) app()->setCurrentLibrary(to);
+    emit app()->librariesChanged();
+    return true;
+}
+
+bool LibraryOps::deleteLibrary(const QString &name)
+{
+    if (app()->libraries().size() <= 1) return false;
+    const QString dir = app()->libraryDir(name);
+    if (!QFile::moveToTrash(dir) && !QDir(dir).removeRecursively()) return false;
+    if (app()->currentLibrary() == name) app()->setCurrentLibrary(app()->libraries().value(0));
+    emit app()->librariesChanged();
+    return true;
+}
+
+void LibraryOps::reveal(const QString &path)
+{
+    const QFileInfo fi(AppController::toLocalFile(path));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath()));
+}
+
+static rv::data::Playlist *parentOf(rv::data::Playlist *n, const QString &uuid, int *index)
+{
+    if (!n->has_playlists()) return nullptr;
+    auto *arr = n->mutable_playlists()->mutable_playlists();
+    for (int i = 0; i < arr->size(); ++i) {
+        if (pro::uuid(arr->Get(i).uuid()) == uuid.toUpper()) { *index = i; return n; }
+        if (auto *f = parentOf(arr->Mutable(i), uuid, index)) return f;
+    }
+    return nullptr;
+}
+
+static void renew(rv::data::Playlist &pl)
+{
+    pro::newUuid(pl.mutable_uuid());
+    if (pl.has_items()) for (auto &it : *pl.mutable_items()->mutable_items()) pro::newUuid(it.mutable_uuid());
+    if (pl.has_playlists()) for (auto &c : *pl.mutable_playlists()->mutable_playlists()) renew(c);
+}
+
+QString LibraryOps::duplicatePlaylist(const QString &uuid)
+{
+    int i = -1;
+    auto *parent = parentOf(app()->playlistDocument().mutable_root_node(), uuid, &i);
+    if (!parent) return {};
+    auto *arr = parent->mutable_playlists()->mutable_playlists();
+    rv::data::Playlist copy = arr->Get(i);
+    renew(copy);
+    copy.set_name(copy.name() + " " + tr("copy").toStdString());
+    *arr->Add() = copy;
+    for (int k = arr->size() - 1; k > i + 1; --k) arr->SwapElements(k, k - 1);
+    app()->commitPlaylists();
+    return pro::uuid(copy.uuid());
+}
+
+bool LibraryOps::movePlaylist(const QString &uuid, const QString &newParent)
+{
+    auto *root = app()->playlistDocument().mutable_root_node();
+    int i = -1;
+    auto *parent = parentOf(root, uuid, &i);
+    if (!parent) return false;
+    rv::data::Playlist moving = parent->playlists().playlists(i);
+    // refuse moving a folder into itself or a descendant
+    int dummy;
+    if (!newParent.isEmpty() && (newParent.toUpper() == uuid.toUpper() || parentOf(&moving, newParent, &dummy))) return false;
+    parent->mutable_playlists()->mutable_playlists()->DeleteSubrange(i, 1);
+    auto *dst = newParent.isEmpty() ? root : app()->playlistNode(newParent);
+    if (!dst || dst->type() == rv::data::Playlist::TYPE_PLAYLIST) dst = root;
+    *dst->mutable_playlists()->add_playlists() = moving;
+    app()->commitPlaylists();
+    return true;
+}
+
+void LibraryOps::setItemDestination(int index, bool announcements)
+{
+    auto *pl = app()->playlistNode(app()->currentPlaylist());
+    if (!pl || index < 0 || index >= pl->items().items_size() || !pl->items().items(index).has_presentation()) return;
+    pl->mutable_items()->mutable_items(index)->mutable_presentation()->set_content_destination(
+        announcements ? rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS : rv::data::Action::CONTENT_DESTINATION_GLOBAL);
+    app()->commitPlaylists();
+}
+
+static QString templateDir() { return QDir(app()->proRoot()).filePath("Templates/Playlists"); }
+
+bool LibraryOps::saveAsPlaylistTemplate(const QString &uuid)
+{
+    auto *pl = app()->playlistNode(uuid);
+    if (!pl) return false;
+    QDir().mkpath(templateDir());
+    QSaveFile f(imp::uniqueFile(templateDir(), QString::fromStdString(pl->name()), "plt"));
+    return f.open(QIODevice::WriteOnly) && f.write(QByteArray::fromStdString(pl->SerializeAsString())) >= 0 && f.commit();
+}
+
+QStringList LibraryOps::playlistTemplates()
+{
+    QStringList out;
+    for (const QFileInfo &fi : QDir(templateDir()).entryInfoList({"*.plt"}, QDir::Files, QDir::Name)) out << fi.completeBaseName();
+    return out;
+}
+
+QString LibraryOps::newPlaylistFromTemplate(const QString &templateName)
+{
+    QFile f(QDir(templateDir()).filePath(templateName + ".plt"));
+    rv::data::Playlist pl;
+    if (!f.open(QIODevice::ReadOnly) || !pl.ParseFromString(f.readAll().toStdString())) return {};
+    renew(pl);
+    *app()->playlistDocument().mutable_root_node()->mutable_playlists()->add_playlists() = pl;
+    app()->commitPlaylists();
+    return pro::uuid(pl.uuid());
+}
