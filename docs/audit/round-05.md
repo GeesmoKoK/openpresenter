@@ -160,3 +160,9 @@ audio, assert the bar is visible; drop a wav, assert `state.audio`.
 - Settings > Screens has no "Show Performance Statistics On Screen" (article 360041879173).
 - The `.pro6` importer reads only the background media cue; `RVTransition` and `RVTimeline` present in the Feature Test
   fixture are ignored. No source found for what ProPresenter 7 keeps, so not counted.
+
+## Repairs
+All six are repaired, with tests. F1, U1, U2, U3: `calendarStartsWithAnotherLibraryOpen`, `actionPickersShowTheChoice`,
+`timelineShowsItsAudio`. F2: `pptxNotesShapesAndTransitions`. F3: `pro6FolderWithPlaylists`, `pro6PlaylistFiles`, `pro6ImportWindow`;
+no real ProPresenter 6 playlist was available. Also: keys pressed in a tool window no longer run the show.
+Left: an output window that has the focus gets the keys of a clicker, and does nothing with them.
