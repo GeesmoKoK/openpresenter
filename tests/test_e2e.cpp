@@ -595,6 +595,7 @@ private slots:
         QTRY_VERIFY(list->property("displayText").toString().startsWith("Main Campus"));
         auto *timers = item("ws_timers", w->contentItem());
         QTRY_VERIFY(timers && timers->width() > 0 && timers->property("text").toString().endsWith("1"));
+        QVERIFY(QTest::qWaitFor([&] { const QPointF at = timers->mapToScene({}); QTest::qWait(100); return timers->mapToScene({}) == at; }));   // laid out
         press(timers);
         QTRY_VERIFY(!timers->property("checked").toBool());
         shot(w, "workspace");
