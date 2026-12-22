@@ -8,6 +8,7 @@
 #include "timers.h"
 #include "chords.h"
 #include "transitions.h"
+#include <QQuickWindow>
 #include <QDateTime>
 #include <QFileInfo>
 #include <QClipboard>
@@ -378,6 +379,18 @@ EditorOps::EditorOps(QObject *parent) : QObject(parent)
         if (p == m_path) refresh();
     });
     connect(qGuiApp, &QGuiApplication::aboutToQuit, this, [this] { endText(true); flush(); });
+    qGuiApp->installEventFilter(this);
+}
+
+// Fields save when they lose the focus. On aboutToQuit the windows are closed already and have no focus to lose.
+bool EditorOps::eventFilter(QObject *o, QEvent *e)
+{
+    if (e->type() == QEvent::Quit && o == qGuiApp) {
+        const auto windows = QGuiApplication::allWindows();
+        for (QWindow *w : windows)
+            if (auto *q = qobject_cast<QQuickWindow *>(w); q && q->activeFocusItem() && q->activeFocusItem()->property("cursorPosition").isValid()) q->contentItem()->forceActiveFocus();
+    }
+    return false;
 }
 
 qreal EditorOps::dpi() const
@@ -396,6 +409,7 @@ void EditorOps::setPath(const QString &p)
     m_sel.clear();
     emit targetChanged();
     emit selectionChanged();
+    emit undoChanged();
     refresh();
 }
 
@@ -457,7 +471,7 @@ void EditorOps::snap(const QString &merge)
     m_undo.push_back(std::move(s));
     // ponytail: whole-document snapshots, 60 deep; switch to per-slide diffs if documents get huge
     if (m_undo.size() > 60) m_undo.removeFirst();
-    m_redo.clear();
+    m_redo.removeIf([&](const Snap &r) { return r.path == m_path; });
     emit undoChanged();
 }
 
@@ -562,39 +576,25 @@ QVariantMap EditorOps::slideTextStyle(const QString &path, int cue) const
     return {};
 }
 
-void EditorOps::undo()
+// Only the document in view: an undo that changes another one, perhaps on air, goes unseen.
+qsizetype EditorOps::lastOf(const QVector<Snap> &l, const QString &path) const
 {
-    if (m_undo.isEmpty()) return;
-    endText(true);
-    Snap s = m_undo.takeLast();
-    auto *p = DocStore::instance()->get(s.path);
-    if (!p) return;
-    Snap cur{s.path, s.cue, {}};
-    p->SerializeToString(&cur.data);
-    m_redo.push_back(std::move(cur));
-    p->ParseFromString(s.data);
-    m_lastMerge.clear();
-    emit undoChanged();
-    if (s.path == m_path && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
-    m_pending.insert(s.path);
-    refresh();
-    emit slideEdited(s.path);
-    m_own = true;
-    DocStore::instance()->touch(s.path);   // the slide view follows at once: its next command must not work on the old order
-    m_own = false;
-    m_saveTimer.start();
+    const QString &p = path.isEmpty() ? m_path : path;
+    for (qsizetype i = l.size() - 1; i >= 0; --i) if (p.isEmpty() || l[i].path == p) return i;
+    return -1;
 }
 
-void EditorOps::redo()
+void EditorOps::restore(QVector<Snap> &from, QVector<Snap> &to, const QString &path)
 {
-    if (m_redo.isEmpty()) return;
     endText(true);
-    Snap s = m_redo.takeLast();
+    const qsizetype i = lastOf(from, path);
+    if (i < 0) return;
+    const Snap s = from.takeAt(i);
     auto *p = DocStore::instance()->get(s.path);
     if (!p) return;
     Snap cur{s.path, s.cue, {}};
     p->SerializeToString(&cur.data);
-    m_undo.push_back(std::move(cur));
+    to.push_back(std::move(cur));
     p->ParseFromString(s.data);
     m_lastMerge.clear();
     emit undoChanged();
@@ -1178,7 +1178,8 @@ void EditorOps::setSlideProp(const QString &k, const QVariant &v)
     else if (k == "bg.color") { s->set_draws_background_color(true); pro::setColor(s->mutable_background_color(), v.value<QColor>()); }
     else if (k == "w") s->mutable_size()->set_width(std::max(16.0, v.toDouble()));
     else if (k == "h") s->mutable_size()->set_height(std::max(16.0, v.toDouble()));
-    else if (k == "notes") ps->mutable_notes()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(ps->notes().rtf_data()), v.toString()).toStdString());
+    else if (k == "notes") ps->mutable_notes()->set_rtf_data(rtf::replaceText(ps->notes().rtf_data().empty() ? QByteArray("{\\rtf1\\ansi{\\fonttbl\\f0\\fnil Helvetica;}\\f0\\fs24 x}")   // else the text has size 0
+                                                                                         : QByteArray::fromStdString(ps->notes().rtf_data()), v.toString()).toStdString());
     else if (k == "label") { for (auto &a : *doc()->mutable_cues(m_cue)->mutable_actions()) if (a.has_slide()) a.mutable_label()->set_text(v.toString().toStdString()); }
     else if (k == "trans.enable") { if (v.toBool()) initTransition(ps->mutable_transition()); else ps->clear_transition(); }
     else if (k.startsWith("trans.")) setTransition(ps->mutable_transition(), k.mid(6), v);

@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 1280; minimumHeight: 720
     visible: true
     title: "OpenPresenter" + (App.selectedPath ? " — " + DocStore.name(App.selectedPath) : "")
-    onClosing: { grid.finishQuickEdit(); Qt.quit() }   // output windows would otherwise keep the app alive without its operator UI
+    onClosing: { leaveField(); grid.finishQuickEdit(); Qt.quit() }   // output windows would otherwise keep the app alive without its operator UI
     color: Theme.window
     font.family: Theme.font
     font.pixelSize: Theme.body
@@ -29,23 +29,27 @@ ApplicationWindow {
 
     property string mode: "show"
     property string themePath   // open in the Theme Editor, which is the slide editor on a theme file
+    // Every change of mode goes through here: a hidden text field would keep the keyboard, and what is typed in it, unsaved
+    function setMode(m) { leaveField(); mode = m }
+    function leaveField() { if (typing) contentItem.forceActiveFocus() }
     function editTheme(p) {
+        leaveField()
         const all = Themes.themes
         if (!p) p = all.some(t => t.path === themePath) ? themePath : all.length ? all[0].path : Themes.add("")
         themePath = p
-        if (p) mode = "theme"
+        if (p) setMode("theme")
     }
 
     menuBar: MainMenu {
-        onModeRequested: (m) => win.mode = m
+        onModeRequested: (m) => win.setMode(m)
         onMediaBinToggled: toolbar.mediaBinOpen = !toolbar.mediaBinOpen
         onToggleAudience: Screens.audienceEnabled = !Screens.audienceEnabled
         onToggleStage: Screens.stageEnabled = !Screens.stageEnabled
         editMode: win.mode === "edit" || win.mode === "theme"
         // the shortcuts of the menu bar also arrive from the tool windows: there they must not edit what is behind
         onEditCommand: (c) => { if (!KeyMap.mainFocused) return; if (win.mode === "show" && mediaBin.focused && mediaBin.command(c)) return; if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c); else if (win.mode === "reflow") reflow.command(c) }
-        onRevealRequested: { win.mode = "show"; library.reveal(App.selectedPath) }
-        onViewModeRequested: (m) => { win.mode = "show"; grid.viewMode = m }
+        onRevealRequested: { win.setMode("show"); library.reveal(App.selectedPath) }
+        onViewModeRequested: (m) => { win.setMode("show"); grid.viewMode = m }
         continuous: grid.continuous
         onContinuousRequested: (on) => { grid.continuous = on; Prefs.setValue("show/continuousPlaylist", on) }
         onAboutRequested: about.open()
@@ -63,7 +67,7 @@ ApplicationWindow {
         mode: win.mode
         cue: win.mode === "show" ? grid.currentCue : editor.cue
         cues: win.mode === "show" ? grid.selectedCues : editor.cue >= 0 ? [editor.cue] : []
-        onModeRequested: (m) => win.mode = m
+        onModeRequested: (m) => win.setMode(m)
         onThemeRequested: (p) => win.editTheme(p)
         onMoreRequested: (e) => { if (e === "props") Props.openEditor(); else if (e === "ccli") ccli.show() }
         onSearchRequested: quickSearch.open()
@@ -96,7 +100,7 @@ ApplicationWindow {
                 StackLayout {
                     SplitView.fillWidth: true
                     currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode === "theme" ? "edit" : win.mode)
-                    SlideGrid { id: grid; playlistShown: library.playlistMode; onEditSlide: (cue) => { editor.cue = cue; win.mode = "edit" } }
+                    SlideGrid { id: grid; playlistShown: library.playlistMode; onEditSlide: (cue) => { editor.cue = cue; win.setMode("edit") } }
                     EditorView { id: editor; theme: win.mode === "theme"; path: theme ? win.themePath : App.selectedPath; onThemePicked: (p) => win.editTheme(p) }
                     ReflowView { id: reflow; path: App.selectedPath }
                     BibleView {}

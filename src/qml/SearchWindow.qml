@@ -68,7 +68,7 @@ Popup {
         MenuSeparator {}
         MenuItem { text: qsTr("Rename"); onTriggered: library.rename(qsTr("Rename Presentation"), rowMenu.name, t => { App.renamePresentation(rowMenu.path, t); debounce.restart() }) }
         MenuItem { text: qsTr("Duplicate"); onTriggered: { App.duplicatePresentation(rowMenu.path); debounce.restart() } }
-        MenuItem { text: qsTr("Reveal in Library"); onTriggered: { win.mode = "show"; library.reveal(rowMenu.path) } }
+        MenuItem { text: qsTr("Reveal in Library"); onTriggered: { win.setMode("show"); library.reveal(rowMenu.path) } }
         MenuItem { text: qsTr("Reveal in File Manager"); onTriggered: LibraryOps.reveal(rowMenu.path) }
         MenuSeparator {}
         Menu {

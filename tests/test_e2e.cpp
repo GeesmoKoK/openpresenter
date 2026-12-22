@@ -39,6 +39,7 @@
 #include "prodoc.h"
 #include "rtf.h"
 #include "screens.h"
+#include "editorops.h"
 #include "slidesmodel.h"
 #include "stage.h"
 #include "keymap.h"
@@ -3792,6 +3793,99 @@ private slots:
         QVERIFY(pro::loadPresentation(f, p));
         QCOMPARE(pro::resolveUrl(pro::mediaActions(p.cues(c1))[0]->media().element().url()), found);
         QVERIFY(!m->relinkMedia(f, c0, found));        // nothing missing any more
+    }
+
+    // a shortcut changes the view while the cursor is in a text field of the old one
+    void hiddenFieldsLoseTheKeyboard()
+    {
+        const QString f = lib("Holy Holy Holy");
+        select("Holy Holy Holy");
+        useMaster(f);
+        app->trigger(f, cueOf(f, 0), 0);
+        const QString text = app->liveText();
+        js("win.setMode('reflow')");
+        auto field = [&]() -> QQuickItem * {
+            QQuickItem *list = item("reflowList"), *b = nullptr;
+            if (list) QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, b), Q_ARG(int, 0));
+            return b ? b->property("editor").value<QQuickItem *>() : nullptr;
+        };
+        QTRY_VERIFY(field() && field()->isVisible());
+        QTest::qWait(50);                                    // the view takes the focus when it opens
+        field()->forceActiveFocus();
+        QVERIFY(win->property("typing").toBool());
+        key(Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(win->property("mode").toString(), QString("show"));
+        QVERIFY(!win->property("typing").toBool());
+        key(Qt::Key_Space);
+        QCOMPARE(app->liveRow(), 1);
+        QCOMPARE(pro::slideText(DocStore::instance()->slide(f, cueOf(f, 0))->base_slide()), text);
+
+        // slide notes: saved, and for their own slide
+        js("grid.selectedRow = 0; editor.cue = grid.currentCue; win.setMode('edit')");
+        QTRY_VERIFY(item("editorNotes") && item("editorNotes")->isVisible());
+        auto *notes = item("editorNotes");
+        notes->forceActiveFocus();
+        for (char c : QByteArray("slowly")) QTest::keyClick(win, c);
+        key(Qt::Key_S, Qt::ControlModifier);
+        QVERIFY(!win->property("typing").toBool());
+        QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(DocStore::instance()->slide(f, cueOf(f, 0))->notes().rtf_data())), QString("slowly"));
+        QVERIFY(DocStore::instance()->slide(f, cueOf(f, 0))->notes().rtf_data().find("\\fs24") != std::string::npos);   // a size that can be read
+        key(Qt::Key_Space);
+        QCOMPARE(app->liveRow(), 2);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(rtf::toPlainText(QByteArray::fromStdString(DocStore::instance()->slide(f, cueOf(f, 0))->notes().rtf_data())).isEmpty());
+        app->clearAll();
+    }
+
+    void undoStaysInThePresentationInView()
+    {
+        const QString a = lib("Amazing Grace"), b = lib("It Is Well");
+        auto bytes = [](const QString &f) { return QByteArray::fromStdString(DocStore::instance()->get(f)->cues(0).SerializeAsString()); };
+        select("Amazing Grace");
+        const QByteArray before = bytes(a), other = bytes(b);
+        EditorOps::instance()->formatSlides(a, {}, {{"font.size", 50}});
+        const QByteArray after = bytes(a);
+        QVERIFY(after != before);
+        select("It Is Well");
+        focusSlides();
+        const bool own = EditorOps::instance()->canUndo();   // of earlier tests
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(bytes(a), after);
+        if (own) key(Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(bytes(b), other);
+        select("Amazing Grace");
+        QVERIFY(EditorOps::instance()->canUndo());
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(bytes(a), before);
+        key(Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(bytes(a), after);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(bytes(a), before);
+    }
+
+    void quitSavesTheFieldBeingTyped()
+    {
+        QTemporaryDir dir;
+        const QString f = dir.filePath("Notes.pro");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/It Is Well.pro", f));
+        QFile::setPermissions(f, QFile::ReadOwner | QFile::WriteOwner);
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("OPENPRESENTER_ROOT", dir.filePath("root"));
+        for (const char *how : {"Qt.quit()", "win.close()"}) {
+            QProcess p;
+            p.setProcessEnvironment(env);
+            p.setProcessChannelMode(QProcess::MergedChannels);
+            p.start(binary, {"--open", f, "--mode", "edit", "--eval",
+                QString("(function() { const find = i => { if (i.objectName === 'editorNotes') return i; for (const c of i.children) { const r = find(c); if (r) return r } return null }; "
+                        "const n = find(win.contentItem); n.forceActiveFocus(); n.selectAll(); n.remove(0, n.length); n.insert(0, '%1'); %1 })()").arg(how)});
+            QVERIFY(p.waitForFinished(30000));
+            QCOMPARE(p.exitCode(), 0);
+            rv::data::Presentation d;
+            QVERIFY(pro::loadPresentation(f, d));
+            bool found = false;
+            for (const auto &c : d.cues()) if (const auto *s = pro::slideOf(c)) found |= rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) == how;
+            QVERIFY2(found, how + p.readAll());
+        }
     }
 
     void realBinaryStartsAndPaints()

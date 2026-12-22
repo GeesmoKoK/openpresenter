@@ -134,8 +134,8 @@ MenuBar {
         }
         Action { text: qsTr("Configure Clear Groups…"); onTriggered: ClearGroups.configure() }
         MenuSeparator {}
-        Action { text: qsTr("Show Triggered Presentation"); shortcut: "Ctrl+L"; onTriggered: { if (App.playlistView && App.liveItem >= 0) App.selectedItem = App.liveItem; else if (App.livePath) App.selectedPath = App.livePath } }
-        Action { text: qsTr("Show Triggered Announcements"); shortcut: "Ctrl+Shift+L"; onTriggered: if (Screens.announcementPath) App.selectedPath = Screens.announcementPath }
+        Action { text: qsTr("Show Triggered Presentation"); shortcut: "Ctrl+L"; onTriggered: { mb.Window.window.leaveField(); if (App.playlistView && App.liveItem >= 0) App.selectedItem = App.liveItem; else if (App.livePath) App.selectedPath = App.livePath } }
+        Action { text: qsTr("Show Triggered Announcements"); shortcut: "Ctrl+Shift+L"; onTriggered: if (Screens.announcementPath) { mb.Window.window.leaveField(); App.selectedPath = Screens.announcementPath } }
         Action { text: qsTr("Reveal in Library"); shortcut: "Ctrl+Alt+L"; enabled: App.selectedPath.length > 0; onTriggered: mb.revealRequested() }
         Menu {
             title: qsTr("Destination")

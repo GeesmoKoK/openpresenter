@@ -44,8 +44,8 @@ public:
     QVariantMap props() const { return m_props; }
     QSizeF slideSize() const;
     int editingIndex() const { return m_editIndex; }
-    bool canUndo() const { return !m_undo.isEmpty(); }
-    bool canRedo() const { return !m_redo.isEmpty(); }
+    bool canUndo() const { return lastOf(m_undo) >= 0; }
+    bool canRedo() const { return lastOf(m_redo) >= 0; }
     bool canPaste() const { return !m_clip.isEmpty(); }
     qreal dpi() const;
 
@@ -72,8 +72,8 @@ public:
     Q_INVOKABLE void moveBuild(int from, int to);
     Q_INVOKABLE void addGuide(bool vertical, double location);
     Q_INVOKABLE void removeGuide(int i);
-    Q_INVOKABLE void undo();
-    Q_INVOKABLE void redo();
+    Q_INVOKABLE void undo(const QString &path = {}) { restore(m_undo, m_redo, path); }   // of that document, else of the one being edited
+    Q_INVOKABLE void redo(const QString &path = {}) { restore(m_redo, m_undo, path); }
     // on-canvas rich text editing
     Q_INVOKABLE void beginText(QQuickTextDocument *doc, int index);
     Q_INVOKABLE void endText(bool commit = true);
@@ -114,6 +114,7 @@ signals:
 private:
     // private on purpose: a public default constructor makes QML build its own second instance instead of calling create()
     explicit EditorOps(QObject *parent = nullptr);
+    bool eventFilter(QObject *o, QEvent *e) override;
     rv::data::Presentation *doc() const;
     rv::data::PresentationSlide *pslide() const;
     rv::data::Slide *slide() const;
@@ -121,12 +122,14 @@ private:
     void snap(const QString &merge = {});
     void edited();
     void refresh();
+    struct Snap { QString path; int cue; std::string data; };
     void flush();
+    qsizetype lastOf(const QVector<Snap> &l, const QString &path = {}) const;
+    void restore(QVector<Snap> &from, QVector<Snap> &to, const QString &path);
     void setSlideProp(const QString &key, const QVariant &v);
     void setPresProp(const QString &key, const QVariant &v);
     int addElement(const rv::data::Graphics::Element &e);
 
-    struct Snap { QString path; int cue; std::string data; };
     QString m_path;
     int m_cue = -1;
     QVariantList m_sel, m_elements;

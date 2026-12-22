@@ -72,8 +72,8 @@ Rectangle {
     }
     function command(c) {
         const cues = selectedCues, last = cues.length ? cues[cues.length - 1] : -1
-        if (c === "undo") EditorOps.undo()
-        else if (c === "redo") EditorOps.redo()
+        if (c === "undo") EditorOps.undo(path)
+        else if (c === "redo") EditorOps.redo(path)
         else if (c === "selectAll") { if (slides.count) select(Array.from({ length: slides.count }, (_, i) => i), Math.max(0, selectedRow)) }
         else if (c === "deselect") selectedRow = -1
         else if (c === "paste") { if (SlideOps.canPaste()) slideOp(() => SlideOps.pasteSlides(path, last)) }

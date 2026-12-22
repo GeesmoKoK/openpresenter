@@ -73,7 +73,7 @@ Rectangle {
         if (c !== "undo" && c !== "redo") return
         const r = row, id = blocks.uuidAt(r), old = editorAt(r), pos = old ? old.cursorPosition : 0
         const above = r > 0 ? editorAt(r - 1) : null, join = above ? above.length : 0
-        if (c === "undo") EditorOps.undo(); else EditorOps.redo()
+        if (c === "undo") EditorOps.undo(path); else EditorOps.redo(path)
         const now = blocks.rowOf(id)
         if (now >= 0) focusBlock(now, pos)
         else focusBlock(Math.max(0, Math.min(r - 1, blocks.count - 1)), join)   // the slide is gone, e.g. a split undone: back to where it was made
