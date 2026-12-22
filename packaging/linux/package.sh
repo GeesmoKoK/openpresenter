@@ -8,7 +8,8 @@ work=$(mktemp -d); tree=$work/tree
 cmake --install "$build" --prefix "$tree" --strip
 # Libraries that Qt needs and that many systems lack or have in another version
 for l in libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 libxcb-util.so.1 \
-         libxkbcommon-x11.so.0 libssl.so.3 libcrypto.so.3 libOpenGL.so.0 libbrotlidec.so.1 libbrotlicommon.so.1; do
+         libxkbcommon-x11.so.0 libssl.so.3 libcrypto.so.3 libOpenGL.so.0 libbrotlidec.so.1 libbrotlicommon.so.1 \
+         libxcb-xkb.so.1 libxcb-shape.so.0 libxcb-render.so.0; do
     cp -L "$(ldconfig -p | awk -v l="$l" '$1 == l && /x86-64/ {print $NF; exit}')" "$tree/lib/"
 done
 mkdir -p "$tree/share/licenses"; cp "$src/LICENSE" "$src/THIRD-PARTY.md" "$tree/share/licenses/"
@@ -20,6 +21,7 @@ drop=$work/not-shipped; mkdir "$drop"   # for boards without a desktop, and for 
 for d in egldeviceintegrations qmltooling generic; do [ ! -d "$tree/plugins/$d" ] || mv "$tree/plugins/$d" "$drop/"; done
 
 for f in "$tree"/plugins/sqldrivers/*; do [[ ! -e $f || $f == *sqlite.so ]] || mv "$f" "$drop/"; done   # clients of database servers
+rm -f "$tree/plugins/imageformats/libqtiff.so"   # needs libtiff.so.5, which new systems no longer have
 # What the system must have: every library that ours name and we do not ship (the GTK theme plugin is optional)
 names() { find "$tree" -type f \( -name '*.so*' -o -name openpresenter \) ! -name 'libqgtk3.so' -exec objdump -p {} + 2>/dev/null | awk '/NEEDED/ {print $2}' | sort -u; }
 for again in 1 2 3; do   # the Qt libraries of the plugins added above, and those that they need
