@@ -97,6 +97,9 @@ public:
 
     // shared with tests: applies one text-format key to a cursor range
     static bool applyTextFormat(QTextDocument *doc, int start, int end, const QString &key, const QVariant &v);
+    // shared with the Stage Editor: the inspector values of one element of any slide, and one change to them
+    static QVariantMap elementProps(const rv::data::Slide::Element &se);
+    static void setElementProp(rv::data::Slide &s, rv::data::Slide::Element &se, const QString &key, const QVariant &v);
 
 signals:
     void targetChanged();
@@ -119,8 +122,6 @@ private:
     void edited();
     void refresh();
     void flush();
-    QVariantMap elementProps(const rv::data::Slide::Element &se) const;
-    void setElementProp(rv::data::Slide &s, rv::data::Slide::Element &se, const QString &key, const QVariant &v);
     void setSlideProp(const QString &key, const QVariant &v);
     void setPresProp(const QString &key, const QVariant &v);
     int addElement(const rv::data::Graphics::Element &e);

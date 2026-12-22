@@ -22,7 +22,7 @@ AbstractButton {
         Text {
             id: lbl
             visible: b.showLabel
-            text: b.text
+            textFormat: Text.PlainText; text: b.text
             color: b.enabled ? (b.active ? Theme.text : Theme.textDim) : Theme.textDisabled
             font.family: Theme.font; font.pixelSize: Theme.tiny
             anchors.horizontalCenter: parent.horizontalCenter

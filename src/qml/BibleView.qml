@@ -41,8 +41,8 @@ Rectangle {
                         color: index === Bibles.current ? Theme.select : tma.containsMouse ? Theme.panelAlt : "transparent"
                         Icon { id: bic; name: "bible"; size: 14; x: 10; anchors.verticalCenter: parent.verticalCenter; color: index === Bibles.current ? "white" : Theme.textDim }
                         Text { anchors.left: bic.right; anchors.leftMargin: 6; anchors.right: ab.left; anchors.verticalCenter: parent.verticalCenter
-                               text: modelData.name; elide: Text.ElideRight; color: index === Bibles.current ? "white" : Theme.text; font.pixelSize: Theme.body }
-                        Text { id: ab; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.abbreviation; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                               textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; color: index === Bibles.current ? "white" : Theme.text; font.pixelSize: Theme.body }
+                        Text { id: ab; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.abbreviation; color: Theme.textDim; font.pixelSize: Theme.tiny }
                         MouseArea { id: tma; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     onClicked: (m) => { Bibles.current = index; if (m.button === Qt.RightButton) { transMenu.index = index; transMenu.popup() } } }
                         // "+": also on the slides, under the main translation
@@ -64,6 +64,7 @@ Rectangle {
                         anchors.fill: parent; anchors.margins: 3
                         ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 26; implicitHeight: 24; onClicked: bibleFile.open(); ToolTip.text: qsTr("Import Bible…") }
                         Item { Layout.fillWidth: true }
+                        ToolButtonPP { objectName: "bibleTransition"; iconName: "transition"; tint: Theme.live; showLabel: false; implicitWidth: 26; implicitHeight: 24; onClicked: Screens.openWindow("transitions:bible"); ToolTip.text: qsTr("Bible Transition: ") + Transitions.label(Bibles.transition) }
                         ToolButtonPP { objectName: "bibleCog"; iconName: "gear"; showLabel: false; implicitWidth: 26; implicitHeight: 24; enabled: !!Bibles.previewPath; onClicked: cogMenu.popup() }
                     }
                 }
@@ -109,7 +110,7 @@ Rectangle {
                     width: resultList.width; height: rt.implicitHeight + 12
                     color: rma.containsMouse ? Theme.panelAlt : "transparent"
                     Text { id: rt; x: 12; y: 6; width: parent.width - 24; wrapMode: Text.Wrap; textFormat: Text.StyledText
-                           text: "<b>" + modelData.reference + "</b>  " + modelData.text; color: Theme.text; font.pixelSize: Theme.body }
+                           text: "<b>" + Theme.plain(modelData.reference) + "</b>  " + Theme.plain(modelData.text); color: Theme.text; font.pixelSize: Theme.body }
                     MouseArea { id: rma; anchors.fill: parent; hoverEnabled: true; onClicked: root.go(modelData.reference) }
                 }
             }

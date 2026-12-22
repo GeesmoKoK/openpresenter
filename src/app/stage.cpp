@@ -4,6 +4,7 @@
 #include "capture.h"
 #include "appcontroller.h"
 #include "docstore.h"
+#include "editorops.h"
 #include "mediaengine.h"
 #include "rtf.h"
 #include "themedoc.h"
@@ -195,6 +196,9 @@ void StageLayouts::reload()
             if (id != "blank") addLayout(id);
         }
     }
+    m_undo.clear();
+    m_redo.clear();
+    m_saved = m_doc.SerializeAsString();
     ++m_rev;
     emit changed();
 }
@@ -208,8 +212,30 @@ bool StageLayouts::save() const
     return f.write(b.data(), qint64(b.size())) == qint64(b.size()) && f.commit();
 }
 
-void StageLayouts::edited()
+void StageLayouts::edited(const QString &merge)
 {
+    const std::string now = m_doc.SerializeAsString();
+    if (now == m_saved) return;   // a field left without changing it
+    if (merge.isEmpty() || merge != m_lastMerge || !m_lastEdit.isValid() || m_lastEdit.elapsed() > 1500) {
+        m_undo.push_back(m_saved);
+        if (m_undo.size() > 60) m_undo.removeFirst();
+    }
+    m_redo.clear();
+    m_lastMerge = merge;
+    m_lastEdit.start();
+    m_saved = now;
+    ++m_rev;
+    save();
+    emit changed();
+}
+
+void StageLayouts::restore(QVector<std::string> &from, QVector<std::string> &to)
+{
+    if (from.isEmpty()) return;
+    to.push_back(m_saved);
+    m_saved = from.takeLast();
+    m_doc.ParseFromString(m_saved);
+    m_lastMerge.clear();
     ++m_rev;
     save();
     emit changed();
@@ -329,7 +355,9 @@ QVariantList StageLayouts::elements(const QString &layoutUuid) const
         const auto &e = se.element();
         QVariantMap m{{"index", i}, {"uuid", pro::uuid(e.uuid())}, {"name", QString::fromStdString(e.name())}, {"kind", kindOf(se)},
                       {"x", e.bounds().origin().x()}, {"y", e.bounds().origin().y()}, {"w", e.bounds().size().width()}, {"h", e.bounds().size().height()},
-                      {"fill", pro::color(e.fill().color())}, {"fillEnabled", e.fill().enable()}, {"hasText", e.has_text()}};
+                      {"fill", pro::color(e.fill().color())}, {"fillEnabled", e.fill().enable()}, {"hasText", e.has_text()},
+                      {"rotation", e.rotation()}, {"opacity", e.opacity() > 0 ? e.opacity() : 1.0}, {"hidden", e.hidden()}, {"locked", e.locked()},
+                      {"border", e.stroke().enable() ? e.stroke().width() : 0.0}, {"borderColor", pro::color(e.stroke().color())}};
         if (e.has_text()) {
             const QTextCharFormat f = firstFormat(e);
             m["fontSize"] = f.fontPointSize() > 0 ? f.fontPointSize() : 60.0;
@@ -382,6 +410,27 @@ void StageLayouts::setBackground(const QString &layoutUuid, const QColor &c)
     if (auto *l = layout(layoutUuid)) { pro::setColor(l->mutable_slide()->mutable_background_color(), c); l->mutable_slide()->set_draws_background_color(true); edited(); }
 }
 
+QVariantMap StageLayouts::elementProps(const QString &layoutUuid, int i) const
+{
+    const auto *l = layout(layoutUuid);
+    if (!l || i < 0 || i >= l->slide().elements_size()) return {};
+    QVariantMap p = EditorOps::elementProps(l->slide().elements(i));
+    p["selected"] = 1;
+    return p;
+}
+
+void StageLayouts::setElementProp(const QString &layoutUuid, int i, const QString &key, const QVariant &v)
+{
+    auto *l = layout(layoutUuid);
+    if (!l || i < 0 || i >= l->slide().elements_size()) return;
+    auto *se = l->mutable_slide()->mutable_elements(i);
+    // files may leave the text of a linked object empty, and an empty text keeps no format: live data replaces the words anyway
+    if (auto *e = se->mutable_element(); e->has_text() && kindOf(*se) != "text" && rtf::toPlainText(QByteArray::fromStdString(e->text().rtf_data())).isEmpty())
+        e->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(e->text().rtf_data()), e->name().empty() ? tr("Text") : QString::fromStdString(e->name())).toStdString());
+    EditorOps::setElementProp(*l->mutable_slide(), *se, key, v);
+    edited(QString("%1/%2/%3").arg(layoutUuid).arg(i).arg(key));
+}
+
 void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &key, const QVariant &v)
 {
     auto *l = layout(layoutUuid);
@@ -396,11 +445,7 @@ void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &k
     else if (key == "h") b->mutable_size()->set_height(std::max(10.0, v.toDouble()));
     else if (key == "name") e->set_name(v.toString().toStdString());
     else if (key == "text" && e->has_text()) e->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(e->text().rtf_data()), v.toString()).toStdString());
-    else if (key == "fontSize" && e->has_text()) styleText(e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setFontPointSize(std::max(4.0, v.toDouble())); });
-    else if (key == "color" && e->has_text()) styleText(e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setForeground(v.value<QColor>()); });
-    else if (key == "align" && e->has_text()) styleText(e, [&](QTextCharFormat &, QTextBlockFormat &bf) { bf.setAlignment(v.toString() == "left" ? Qt::AlignLeft : v.toString() == "right" ? Qt::AlignRight : Qt::AlignHCenter); });
-    else if (key == "fill") pro::setColor(e->mutable_fill()->mutable_color(), v.value<QColor>());
-    else if (key == "fillEnabled") e->mutable_fill()->set_enable(v.toBool());
+    else if (key == "fontSize" && e->has_text()) { setElementProp(layoutUuid, i, "font.size", std::max(4.0, v.toDouble())); return; }
     else if (key == "flash") link(&DL::has_stage_message, &DL::mutable_stage_message)->set_should_flash(v.toBool());
     else if (key == "flashColor") pro::setColor(link(&DL::has_stage_message, &DL::mutable_stage_message)->mutable_flash_color(), v.value<QColor>());
     else if (setLinkOption(se, key, v)) {}
@@ -410,7 +455,7 @@ void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &k
         o->set_screen_name(Screens::instance()->screen(v.toString()).value("name").toString().toStdString());
     }
     else return;
-    edited();
+    edited(QStringList{"x", "y", "w", "h"}.contains(key) ? QString("%1/%2/box").arg(layoutUuid).arg(i) : QString());   // a drag sets two of them
 }
 
 bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const QVariant &v)
@@ -717,7 +762,10 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
         else if (kind == "text" || kind == "shape") replace = false;
         if (replace && sample && text.isEmpty()) text = QString::fromStdString(e->name());
         if (replace && e->has_text()) e->mutable_text()->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(e->text().rtf_data()), text).toStdString());
-        if (color.isValid() && e->has_text()) styleText(e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setForeground(color); });
+        if (color.isValid() && e->has_text()) {
+            styleText(e, [&](QTextCharFormat &cf, QTextBlockFormat &) { cf.setForeground(color); });
+            pro::setColor(e->mutable_text()->mutable_attributes()->mutable_text_solid_fill(), color);   // instead of a gradient or another fill
+        }
     }
     for (int i = 0; i < s->elements_size() && !sample; ++i)
         for (const auto &dl : s->elements(i).data_links())
@@ -771,7 +819,13 @@ void StageView::paint(QPainter *p)
     render::paintSlide(p, target, s, ctx);
 
     for (const auto &x : extras) {
+        const auto &e = s.elements(x.element).element();
+        if (e.hidden()) continue;
         p->save();
+        if (e.opacity() > 0) p->setOpacity(e.opacity());
+        p->translate(x.r.center());
+        p->rotate(e.rotation());
+        p->translate(-x.r.center());
         p->setClipRect(x.r);
         if (x.kind == "currentSlide" || x.kind == "nextSlide") {
             p->fillRect(x.r, Qt::black);
@@ -782,8 +836,10 @@ void StageView::paint(QPainter *p)
                 if (li.doc) render::paintBackground(p, r, li.doc->background());
                 render::paintSlide(p, r, sl->base_slide(), ctx);
             }
-            p->setPen(QPen(x.kind == "currentSlide" ? QColor("#F5A623") : QColor("#555"), 2));
-            p->drawRect(x.r.adjusted(1, 1, -1, -1));
+            if (!e.stroke().enable()) {
+                p->setPen(QPen(x.kind == "currentSlide" ? QColor("#F5A623") : QColor("#555"), 2));
+                p->drawRect(x.r.adjusted(1, 1, -1, -1));
+            }
         } else if (x.kind == "chordChart") {
             const QImage img = DocStore::instance()->image(pro::resolveUrl(li.doc->chord_chart(), DocStore::instance()->mediaDirs()));
             const QSizeF s = QSizeF(img.size()).scaled(x.r.size(), Qt::KeepAspectRatio);
@@ -813,5 +869,13 @@ void StageView::paint(QPainter *p)
             p->drawText(x.r, Qt::AlignCenter, tr("Screen Preview"));
         }
         p->restore();
+        if (e.stroke().enable()) {   // the outline of the object goes over its picture
+            Slide outline;
+            *outline.mutable_size() = s.size();
+            auto *o = outline.add_elements()->mutable_element();
+            *o = e;
+            o->clear_text(); o->clear_shadow(); o->clear_fill();
+            render::paintSlide(p, target, outline, ctx);
+        }
     }
 }

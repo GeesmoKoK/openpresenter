@@ -136,13 +136,16 @@ ApplicationWindow {
     ActionPalette { id: palette; objectName: "palette"; visible: false; onPicked: (t) => grid.addAction(t) }
     Binding { target: KeyMap; property: "hotKeysEnabled"; value: win.showKeys }
     Binding { target: KeyMap; property: "commandsEnabled"; value: !win.typing }
-    Component.onCompleted: KeyMap.attach(win)
+    Component.onCompleted: {
+        KeyMap.attach(win)
+        toolbar.ToolTip.toolTip.contentItem.textFormat = Text.PlainText   // the one tool tip every control shares: names come from files
+    }
     Dialog {
         id: about
         title: qsTr("About OpenPresenter")
         anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok
-        Label { text: qsTr("OpenPresenter %1\n\nPresentation software that reads and writes ProPresenter 7 files.\nNot affiliated with the makers of ProPresenter.\n\nWorkspace: %2").arg(Prefs.version).arg(App.proRoot) }
+        Label { textFormat: Text.PlainText; text: qsTr("OpenPresenter %1\n\nPresentation software that reads and writes ProPresenter 7 files.\nNot affiliated with the makers of ProPresenter.\n\nWorkspace: %2").arg(Prefs.version).arg(App.proRoot) }
     }
     function openWindowedOutput(kind) { const u = Screens.firstScreen(kind); if (u) Screens.toggleWindowedOutput(u) }
 

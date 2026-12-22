@@ -265,7 +265,7 @@ Rectangle {
                                 height: parent.height
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.title + (root.sortKey === modelData.key ? (root.sortDesc ? " ▾" : " ▴") : "")
+                                    textFormat: Text.PlainText; text: modelData.title + (root.sortKey === modelData.key ? (root.sortDesc ? " ▾" : " ▴") : "")
                                     color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; elide: Text.ElideRight; width: parent.width - 4
                                 }
                                 MouseArea {
@@ -326,7 +326,7 @@ Rectangle {
                             }
                             Repeater {
                                 model: root.playlistMode ? [] : root.columns.filter(k => k !== "name")
-                                Text { width: 78; text: root.cell(drow.doc, modelData); color: drow.sel ? "white" : Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                                Text { width: 78; textFormat: Text.PlainText; text: root.cell(drow.doc, modelData); color: drow.sel ? "white" : Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
                             }
                             Icon { id: badge; visible: !!modelData.announcements; name: "target"; size: 13; color: Theme.announce; anchors.verticalCenter: parent.verticalCenter }
                         }
@@ -554,7 +554,7 @@ Rectangle {
         title: qsTr("Delete Library")
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Yes | Dialog.No
-        Label { text: qsTr("Move the library “%1” and its presentations to the trash?").arg(deleteLib.name) }
+        Label { textFormat: Text.PlainText; text: qsTr("Move the library “%1” and its presentations to the trash?").arg(deleteLib.name) }
         onAccepted: if (!LibraryOps.deleteLibrary(name)) root.fail(qsTr("The library “%1” could not be moved to the trash. Its files were kept.").arg(name))
     }
     Dialog {

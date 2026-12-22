@@ -4,6 +4,7 @@
 #include "prodoc.h"
 #include "rtf.h"
 #include "timers.h"
+#include "transitions.h"
 #include "template.pb.h"
 #include "themes.h"
 #include <QDirIterator>
@@ -124,7 +125,7 @@ Messages *Messages::instance()
 Messages::Messages(QObject *parent) : QObject(parent)
 {
     ctl::load("Messages", m_doc);
-    m_transition = QSettings().value("messages/transition", 0.5).toDouble();
+    m_transition = savedTransition();
     rebuild();
     connect(Timers::instance(), &Timers::tickChanged, this, [this] { refresh(false); });
     connect(Timers::instance(), &Timers::expired, this, &Messages::onTimerExpired);
@@ -135,8 +136,31 @@ QString Messages::renderPath() const { return ctl::scratchPath("messages"); }
 
 void Messages::setTransitionDuration(double d)
 {
-    m_transition = d;
-    QSettings().setValue("messages/transition", d);
+    Transitions::setOwnDuration(&m_transition, d);
+    saveTransition();
+}
+
+QVariantMap Messages::transition() const { return Transitions::toMap(m_transition); }
+
+void Messages::setTransition(const QVariantMap &t)
+{
+    Transitions::setOwn(&m_transition, t);
+    saveTransition();
+}
+
+rv::data::Transition Messages::savedTransition()
+{
+    const QSettings s;
+    const QByteArray b = s.value("messages/transitionEffect").toByteArray();
+    rv::data::Transition t;
+    if (!t.ParseFromArray(b.constData(), int(b.size()))) t.Clear();
+    Transitions::upgradeOwn(&t, s.value("messages/transition", 0.5).toDouble());
+    return t;
+}
+
+void Messages::saveTransition()
+{
+    QSettings().setValue("messages/transitionEffect", QByteArray::fromStdString(m_transition.SerializeAsString()));
     emit messagesChanged();
 }
 

@@ -49,7 +49,7 @@ ScreensToolWindow {
                         color: win.sel === modelData.uuid ? Theme.select : "transparent"
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                            Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text; elide: Text.ElideRight }
+                            Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; elide: Text.ElideRight }
                             Text { visible: Screens.liveLook === modelData.uuid; text: qsTr("LIVE"); color: Theme.live; font.pixelSize: Theme.tiny; font.bold: true }
                         }
                         MouseArea {
@@ -89,7 +89,7 @@ ScreensToolWindow {
                     columns: win.audience.length + 1
                     columnSpacing: 16; rowSpacing: 8
                     Item { Layout.preferredWidth: 110 }
-                    Repeater { model: win.audience; Text { text: modelData.name; color: Theme.text; font.bold: true; Layout.preferredWidth: 170 } }
+                    Repeater { model: win.audience; Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.bold: true; Layout.preferredWidth: 170 } }
                     Repeater {
                         model: win.rows.length * (win.audience.length + 1)
                         Loader {

@@ -82,7 +82,7 @@ Rectangle {
     Text {
         anchors.centerIn: parent
         visible: root.type === "text" || root.type === "colorBars" || root.type === "grayScale"
-        text: root.type === "text" ? (root.tp.text || "") : root.screenName
+        textFormat: Text.PlainText; text: root.type === "text" ? (root.tp.text || "") : root.screenName
         color: "white"; style: Text.Outline; styleColor: "black"
         font.pixelSize: root.height * (root.type === "text" ? 0.1 : 0.06); font.bold: true
     }

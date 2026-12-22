@@ -29,7 +29,7 @@ Item {
     function move(i, d) { const list = actions.slice(); const j = i + d; if (j < 0 || j >= list.length) return; const t = list[i]; list[i] = list[j]; list[j] = t; current = j; commit(list) }
 
     component Combo: ShowControlsCombo { implicitHeight: 22; font.pixelSize: Theme.small; Layout.fillWidth: true }
-    component Lbl: Text { color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 90 }
+    component Lbl: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 90 }
     // picker over a list of {uuid, name} objects
     component Picker: Combo {
         property var items: []

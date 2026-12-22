@@ -93,7 +93,7 @@ Item {
                     border.color: ma.containsMouse ? Theme.text : "transparent"
                     MacrosGlyph { anchors.horizontalCenter: parent.horizontalCenter; y: 10; size: 24; color: "white"; kind: Macros.iconNames[cell.modelData.imageType] }
                     Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 5; width: parent.width - 6; x: 3; horizontalAlignment: Text.AlignHCenter
-                           text: cell.modelData.name; color: "white"; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
+                           textFormat: Text.PlainText; text: cell.modelData.name; color: "white"; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
                     Icon { visible: cell.modelData.triggerOnStartup; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 3; name: "play"; size: 9; color: "white" }
                 }
                 MouseArea {
@@ -129,8 +129,8 @@ Item {
                         MacrosGlyph { anchors.centerIn: parent; size: 15; color: "white"; kind: Macros.iconNames[trow.modelData.imageType] } }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 0
-                        Text { Layout.fillWidth: true; text: trow.modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
-                        Text { Layout.fillWidth: true; text: trow.modelData.summary || qsTr("No actions"); color: Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: trow.modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: trow.modelData.summary || qsTr("No actions"); color: Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
                     }
                 }
                 MouseArea {

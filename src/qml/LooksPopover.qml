@@ -20,7 +20,7 @@ Popup {
                 onClicked: { Screens.makeLookLive(modelData.uuid); pop.close() }
                 contentItem: RowLayout {
                     Icon { name: "check"; size: 14; color: Theme.live; opacity: Screens.liveLook === modelData.uuid ? 1 : 0 }
-                    Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text; elide: Text.ElideRight }
+                    Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; elide: Text.ElideRight }
                 }
                 background: Rectangle { radius: 4; color: parent.hovered ? Theme.controlHover : "transparent" }
             }

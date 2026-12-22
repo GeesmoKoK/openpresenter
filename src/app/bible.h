@@ -65,6 +65,7 @@ class Bibles : public QObject {
     Q_PROPERTY(QStringList books READ books CONSTANT)
     Q_PROPERTY(QString previewPath READ previewPath NOTIFY previewChanged)
     Q_PROPERTY(QString reference READ reference NOTIFY previewChanged)
+    Q_PROPERTY(QVariantMap transition READ transition WRITE setTransition NOTIFY transitionChanged)   // see Transitions; {} = default
 public:
     explicit Bibles(QObject *parent = nullptr);
     QVariantList translations() const;
@@ -73,6 +74,8 @@ public:
     QStringList books() const;
     QString previewPath() const { return m_preview; }
     QString reference() const { return m_reference; }
+    QVariantMap transition() const;
+    void setTransition(const QVariantMap &t);
 
     Q_INVOKABLE bool importFile(const QString &fileOrUrl);   // also a .zip of USFM books or with one Bible file
     Q_INVOKABLE bool importFiles(const QVariantList &urls);  // several USFM books become one translation
@@ -94,6 +97,7 @@ public:
 signals:
     void translationsChanged();
     void previewChanged();
+    void transitionChanged();
 
 private:
     QString dir() const;

@@ -39,7 +39,7 @@ ShowControlsWindow {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 6
                         MacrosGlyph { size: 15; kind: ClearGroups.iconNames[modelData.imageType]; color: modelData.tinted ? modelData.tint : Theme.text }
-                        Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
                     }
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: (e) => { win.pick = modelData.uuid; if (e.button === Qt.RightButton) ctx.popup() } }

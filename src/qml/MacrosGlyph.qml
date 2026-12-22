@@ -14,5 +14,5 @@ Item {
                                     Star: "transition", Sun: "theme", Default: "macros", Custom: "image", Glasses: "eye", Eyeglasses: "eye", Sunglasses: "looks" })
     readonly property string text: kind.startsWith("Letter") ? kind.slice(6) : (digits[kind] || (icons[kind] ? "" : kind.slice(0, 1)))
     Icon { anchors.centerIn: parent; visible: root.text === ""; name: root.icons[root.kind] || ""; size: root.size; color: root.color }
-    Text { anchors.centerIn: parent; visible: root.text !== ""; text: root.text; color: root.color; font.pixelSize: root.size * 0.9; font.bold: true }
+    Text { anchors.centerIn: parent; visible: root.text !== ""; textFormat: Text.PlainText; text: root.text; color: root.color; font.pixelSize: root.size * 0.9; font.bold: true }
 }

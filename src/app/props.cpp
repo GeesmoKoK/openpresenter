@@ -3,6 +3,7 @@
 #include "docstore.h"
 #include "mediaprobe.h"
 #include "prodoc.h"
+#include "transitions.h"
 #include <QTimer>
 
 Props *Props::instance()
@@ -14,7 +15,8 @@ Props *Props::instance()
 Props::Props(QObject *parent) : QObject(parent)
 {
     ctl::load("Props", m_doc);
-    if (!m_doc.has_transition()) m_doc.mutable_transition()->set_duration(0.5);
+    const double seconds = m_doc.has_transition() ? m_doc.transition().duration() : 0.5;
+    Transitions::upgradeOwn(m_doc.mutable_transition(), seconds);
     rebuild();
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (!m_adopting && p == renderPath()) pullEdits(); });
     connect(AppController::instance(), &AppController::clearRequested, this, [this](const QString &l) { if (l == "all" || l == "props") clearAll(); });
@@ -65,7 +67,16 @@ void Props::changed()
 
 void Props::setTransitionDuration(double d)
 {
-    m_doc.mutable_transition()->set_duration(d);
+    Transitions::setOwnDuration(m_doc.mutable_transition(), d);
+    ctl::save("Props", m_doc);
+    emit propsChanged();
+}
+
+QVariantMap Props::transition() const { return Transitions::toMap(m_doc.transition()); }
+
+void Props::setTransition(const QVariantMap &t)
+{
+    Transitions::setOwn(m_doc.mutable_transition(), t);
     ctl::save("Props", m_doc);
     emit propsChanged();
 }

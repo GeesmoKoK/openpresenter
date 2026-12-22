@@ -181,7 +181,7 @@ Rectangle {
                         topMargin: 6; bottomMargin: 6
                         ScrollBar.vertical: ScrollBar {}
                         section.property: "group"
-                        section.delegate: Text { height: 18; text: section; color: Theme.textDim; font.pixelSize: Theme.tiny; verticalAlignment: Text.AlignVCenter }
+                        section.delegate: Text { height: 18; textFormat: Text.PlainText; text: section; color: Theme.textDim; font.pixelSize: Theme.tiny; verticalAlignment: Text.AlignVCenter }
                         delegate: SlideTile {
                             required property var model
                             width: nav.width - 10; height: width * 9 / 16 + 20
@@ -265,7 +265,7 @@ Rectangle {
                                    name: row.e.kind === "text" ? "text" : row.e.kind === "media" ? "image" : "shape" }
                             Text {
                                 x: 26; width: parent.width - 80; anchors.verticalCenter: parent.verticalCenter
-                                text: row.e.name || qsTr("Object"); elide: Text.ElideRight
+                                textFormat: Text.PlainText; text: row.e.name || qsTr("Object"); elide: Text.ElideRight
                                 color: row.e.hidden ? Theme.textDisabled : Theme.text; font.pixelSize: Theme.small
                             }
                             TextField {
@@ -394,7 +394,7 @@ Rectangle {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         color: Theme.textDim; font.pixelSize: Theme.small
-                        text: EditorOps.selection.length === 1 && EditorOps.elements[EditorOps.selection[0]]
+                        textFormat: Text.PlainText; text: EditorOps.selection.length === 1 && EditorOps.elements[EditorOps.selection[0]]
                               ? (() => { const e = EditorOps.elements[EditorOps.selection[0]]; return e.name + "   X " + Math.round(e.x) + "  Y " + Math.round(e.y) + "  W " + Math.round(e.w) + "  H " + Math.round(e.h) })()
                               : EditorOps.selection.length > 1 ? qsTr("%1 objects").arg(EditorOps.selection.length) : ""
                     }

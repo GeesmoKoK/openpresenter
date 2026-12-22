@@ -10,7 +10,7 @@ Dialog {
     property string path
     function ask(p) { path = p; failed.text = ""; open() }
     parent: Overlay.overlay; anchors.centerIn: parent; modal: true
-    title: qsTr("Print “%1”").arg(path ? DocStore.name(path) : "")
+    title: qsTr("Print “%1”").arg(path ? Theme.plain(DocStore.name(path)) : "")
     ColumnLayout {
         spacing: 10
         RowLayout {

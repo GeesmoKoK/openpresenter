@@ -49,7 +49,7 @@ ShowControlsWindow {
                         color: win.selected === modelData.uuid ? Theme.highlight : index % 2 ? Theme.panel : Theme.panelAlt
                         Column {
                             x: 8; anchors.verticalCenter: parent.verticalCenter
-                            Text { text: modelData.name; color: modelData.upcoming ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.body }
+                            Text { textFormat: Text.PlainText; text: modelData.name; color: modelData.upcoming ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.body }
                             Text { text: modelData.upcoming ? qsTr("Next: ") + win.fmt(modelData.next) : qsTr("Past"); color: Theme.textDim; font.pixelSize: Theme.tiny }
                         }
                         MouseArea { anchors.fill: parent; onClicked: win.pick = modelData.uuid }

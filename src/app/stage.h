@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QObject>
 #include <QQmlEngine>
 #include <QQuickPaintedItem>
@@ -17,6 +18,8 @@ class StageLayouts : public QObject {
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(QVariantList presets READ presets CONSTANT)
     Q_PROPERTY(QVariantList objectKinds READ objectKinds CONSTANT)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
 public:
     static StageLayouts *instance();
     static StageLayouts *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
@@ -37,9 +40,16 @@ public:
     Q_INVOKABLE int addObject(const QString &layoutUuid, const QString &kind);
     Q_INVOKABLE void removeElement(const QString &layoutUuid, int index);
     Q_INVOKABLE void raiseElement(const QString &layoutUuid, int index, bool toFront);
-    // keys: x y w h name text fontSize color align fill fillEnabled source option flash flashColor timer format screen key
+    // keys: x y w h name text fontSize flash flashColor timer triggers format screen; the look: setElementProp
     Q_INVOKABLE void setElement(const QString &layoutUuid, int index, const QString &key, const QVariant &value);
     Q_INVOKABLE void setBackground(const QString &layoutUuid, const QColor &c);
+    // the inspector of the Edit mode on a stage object: same keys as EditorOps::props / setProp. {} = no such object
+    Q_INVOKABLE QVariantMap elementProps(const QString &layoutUuid, int index) const;
+    Q_INVOKABLE void setElementProp(const QString &layoutUuid, int index, const QString &key, const QVariant &value);
+    Q_INVOKABLE void undo() { restore(m_undo, m_redo); }
+    Q_INVOKABLE void redo() { restore(m_redo, m_undo); }
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    bool canRedo() const { return !m_redo.isEmpty(); }
 
     const rv::data::Stage::Layout *layout(const QString &uuid) const;
     rv::data::Stage::Layout *layout(const QString &uuid);
@@ -64,8 +74,13 @@ signals:
 
 private:
     explicit StageLayouts(QObject *parent = nullptr);
-    void edited();
+    void edited(const QString &merge = {});   // edits with the same key in quick succession are one undo step
+    void restore(QVector<std::string> &from, QVector<std::string> &to);
     rv::data::Stage::Document m_doc;
+    QVector<std::string> m_undo, m_redo;      // whole documents: they are small
+    std::string m_saved;                      // the document as of the last edit
+    QString m_lastMerge;
+    QElapsedTimer m_lastEdit;
     int m_rev = 0;
 };
 

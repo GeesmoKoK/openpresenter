@@ -63,7 +63,7 @@ Rectangle {
         readonly property var act: at < 0 ? null : bar.actions[at]
         function set(changes) { App.setHeaderTimer(bar.itemIndex, Object.assign({}, act || Actions.newAction("timer"), changes)) }
 
-        component Lbl: Text { color: Theme.textDim; font.pixelSize: Theme.small }
+        component Lbl: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.small }
         contentItem: GridLayout {
             columns: 2; columnSpacing: 10; rowSpacing: 8
             Lbl { text: qsTr("Name") }

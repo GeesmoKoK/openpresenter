@@ -780,7 +780,9 @@ Layout: translations list (left, installed translations); top bar: **Book ▾** 
 passage field (accepts abbreviations: "Matt 1 2 3" = Matthew 1:2-3; Enter to search), keyword
 search field (right); "+" next to the main translation adds secondary translations (multi-version
 slides) [KB]. Centre: generated slides (triggerable live like a presentation). Transitions button
-(Bible-specific transition, does not follow global) [KB].
+(Bible-specific transition, does not follow global) [KB]. OpenPresenter: next to the gear under the translations;
+kept in the app settings (it starts as the global slide transition) and written into the generated presentation, so
+passages saved to a library keep it.
 
 **Options ▸ Slide Options** [KB]:
 - Template (theme) picker / New Theme.
@@ -847,7 +849,8 @@ Images show only Information, Properties, Transition, Effects [KB].
 - Right: selected transition's parameters (always Duration; plus direction, colour, easing, etc.).
 - Preview box above the name: drag from left edge to right to scrub the transition [KB].
 - Star icon saves the configured transition as a named Favorite (multiple per type) [KB].
-- "Default" (top-left) reverts the context to the global transition [KB].
+- "Default" (top-left) reverts the context to the global transition [KB]; for Props, Messages and Bibles, which do
+  not follow it, to Dissolve 0.5 s.
 - Global slide transition and global media transition buttons offer Cut, Dissolve (0.1–5.0 s), and
   "Advanced…" [KB].
 - OpenPresenter transition set (P1 minimum): Cut, Dissolve, Fade Through Color, Push (4 dir), Wipe (8 dir),
@@ -993,7 +996,9 @@ Rules [KB]:
   simultaneously unless "single prop" collection mode) [PROTO single_prop_enabled]; "+" creates prop
   in Props Editor; right-click ▸ Edit… (Props Editor), Rename, Delete, Move To/Add To collection.
 - Collections drop-down (like macros) [PROTO PropCollection].
-- Props panel has its own transition button [KB].
+- Props panel has its own transition button [KB]: opens the Advanced Transitions window (§3.7); stored as
+  `PropDocument.transition`. Files with only a duration there are a Dissolve of that length. The number beside the
+  button changes the duration and keeps the effect. Props play it when they come and when they go.
 - Prop options: Auto Clear enable, duration, "follows prop duration" (video length) [PROTO].
 - Prop action: Trigger (with auto-clear override) or Clear [PROTO PropType].
 
@@ -1011,7 +1016,8 @@ Show Controls ▸ Messages:
   - **Theme** (theme slide used for layout; text box receives the message) [KB].
   - **Dismiss / Clear behaviour**: Manually · After Timers Expire · After Time (seconds) [KB/PROTO
     ClearType].
-  - **Transition** button (messages-specific) [KB].
+  - **Transition** button (messages-specific, for all messages) [KB]: as for props (§4.7), but `MessageDocument` has no
+    field for it, so it is kept in the app settings.
   - "Visible on network" (show in remotes) [PROTO visible_on_network].
   - **Show** / **Hide** buttons.
 - Messages layer sits above props. Messages can be configured/triggered remotely and over Network
@@ -1074,6 +1080,8 @@ Show Controls ▸ Timers (⌃C):
   - Shapes and text boxes [KB].
 - Stage objects are ordinary text/shape elements with data links; full Text/Shape inspectors apply
   [KB]. Visibility conditions (e.g. show Video Countdown only while a video plays) [KB].
+  OpenPresenter: the Text and Shape tabs of the Edit inspector, without Scrolling, Ticker, Linked Text and Chords (the
+  object keeps the link it was added with); an object that shows a slide picture only has Shape. Undo / Redo: ⌘Z / Ctrl+Z.
 - **Stage Message**: typed in Show Controls ▸ Stage; Show/Hide; optional flash [KB/PROTO]; also API
   `v1/stage/message` (GET/PUT/DELETE) [KB].
 - Slide Destination "Stage Only": slides go to stage screens only, audience keeps the last audience

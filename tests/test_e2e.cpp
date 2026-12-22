@@ -1,11 +1,14 @@
 // End to end: loads the real main window and drives it with clicks and keys on copies of the fixtures.
 // Everything lives in a temporary directory; nothing outside it is read as settings or written.
+#include <QPainter>
 #include <QSignalSpy>
 #include <QQuickItemGrabResult>
 #include <QtTest>
 #include <QQmlApplicationEngine>
 #include <QQmlExpression>
 #include <QQmlContext>
+#include <QQmlProperty>
+#include <QSGRendererInterface>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -420,7 +423,13 @@ private slots:
 
     static void shot(QQuickWindow *w, const QString &name)   // OPENPRESENTER_E2E_SHOTS=<dir>: pictures of the windows to look at
     {
-        if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) grabOf(w->contentItem()).save(dir + "/" + name + ".png");
+        if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) {
+            const QImage top = grabOf(w->contentItem());
+            QImage all(top.size(), QImage::Format_RGB32);
+            all.fill(w->color());   // the window's own background is not part of the grab
+            QPainter(&all).drawImage(0, 0, top);
+            all.save(dir + "/" + name + ".png");
+        }
     }
 
     void showModeEditsCanBeUndone()
@@ -1524,6 +1533,179 @@ private slots:
         js("Notifications.clear()");
         key(Qt::Key_Escape);
     }
+
+    static QQuickWindow *titled(const QString &title)
+    {
+        for (QWindow *w : QGuiApplication::allWindows()) if (w->isVisible() && w->title() == title) return qobject_cast<QQuickWindow *>(w);
+        return nullptr;
+    }
+    // the item that shows this text
+    static QQuickItem *labelled(const QString &text, QQuickItem *from)
+    {
+        if (from->isVisible() && from->property("text").toString() == text) return from;
+        for (QQuickItem *c : from->childItems()) if (auto *r = labelled(text, c)) return r;
+        return nullptr;
+    }
+    static void clickOn(QQuickWindow *w, QQuickItem *i)
+    {
+        QVERIFY(w && i);
+        QTest::mouseClick(w, Qt::LeftButton, {}, i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint());
+    }
+
+    // a panel that has just opened is laid out in the next frames: wait until the item stays where it is
+    static bool settled(QQuickItem *i)
+    {
+        return QTest::qWaitFor([&] { const QRectF r = i->mapRectToScene(i->boundingRect()); QTest::qWait(150); return !r.isEmpty() && r == i->mapRectToScene(i->boundingRect()); });
+    }
+
+    // F3: the button of the panel opens the transition window, and what is chosen there plays on the layer
+    void layerTransitions_data()
+    {
+        QTest::addColumn<QString>("tab");
+        QTest::addColumn<QString>("singleton");
+        QTest::addColumn<QString>("title");
+        QTest::newRow("props") << "props" << "Props" << "Props Transition";
+        QTest::newRow("messages") << "messages" << "Messages" << "Messages Transition";
+    }
+    void layerTransitions()
+    {
+        QFETCH(QString, tab); QFETCH(QString, singleton); QFETCH(QString, title);
+        const QVariantMap global = js("Transitions.slide").toMap();
+        const QString id = js(singleton + ".add('MMMMMMMMMMMM')").toString();
+        if (tab == "messages") js("Messages.setText('" + id + "', 'MMMMMMMMMMMM')");
+        click(item("showTab_" + tab));
+        if (tab == "messages") {   // with the settings of a message
+            QTRY_VERIFY(labelled("MMMMMMMMMMMM", item("showControls")));
+            QVERIFY(settled(labelled("MMMMMMMMMMMM", item("showControls"))));
+            click(labelled("MMMMMMMMMMMM", item("showControls")));
+            QTRY_VERIFY(item("messageEdit")->isEnabled() && settled(item("messageEdit")));
+            click(item("messageEdit"));
+        }
+        QTRY_VERIFY(item(tab + "TransitionButton") && item(tab + "TransitionButton")->isVisible());
+        shot(win, tab + "-panel");
+        QVERIFY(settled(item(tab + "TransitionButton")));
+        click(item(tab + "TransitionButton"));
+        QTRY_VERIFY(titled(title));
+        QQuickWindow *w = titled(title);
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(labelled("Wipe", w->contentItem()));
+        clickOn(w, labelled("Wipe", w->contentItem()));
+        QTRY_COMPARE(js(singleton + ".transition.type").toString(), QString("wipe"));
+        QCOMPARE(js("Transitions.slide").toMap(), global);
+        shot(w, tab + "-transition");
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+
+        QQuickItem *p = item("preview");
+        QImage empty;
+        QTRY_VERIFY(([&] { empty = grabOf(p); QTest::qWait(300); return grabOf(p) == empty; })());   // what the test before left is gone
+        // changed pixels left and right of the middle
+        auto sides = [&] {
+            const QImage i = grabOf(p);
+            QPoint n;
+            for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) if (i.pixel(x, y) != empty.pixel(x, y)) (x < i.width() / 2 ? n.rx() : n.ry())++;
+            return n;
+        };
+        js(singleton + ".transition = Transitions.types.length ? {type: 'wipe', name: 'Wipe', duration: 2, direction: 'right'} : {}");
+        js(singleton + ".show('" + id + "')");
+        QPoint n;
+        QTRY_VERIFY2((n = sides()).x() > 0 && n.y() == 0, qPrintable(QString("%1 %2").arg(n.x()).arg(n.y())));   // half way: only the left part
+        QTRY_VERIFY_WITH_TIMEOUT(sides().y() > 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(sides().x() == sides().y() || qAbs(sides().x() - sides().y()) < sides().x() / 3, 8000);
+        js(singleton + ".hide('" + id + "')");
+        QTRY_VERIFY2((n = sides()).x() == 0 && n.y() > 0, qPrintable(QString("%1 %2").arg(n.x()).arg(n.y())));   // and off the same way
+        QTRY_COMPARE_WITH_TIMEOUT(sides(), QPoint(), 8000);
+
+        // every effect (one player for both layers) moves something between nothing and the slide, in both directions
+        const bool shaders = win->rendererInterface()->graphicsApi() != QSGRendererInterface::Software;   // offscreen has none: tests/wayland.sh does
+        const QStringList needShaders{"blur", "ripple", "mosaic", "pageCurl", "swap", "doorway", "lightLeak"};
+        const QVariantList types = js("Transitions.types.map(t => t.type)").toList();
+        for (const QVariant &t : types) {
+            if (t == "cut" || tab != "props" || (!shaders && needShaders.contains(t.toString()))) continue;
+            js(singleton + ".transition = {type: '" + t.toString() + "', duration: 0.5, color: '#3D8EF7', direction: 'left'}");
+            QImage full;
+            for (const bool in : {true, false}) {
+                QSet<QByteArray> seen;
+                int grabs = 0;
+                const QImage start = grabOf(p);
+                js(singleton + (in ? ".show('" : ".hide('") + id + "')");
+                QElapsedTimer clock;
+                clock.start();
+                while (clock.elapsed() < 650) { ++grabs; const QImage i = grabOf(p); seen << QByteArray(reinterpret_cast<const char *>(i.constBits()), i.sizeInBytes()); }
+                const QImage end = grabOf(p);
+                QVERIFY2(start != end, qPrintable(t.toString()));
+                if (!in) QCOMPARE(end, empty);
+                QVERIFY2(seen.size() > 2, qPrintable(QString("%1 %2: %3 pictures of %4").arg(t.toString(), in ? "in" : "out").arg(seen.size()).arg(grabs)));
+            }
+        }
+        js(singleton + ".transition = {}; " + singleton + ".remove('" + id + "')");
+    }
+
+    void bibleTransitionButton()
+    {
+        win->setProperty("mode", "bible");
+        QTRY_VERIFY(item("bibleTransition") && item("bibleTransition")->isVisible());
+        const QVariantMap global = js("Transitions.slide").toMap();
+        QVERIFY(settled(item("bibleTransition")));
+        click(item("bibleTransition"));
+        QTRY_VERIFY(titled("Bible Transition"));
+        QQuickWindow *w = titled("Bible Transition");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(labelled("Iris", w->contentItem()));
+        clickOn(w, labelled("Iris", w->contentItem()));
+        QTRY_COMPARE(js("Bibles.transition.type").toString(), QString("iris"));
+        QCOMPARE(js("Transitions.slide").toMap(), global);
+        shot(win, "bible");
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    // U2: the Text and Shape tabs of the Edit inspector work on stage objects
+    void stageEditorInspector()
+    {
+        js("Screens.openWindow('stageEditor')");
+        QTRY_VERIFY(titled("Stage Editor"));
+        QQuickWindow *w = titled("Stage Editor");
+        w->resize(1240, 1000);   // all the fields used here in view
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const QString l = js("StageLayouts.addLayout('blank', 'Look')").toString();
+        js("StageLayouts.addObject('" + l + "', 'clock')");
+        QVERIFY(QQmlProperty::write(w, "sel", l));   // as a click does: no longer bound to the first layout
+        QTRY_VERIFY(item("stageInspector", w->contentItem()) && item("stageInspector", w->contentItem())->isVisible());
+        QQuickItem *insp = item("stageInspector", w->contentItem());
+        auto prop = [&](const QString &k) { return js("StageLayouts.elementProps('" + l + "', 0)['" + k + "']"); };
+        QVERIFY(!prop("bold").toBool());
+        clickOn(w, labelled("B", insp));
+        QTRY_VERIFY(prop("bold").toBool());
+        clickOn(w, labelled("Bottom", insp));
+        QTRY_COMPARE(prop("valign").toInt(), 2);
+        shot(w, "stage-text");
+        clickOn(w, item("inspectorTab1", insp));
+        QTRY_COMPARE(insp->property("shownTab").toInt(), 1);
+        shot(w, "stage-shape");
+        clickOn(w, item("stageUndo", w->contentItem()));
+        QTRY_COMPARE(prop("valign").toInt(), 1);
+        QVERIFY(prop("bold").toBool());
+        w->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(w));
+        QTest::keyClick(w, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(!prop("bold").toBool());
+        QTest::keyClick(w, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(prop("bold").toBool());
+        // a slide picture has no text to style
+        js("StageLayouts.addObject('" + l + "', 'currentSlide')");
+        w->setProperty("elIdx", 1);
+        QTRY_VERIFY(!item("inspectorTab0", insp)->isVisible());
+        QCOMPARE(insp->property("shownTab").toInt(), 1);
+        js("StageLayouts.removeLayout('" + l + "')");
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    void toolTipsArePlainText() { QCOMPARE(js("toolbar.ToolTip.toolTip.contentItem.textFormat"), QVariant(int(Qt::PlainText))); }
 
     void sidebarFoldsIntoADropDown()
     {

@@ -5,6 +5,7 @@
 #include "rtf.h"
 #include "importers.h"
 #include "settings.h"
+#include "transitions.h"
 #include <QDir>
 #include <QSet>
 #include <QTextDocument>
@@ -478,7 +479,10 @@ using namespace bible;
 
 Bibles::Bibles(QObject *parent) : QObject(parent)
 {
-    m_current = QSettings().value("bible/current", 0).toInt();
+    QSettings s;
+    m_current = s.value("bible/current", 0).toInt();
+    // Bible slides used to follow the global transition: they start with it and go their own way from here
+    if (!s.contains("bible/transition")) s.setValue("bible/transition", Transitions::instance()->slide());
     scan();
     connect(AppController::instance(), &AppController::librariesChanged, this, [this] { if (m_list.isEmpty()) scan(); });
 }
@@ -576,6 +580,18 @@ int Bibles::chapterCount(int b) const
 
 QString Bibles::normalize(const QString &ref) const { return format(parse(ref)); }
 
+QVariantMap Bibles::transition() const { return Transitions::normalized(QSettings().value("bible/transition").toMap()); }
+
+void Bibles::setTransition(const QVariantMap &t)
+{
+    QSettings().setValue("bible/transition", Transitions::normalized(t));
+    if (!m_preview.isEmpty()) {   // the slides on show follow at once
+        Transitions::instance()->setPresentationTransition(m_preview, transition());
+        DocStore::instance()->save(m_preview);
+    }
+    emit transitionChanged();
+}
+
 QVariantMap Bibles::savedOptions() const
 {
     return QSettings().value("bible/options").toMap();
@@ -590,7 +606,9 @@ rv::data::Presentation Bibles::make(int index, const Ref &r, const QVariantMap &
         for (const auto &t : m_list) if (t.abbreviation == a && !ts.contains(&t)) { ts << &t; break; }
     const QString theme = saved.value("theme").toString();
     const auto *s = theme.isEmpty() ? nullptr : DocStore::instance()->slide(theme.section('#', 0, -2), theme.section('#', -1).toInt());
-    return build(ts, r, o, s ? &s->base_slide() : nullptr);
+    rv::data::Presentation p = build(ts, r, o, s ? &s->base_slide() : nullptr);
+    Transitions::fromMap(transition(), p.mutable_transition());   // so it wins over the global one, also once saved to a library
+    return p;
 }
 
 Options Bibles::options(const QVariantMap &m) const
@@ -726,6 +744,7 @@ bool Bibles::step(const QString &path, int delta)
     if (n.chapter == r.chapter && n.verse == r.verse && n.endChapter == r.endChapter && n.endVerse == r.endVerse) return false;
     rv::data::Presentation np = make(ti, n, {});
     *np.mutable_uuid() = p->uuid();
+    if (target != m_preview) { if (p->has_transition()) *np.mutable_transition() = p->transition(); else np.clear_transition(); }
     store(target, np);
     if (target == m_preview) { m_ref = n; m_reference = format(n); emit previewChanged(); }
     return true;

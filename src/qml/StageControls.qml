@@ -34,7 +34,7 @@ Item {
                     color: "black"; border.color: parent.live ? Theme.live : Theme.separator; border.width: parent.live ? 2 : 1
                     StageView { anchors.fill: parent; anchors.margins: 2; layout: modelData.uuid }
                 }
-                Text { x: 3; y: parent.height - 17; width: parent.width - 6; text: modelData.name; color: parent.live ? Theme.text : Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+                Text { x: 3; y: parent.height - 17; width: parent.width - 6; textFormat: Text.PlainText; text: modelData.name; color: parent.live ? Theme.text : Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
                 MouseArea { id: ma; anchors.fill: parent; onClicked: Screens.setStageLayout(root.screenSel, modelData.uuid) }
                 ActionDrag {
                     area: ma

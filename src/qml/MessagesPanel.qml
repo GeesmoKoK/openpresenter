@@ -13,7 +13,7 @@ Item {
     readonly property var msg: Messages.list.find(m => m.uuid === root.selected) || null
     function addItem() { selectedUuid = Messages.add(); editing = true }
 
-    component Label2: Text { color: Theme.textDim; font.pixelSize: Theme.tiny }
+    component Label2: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny }
 
     ColumnLayout {
         anchors.fill: parent
@@ -36,8 +36,8 @@ Item {
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 4
                     Icon { name: "messages"; size: 13; color: row.modelData.active ? Theme.live : Theme.textDim }
-                    Text { Layout.fillWidth: true; text: row.modelData.title; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
-                    Text { Layout.maximumWidth: 120; text: row.modelData.text; color: Theme.textDisabled; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
+                    Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: row.modelData.title; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
+                    Text { Layout.maximumWidth: 120; textFormat: Text.PlainText; text: row.modelData.text; color: Theme.textDisabled; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
                 }
                 MouseArea {
                     id: ma
@@ -120,7 +120,7 @@ Item {
                         Rectangle {
                             radius: 8; implicitHeight: 18; implicitWidth: tk.implicitWidth + 14
                             color: modelData.kind === "text" ? Theme.select : modelData.kind === "timer" ? Theme.live : Theme.media
-                            Text { id: tk; anchors.centerIn: parent; text: modelData.name; color: "white"; font.pixelSize: Theme.tiny }
+                            Text { id: tk; anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData.name; color: "white"; font.pixelSize: Theme.tiny }
                         }
                         ShowControlsField {
                             Layout.fillWidth: true
@@ -159,7 +159,7 @@ Item {
                     Label2 { visible: clearType.currentIndex === 1; text: qsTr("sec") }
                 }
                 RowLayout {
-                    Icon { name: "transition"; size: 13; color: Theme.media }
+                    ShowControlsButton { objectName: "messagesTransitionButton"; iconName: "transition"; iconSize: 13; tint: Theme.media; ToolTip.text: qsTr("Messages Transition: ") + Transitions.label(Messages.transition); onClicked: Screens.openWindow("transitions:messages") }
                     Label2 { text: qsTr("Transition") }
                     ShowControlsSpin {
                         value: Math.round(Messages.transitionDuration * 10)

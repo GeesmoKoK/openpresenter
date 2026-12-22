@@ -270,7 +270,7 @@ Item {
             Column {
                 id: num
                 x: 12; y: 8; width: 34
-                Text { objectName: "tableNumber"; text: trow.model.number; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.body; font.bold: true }
+                Text { textFormat: Text.PlainText; objectName: "tableNumber"; text: trow.model.number; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.body; font.bold: true }
                 Text { objectName: "tableLabel"; width: parent.width; text: trow.model.label; textFormat: Text.PlainText; visible: text.length > 0; color: trow.model.labelColor || Theme.textDim; font.pixelSize: Theme.tiny; wrapMode: Text.Wrap }
             }
             Rectangle {

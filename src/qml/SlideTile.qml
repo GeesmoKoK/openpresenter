@@ -108,7 +108,7 @@ Item {
                         }
                     }
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
             }
         }
         Rectangle { visible: tile.selected && tile.live; anchors.fill: view; color: "transparent"; border.width: 2; border.color: Theme.select }   // selected and on air
@@ -117,7 +117,7 @@ Item {
             anchors { right: parent.right; top: parent.top; margins: 4 }
             width: Math.max(16, hk.implicitWidth + 6); height: 16; radius: 3
             color: "#CC000000"
-            Text { id: hk; anchors.centerIn: parent; text: tile.hotKey; color: "white"; font.pixelSize: 10; font.bold: true }
+            Text { textFormat: Text.PlainText; id: hk; anchors.centerIn: parent; text: tile.hotKey; color: "white"; font.pixelSize: 10; font.bold: true }
         }
     }
     MouseArea {

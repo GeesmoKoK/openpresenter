@@ -792,6 +792,104 @@ private slots:
         }
     }
 
+    // names from files and devices must not be read as HTML: an <img> in one would even load a file
+    void namesAreShownAsPlainText()
+    {
+        static const QRegularExpression head(R"(\b(Text|Label) \{)"), text(R"((?<![\w.])text:([^;\n]*))"),
+            name(R"([nN]ame\b|\btitle\b|\.text\b|[mM]essage\b|summary|artist|snippet|abbreviation|[fF]ile\b|[fF]older\b|proRoot|\.reference\b|\.error\b|reason\b)");
+        QDir d(FIXTURES "/../../src/qml");
+        QStringList bad;
+        int seen = 0;
+        for (const QString &n : d.entryList({"*.qml"})) {
+            QFile f(d.filePath(n));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString s = QString::fromUtf8(f.readAll());
+            for (auto it = head.globalMatch(s); it.hasNext();) {
+                const auto m = it.next();
+                int end = m.capturedEnd(), depth = 1;
+                for (; end < s.size() && depth; ++end) depth += s[end] == '{' ? 1 : s[end] == '}' ? -1 : 0;
+                const QString body = s.mid(m.capturedEnd(), end - m.capturedEnd());
+                if (!name.match(text.match(body).captured(1).remove(QRegularExpression("\"[^\"]*\""))).hasMatch()) continue;
+                ++seen;
+                if (!body.contains("textFormat:")) bad << QString("%1:%2").arg(n).arg(s.left(m.capturedStart()).count('\n') + 1);
+            }
+        }
+        QVERIFY(seen > 40);
+        QVERIFY2(bad.isEmpty(), qPrintable("no textFormat: " + bad.join(", ")));
+    }
+
+    void stageLook()
+    {
+        auto *st = StageLayouts::instance();
+        auto shot = [&](const QString &layout) {
+            StageView v;
+            v.setSize({960, 540});
+            v.setProperty("layout", layout);
+            QImage img(960, 540, QImage::Format_RGB32);
+            img.fill(Qt::black);
+            QPainter p(&img);
+            v.paint(&p);
+            return img;
+        };
+        auto has = [](const QImage &i, QColor c) {
+            int n = 0;
+            for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) {
+                const QColor q = i.pixelColor(x, y);
+                n += qAbs(q.red() - c.red()) + qAbs(q.green() - c.green()) + qAbs(q.blue() - c.blue()) < 40;
+            }
+            return n;
+        };
+        AppController::instance()->setProperty("stageMessage", "MMM");
+        // every kind of text: what the inspector sets is drawn with the live words
+        for (const QString kind : {"text", "clock", "stageMessage"}) {
+            const QString l = st->addLayout("blank", "look " + kind);
+            st->addObject(l, kind);
+            QVERIFY(!st->elementProps(l, 0).isEmpty());
+            auto set = [&](const QString &k, const QVariant &v) { st->setElementProp(l, 0, k, v); };
+            auto get = [&](const QString &k) { return st->elementProps(l, 0)[k]; };
+            const QImage plain = shot(l);
+            set("color", QColor("#FF00FF"));
+            QVERIFY2(has(shot(l), QColor("#FF00FF")) > 20, qPrintable(kind));
+            set("tstroke.enable", true); set("tstroke.width", 6.0); set("tstroke.color", QColor("#00FF00"));
+            QVERIFY2(has(shot(l), QColor("#00FF00")) > 20, qPrintable(kind));
+            set("fill.enable", true); set("fill.type", "color"); set("fill.color", QColor("#0000FF"));
+            QVERIFY2(has(shot(l), QColor("#0000FF")) > 500, qPrintable(kind));
+            set("font.size", 40.0); set("bold", true); set("italic", true); set("underline", true);
+            set("align", 2); set("valign", 2); set("scale", 2);
+            set("tshadow.enable", true); set("tshadow.radius", 9.0);
+            set("stroke.enable", true); set("stroke.width", 5.0);
+            set("opacity", 0.5);
+            const QStringList keys{"font.size", "bold", "italic", "underline", "align", "valign", "scale", "color", "tstroke.enable", "tstroke.width", "tstroke.color",
+                                   "tshadow.enable", "tshadow.radius", "stroke.enable", "stroke.width", "fill.enable", "fill.color", "opacity"};
+            QVariantMap was;
+            for (const QString &k : keys) { was[k] = get(k); QVERIFY2(was[k].isValid(), qPrintable(k)); }
+            QCOMPARE(was["font.size"].toDouble(), 40.0);
+            QVERIFY(was["bold"].toBool() && was["italic"].toBool() && was["underline"].toBool());
+            QCOMPARE(was["align"].toInt(), 2);
+            QCOMPARE(was["valign"].toInt(), 2);
+            QCOMPARE(st->elements(l)[0].toMap()["kind"].toString(), kind);        // still linked
+            const QImage look = shot(l);
+            QVERIFY(look != plain);
+            st->reload();                                                         // from the file
+            for (const QString &k : keys) QCOMPARE(get(k), was[k]);
+            if (kind != "clock") QCOMPARE(shot(l), look);
+        }
+        // undo and redo
+        const QString l = st->addLayout("blank", "undo");
+        st->addObject(l, "clock");
+        const QVariant size = st->elementProps(l, 0)["font.size"];
+        st->setElementProp(l, 0, "font.size", 31.0);
+        st->setElementProp(l, 0, "bold", true);
+        st->undo();
+        QVERIFY(!st->elementProps(l, 0)["bold"].toBool());
+        QCOMPARE(st->elementProps(l, 0)["font.size"].toDouble(), 31.0);
+        st->undo();
+        QCOMPARE(st->elementProps(l, 0)["font.size"], size);
+        st->redo();
+        QCOMPARE(st->elementProps(l, 0)["font.size"].toDouble(), 31.0);
+        AppController::instance()->setProperty("stageMessage", QString());
+    }
+
     void damagedConfigIsKept()
     {
         auto *s = Screens::instance();

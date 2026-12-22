@@ -157,10 +157,10 @@ Rectangle {
                 ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; enabled: root.path.length > 0
                     onClicked: root.slideOp(() => [SlideOps.addSlide(root.path, "", root.currentCue)]); ToolTip.text: qsTr("New Slide") }
                 TransitionButton { objectName: "slideTransition"; which: "slide" }
-                Text { text: Transitions.slide.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
+                Text { textFormat: Text.PlainText; text: Transitions.slide.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }
-                Text { objectName: "typedNumber"; visible: KeyMap.number !== ""; text: qsTr("Go to slide %1 ↵").arg(KeyMap.number); color: Theme.live; font.pixelSize: Theme.body; font.bold: true }
-                Text { objectName: "selectionCount"; visible: root.rows.length > 1; text: qsTr("%1 slides selected").arg(root.rows.length); color: Theme.textDim; font.pixelSize: Theme.small }
+                Text { textFormat: Text.PlainText; objectName: "typedNumber"; visible: KeyMap.number !== ""; text: qsTr("Go to slide %1 ↵").arg(KeyMap.number); color: Theme.live; font.pixelSize: Theme.body; font.bold: true }
+                Text { textFormat: Text.PlainText; objectName: "selectionCount"; visible: root.rows.length > 1; text: qsTr("%1 slides selected").arg(root.rows.length); color: Theme.textDim; font.pixelSize: Theme.small }
                 ToolButtonPP { objectName: "viewGrid"; iconName: "grid"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "grid"; onClicked: root.viewMode = "grid" }
                 ToolButtonPP { objectName: "viewTable"; iconName: "list"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "table"; onClicked: root.viewMode = "table" }
                 ToolButtonPP { objectName: "viewEasy"; iconName: "easy"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "easy"; onClicked: root.viewMode = "easy" }

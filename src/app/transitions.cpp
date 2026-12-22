@@ -151,6 +151,20 @@ void Transitions::fromMap(const QVariantMap &m, Transition *tr)
     }
 }
 
+void Transitions::setOwn(Transition *t, const QVariantMap &m) { fromMap(normalized(m), t); }
+
+void Transitions::setOwnDuration(Transition *t, double seconds)
+{
+    seconds = std::clamp(seconds, 0.0, 60.0);
+    if (seconds > 0 && toMap(*t)["type"] == "cut") fromMap(make("dissolve", seconds), t);
+    else t->set_duration(seconds);
+}
+
+void Transitions::upgradeOwn(Transition *t, double seconds)
+{
+    if (!t->has_effect()) fromMap(make("dissolve", std::clamp(seconds, 0.0, 60.0)), t);
+}
+
 void Transitions::setGlobal(const QString &which, const QVariantMap &t)
 {
     const QVariantMap m = normalized(t);

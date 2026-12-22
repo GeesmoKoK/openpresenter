@@ -23,7 +23,7 @@ Item {
                 Text { text: qsTr("Clock"); color: Theme.textDim; font.pixelSize: Theme.small }
                 ShowControlsField { Layout.preferredWidth: 90; text: Timers.clockFormat; onEditingFinished: Timers.clockFormat = text; ToolTip.visible: hovered; ToolTip.text: qsTr("Clock format (e.g. h:mm AP, HH:mm:ss, ddd d MMM h:mm AP)") }
                 Item { Layout.fillWidth: true }
-                Text { objectName: "clockText"; text: Timers.clockText; color: Theme.text; font.pixelSize: Theme.body; font.family: "monospace" }
+                Text { objectName: "clockText"; textFormat: Text.PlainText; text: Timers.clockText; color: Theme.text; font.pixelSize: Theme.body; font.family: "monospace" }
             }
         }
         ListView {
@@ -66,7 +66,7 @@ Item {
                         ShowControlsButton { iconName: "back15"; implicitWidth: 22; implicitHeight: 20; ToolTip.text: qsTr("Reset"); onClicked: Timers.reset(row.modelData.uuid) }
                         Text {
                             objectName: "timerReadout"
-                            text: { if (Timers.tick < 0) return ""; return Timers.text(row.modelData.uuid) }
+                            textFormat: Text.PlainText; text: { if (Timers.tick < 0) return ""; return Timers.text(row.modelData.uuid) }
                             color: row.expired ? Theme.err : row.running ? Theme.text : Theme.textDim
                             font.pixelSize: Theme.body; font.family: "monospace"
                         }
@@ -76,7 +76,7 @@ Item {
                             text: row.running ? qsTr("Stop") : qsTr("Start")
                             onClicked: Timers.toggle(row.modelData.uuid)
                             background: Rectangle { radius: 3; color: row.running ? Theme.err : Theme.on; opacity: parent.down ? 0.7 : 1 }
-                            contentItem: Text { text: parent.text; color: "white"; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            contentItem: Text { textFormat: Text.PlainText; text: parent.text; color: "white"; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
                     // configuration

@@ -21,14 +21,14 @@ ShowControlsWindow {
             clip: true
             model: Actions.actionTypes().filter(a => !win.filter || (a.name + " " + a.category).toLowerCase().includes(win.filter))
             section.property: "modelData.category"
-            section.delegate: Text { required property string section; text: section.toUpperCase(); color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 8; bottomPadding: 2 }
+            section.delegate: Text { required property string section; textFormat: Text.PlainText; text: section.toUpperCase(); color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 8; bottomPadding: 2 }
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 id: row
                 required property var modelData
                 width: list.width; height: 24; radius: 3
                 color: hover.containsMouse ? Theme.highlight : "transparent"
-                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.name; color: Theme.text; font.pixelSize: Theme.body }
+                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.modelData.name; color: Theme.text; font.pixelSize: Theme.body }
                 Drag.active: hover.drag.active
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.CopyAction

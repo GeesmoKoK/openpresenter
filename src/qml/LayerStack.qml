@@ -91,7 +91,7 @@ Rectangle {
             Text {   // Settings > General > Copyright Display
                 objectName: "copyright"
                 visible: Screens.audienceCue >= 0 && text.length > 0
-                text: App.copyrightText
+                textFormat: Text.PlainText; text: App.copyrightText
                 width: parent.width * 0.9
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.02 }
                 color: "white"; style: Text.Outline; styleColor: "black"
@@ -134,7 +134,7 @@ Rectangle {
             anchors.centerIn: parent
             color: "white"; font.bold: true; font.pixelSize: Math.max(12, root.height * 0.07)
             horizontalAlignment: Text.AlignHCenter
-            text: (Screens.screen(root.screenUuid).name || "") + "\n" + [["slide", qsTr("Slide")], ["media", qsTr("Media")], ["announcements", qsTr("Announcements")],
+            textFormat: Text.PlainText; text: (Screens.screen(root.screenUuid).name || "") + "\n" + [["slide", qsTr("Slide")], ["media", qsTr("Media")], ["announcements", qsTr("Announcements")],
                     ["props", qsTr("Props")], ["messages", qsTr("Messages")], ["liveVideo", qsTr("Live Video")]]
                     .filter(l => root.layers[l[0]]).map(l => l[1]).join(" · ")
         }

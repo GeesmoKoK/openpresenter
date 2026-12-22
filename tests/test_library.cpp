@@ -7,6 +7,8 @@
 #include <climits>
 #include "appcontroller.h"
 #include "bible.h"
+#include "transitions.h"
+#include <QSettings>
 #include "importers.h"
 #include "docstore.h"
 #include "editorops.h"
@@ -609,6 +611,34 @@ private slots:
             QVERIFY(!b.step(f, 1));
             QVERIFY(!b.step(f, -1));
         }
+    }
+
+    void bibleHasItsOwnTransition()
+    {
+        QTemporaryDir tmp;
+        QDir().mkpath(tmp.filePath("Bibles"));
+        QVERIFY(QFile::copy(FIXTURES "/bible/kjv-sample.xml", tmp.filePath("Bibles/kjv.xml")));
+        AppController::instance()->setProRoot(tmp.path());
+        auto *t = Transitions::instance();
+        const QVariantMap global = t->slide();
+        QSettings().remove("bible/transition");
+        t->setGlobal("slide", Transitions::make("push", 0.7, "left"));
+        Bibles b;
+        QCOMPARE(b.transition()["type"].toString(), QString("push"));          // what its slides did so far
+        QVERIFY(b.show("John 3:16"));
+        const QString path = b.previewPath();
+        t->setGlobal("slide", Transitions::make("cut", 0));
+        QCOMPARE(t->forSlide(path, 0)["type"].toString(), QString("push"));
+        b.setTransition(Transitions::make("iris", 1.5));                      // on the slides that are loaded too
+        QCOMPARE(t->forSlide(path, 0)["type"].toString(), QString("iris"));
+        rv::data::Presentation saved;
+        QVERIFY(pro::loadPresentation(path, saved));
+        QCOMPARE(Transitions::toMap(saved.transition())["duration"].toDouble(), 1.5);
+        QCOMPARE(t->slide()["type"].toString(), QString("cut"));
+        QCOMPARE(Bibles().transition()["type"].toString(), QString("iris"));   // kept
+        b.setTransition({});
+        QCOMPARE(b.transition()["type"].toString(), QString("dissolve"));
+        t->setGlobal("slide", global);
     }
 
     void failedTrashKeepsTheFile()
