@@ -52,6 +52,7 @@ qt_add_qml_module(openpresenter_app URI OpenPresenter VERSION 1.0 QML_FILES ${QM
 qt_add_shaders(openpresenter_app "openpresenter_shaders" PREFIX "/openpresenter/shaders" BASE src/shaders FILES src/shaders/output.frag src/shaders/mediafx.frag src/shaders/transition.frag)
 find_package(ZLIB REQUIRED)
 target_include_directories(openpresenter_app PUBLIC src/app)
+target_compile_definitions(openpresenter_app PUBLIC OPENPRESENTER_VERSION="${PROJECT_VERSION}")
 target_link_libraries(openpresenter_app PUBLIC openpresenter_core Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia ZLIB::ZLIB)
 
 qt_add_executable(openpresenter src/main.cpp)

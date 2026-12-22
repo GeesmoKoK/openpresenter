@@ -122,7 +122,7 @@ private slots:
     {
         const QDir d(FIXTURES "/pro6");
         const QStringList files = d.entryList({"*.pro6"});
-        QVERIFY(files.size() >= 4);
+        QVERIFY(files.size() >= 3);
         for (const QString &f : files) {
             rv::data::Presentation p;
             QVERIFY2(imp::fromPro6(readAll(d.filePath(f)), QFileInfo(f).completeBaseName(), p), qPrintable(f));

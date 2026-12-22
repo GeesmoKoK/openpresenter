@@ -213,6 +213,7 @@ MenuBar {
     Menu {
         title: qsTr("&Help")
         Action { text: qsTr("Keyboard Shortcuts"); onTriggered: mb.keyMappingsRequested() }
+        Action { text: qsTr("Check for Updates…"); onTriggered: Updates.check(true) }
         Action { text: qsTr("About OpenPresenter"); onTriggered: mb.aboutRequested() }
     }
 }

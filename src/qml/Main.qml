@@ -129,6 +129,7 @@ ApplicationWindow {
     ImportExport { id: porter; reportImports: true }
     SearchWindow { id: quickSearch }
     SettingsWindow { id: settingsWindow }
+    UpdateWindow {}
     CcliEditor { id: ccli; visible: false }
     KeyMappingsWindow { id: keyMappings; objectName: "keyMappings"; visible: false; menu: win.menuBar }
     HotKeyDialog { id: hotKeys }

@@ -12,6 +12,7 @@
 #include "networkapi.h"
 #include "screens.h"
 #include "settings.h"
+#include "updates.h"
 
 // The QML module lives in a static library: reference its registration so the linker keeps it.
 extern void qml_register_types_OpenPresenter();
@@ -57,6 +58,7 @@ int main(int argc, char *argv[])
     Actions::instance(); // action engine + show-controls modules
     NetworkApi::instance();      // off unless enabled in Settings > Network
     Prefs::instance()->syncInBackground();
+    if (!cli.isSet(shot)) QTimer::singleShot(3000, Updates::instance(), [] { Updates::instance()->checkAtStartup(); });
     if (!cli.isSet(shot) && Prefs::instance()->value("screens/enableAtLaunch").toBool()) {
         Screens::instance()->setAudienceEnabled(true);
         Screens::instance()->setStageEnabled(true);

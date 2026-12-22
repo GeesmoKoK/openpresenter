@@ -123,6 +123,10 @@ ScreensToolWindow {
 
             Page { // General
                 Label { text: qsTr("OpenPresenter %1. No account, no crash reports, no usage analytics.").arg(Prefs.version); color: Theme.textDim }
+                Section { text: qsTr("UPDATES") }
+                Check { objectName: "autoUpdate"; key: "updates/auto"; def: true; text: qsTr("Automatically check for updates") }
+                Label { text: qsTr("Asks GitHub for the latest version when the program opens. Nothing is installed without asking you."); color: Theme.textDim; font.pixelSize: Theme.small }
+                Button { text: qsTr("Check Now"); onClicked: Updates.check(true) }
                 Section { text: qsTr("COPYRIGHT DISPLAY") }
                 Field { key: "ccli/license"; text: qsTr("CCLI License Number") }
                 Check { key: "ccli/display"; text: qsTr("Display copyright information") }

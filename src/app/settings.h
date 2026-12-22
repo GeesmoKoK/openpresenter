@@ -4,9 +4,6 @@
 #include <QQmlEngine>
 #include <QVariant>
 #include "presentation.pb.h"
-#ifndef OPENPRESENTER_VERSION
-#define OPENPRESENTER_VERSION "0.1.0"
-#endif
 
 // Settings window backing store (SPEC §4.22). Scalar options live in QSettings under "prefs/";
 // global groups and labels are ProPresenter ProGroupsDocument / ProLabelsDocument files in

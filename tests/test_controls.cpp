@@ -14,6 +14,11 @@
 #include "midi.h"
 #include "timers.h"
 #include "transitions.h"
+#include "updates.h"
+#include "settings.h"
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <google/protobuf/util/message_differencer.h>
 #include "prodoc.h"
 
@@ -369,6 +374,76 @@ private slots:
         QCOMPARE(again.Get(0).time(), 60.0);
     }
 
+    void updates()
+    {
+        QTcpServer srv;   // answers /latest and /dl/<file>
+        QVERIFY(srv.listen(QHostAddress::LocalHost));
+        const QString base = QString("http://127.0.0.1:%1").arg(srv.serverPort()), dl = base + "/dl/";
+        const QByteArray payload(200000, 'x');
+        QByteArray answer, requests;
+        connect(&srv, &QTcpServer::newConnection, &srv, [&] {
+            auto *s = srv.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [&, s] {
+                const QByteArray q = s->readAll();
+                requests += q;
+                const QByteArray body = q.startsWith("GET /latest") ? answer : payload;
+                s->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                s->disconnectFromHost();
+            });
+        });
+        auto json = [&](const QString &tag, const QByteArray &sum, const QString &url, const QString &name = "OpenPresenter-99.0.0.x86_64.rpm") {
+            return QString(R"({"tag_name":"%1","body":"<b>notes</b>","assets":[{"name":"%2","size":%3,"digest":"sha256:%4","browser_download_url":"%5"}]})")
+                .arg(tag, name).arg(payload.size()).arg(QString::fromLatin1(sum), url).toUtf8();
+        };
+        const QByteArray sum = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex(), bad(64, '0');
+        const QString url = dl + "v99.0.0/OpenPresenter-99.0.0.x86_64.rpm";
+
+        QCOMPARE(Updates::parse(json("v99.0.0", sum, url), dl).assets.size(), 1);
+        QCOMPARE(Updates::parse(json("v99.0.0", sum, "https://evil.example/a.rpm"), dl).assets.size(), 0);
+        QCOMPARE(Updates::parse(json("v99.0.0", sum, dl + "../other/a.rpm"), dl).assets.size(), 0);
+        QCOMPARE(Updates::parse(json("v99.0.0", sum, url, "../a.rpm"), dl).assets.size(), 0);
+        QCOMPARE(Updates::parse(json("v99.0.0", "", url), dl).assets.size(), 0);   // no checksum
+        QVERIFY(Updates::parse(json("v99.0.0-beta", sum, url), dl).version.isNull());
+        QVERIFY(Updates::parse("not json", dl).version.isNull());
+
+        Updates u(QUrl(base + "/latest"), dl, "rpm");
+        QSignalSpy offered(&u, &Updates::offered), ready(&u, &Updates::ready);
+        answer = json("v" + Prefs::instance()->version(), sum, url);
+        u.check(false);
+        QTRY_COMPARE(u.state(), QString("current"));
+        QCOMPARE(offered.count(), 0);
+
+        answer = json("v99.0.0", bad, url);
+        u.checkAtStartup();   // on unless the user turns it off
+        QTRY_COMPARE(u.state(), QString("available"));
+        QCOMPARE(offered.count(), 1);
+        QVERIFY(u.canInstall());
+        u.install();
+        QTRY_COMPARE(u.state(), QString("failed"));   // damaged download: nothing to install, nothing left behind
+        QCOMPARE(ready.count(), 0);
+        const QDir dir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/updates");
+        QVERIFY(dir.entryList(QDir::Files).isEmpty());
+
+        answer = json("v99.0.0", sum, url);
+        u.check(false);
+        QTRY_COMPARE(u.state(), QString("available"));
+        u.install();
+        QTRY_COMPARE(ready.count(), 1);
+        QFile f(ready.first().first().toString());
+        QVERIFY(f.open(QIODevice::ReadOnly) && f.readAll() == payload);
+
+        u.skip();
+        const auto shown = offered.count();
+        u.check(false);
+        QTRY_COMPARE(u.state(), QString("available"));
+        QCOMPARE(offered.count(), shown);   // skipped: not offered again on its own
+        Prefs::instance()->setValue("updates/auto", false);
+        requests.clear();
+        u.checkAtStartup();
+        QTest::qWait(50);
+        QVERIFY(requests.isEmpty());
+    }
+
     void midiBytes()
     {
         QCOMPARE(midi::note(true, 1, 60, 127), QByteArray("\x90\x3c\x7f", 3));
@@ -383,6 +458,7 @@ int main(int argc, char **argv)
     qputenv("OPENPRESENTER_ROOT", root.path().toUtf8());
     qputenv("XDG_CONFIG_HOME", (root.path() + "/config").toUtf8());   // never the user's own settings
     qputenv("XDG_DATA_HOME", (root.path() + "/data").toUtf8());
+    qputenv("XDG_CACHE_HOME", (root.path() + "/cache").toUtf8());
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
     app.setOrganizationName("OpenPresenterTest");

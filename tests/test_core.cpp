@@ -49,12 +49,12 @@ private slots:
     void readsLyricsAndGroups()
     {
         rv::data::Presentation p;
-        QVERIFY(pro::loadPresentation(path("v7 - At the Cross.pro"), p));
+        QVERIFY(pro::loadPresentation(path("v7 - Come Thou Fount.pro"), p));
         auto order = pro::slidesInOrder(p);
         QVERIFY(!order.isEmpty());
         QString all;
         for (const auto &r : order) all += pro::slideText(pro::slideOf(p.cues(r.cueIndex))->base_slide()) + "\n";
-        QVERIFY2(all.contains("I know a place"), qPrintable(all.left(300)));
+        QVERIFY2(all.contains("Thou Fount of every blessing"), qPrintable(all.left(300)));
         QVERIFY(!order.first().groupName.isEmpty());
     }
 
@@ -86,8 +86,8 @@ private slots:
     void replaceTextKeepsStyle()
     {
         rv::data::Presentation p;
-        QVERIFY(pro::loadPresentation(path("v7 - At the Cross.pro"), p));
-        const auto &el = slideWith(p, "I know a place").elements(0).element();
+        QVERIFY(pro::loadPresentation(path("v7 - Come Thou Fount.pro"), p));
+        const auto &el = slideWith(p, "Thou Fount of every blessing").elements(0).element();
         QByteArray r = rtf::replaceText(QByteArray::fromStdString(el.text().rtf_data()), "Hola\nmundo");
         QCOMPARE(rtf::toPlainText(r), QString("Hola\nmundo"));
         QVERIFY(r.contains("\\fs120"));
@@ -137,8 +137,8 @@ private slots:
     void rendersText()
     {
         rv::data::Presentation p;
-        QVERIFY(pro::loadPresentation(path("v7 - At the Cross.pro"), p));
-        const auto &slide = slideWith(p, "I know a place");
+        QVERIFY(pro::loadPresentation(path("v7 - Come Thou Fount.pro"), p));
+        const auto &slide = slideWith(p, "Thou Fount of every blessing");
         QImage img = render::slideImage(slide, {480, 270});
         int lit = 0;
         for (int y = 0; y < img.height(); ++y)
