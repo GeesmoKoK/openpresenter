@@ -31,10 +31,10 @@ GridView {
             Text {
                 visible: cell.modelData.error.length > 0 || !cell.modelData.supported
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 4 }
-                text: cell.modelData.error || qsTr("Not supported here"); color: Theme.err; font.pixelSize: Theme.tiny; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
+                textFormat: Text.PlainText; text: cell.modelData.error || qsTr("Not supported here"); color: Theme.err; font.pixelSize: Theme.tiny; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
             }
         }
-        Text { anchors.top: th.bottom; anchors.topMargin: 3; width: grid.thumb; text: cell.modelData.name; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
+        Text { anchors.top: th.bottom; anchors.topMargin: 3; width: grid.thumb; textFormat: Text.PlainText; text: cell.modelData.name; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
         DragHandler { id: dragger; target: null }
         TapHandler { onTapped: LiveVideo.show(cell.modelData.uuid) }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: { menu.input = cell.modelData; menu.popup() } }

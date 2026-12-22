@@ -35,7 +35,7 @@ Item {
                         Row {
                             x: 6 + modelData.depth * 10; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                             Icon { name: modelData.folder ? "folder" : "playlist"; size: 12; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: modelData.name; color: Theme.text; font.pixelSize: Theme.small; width: lists.width - 30 - modelData.depth * 10; elide: Text.ElideRight }
+                            Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.pixelSize: Theme.small; width: lists.width - 30 - modelData.depth * 10; elide: Text.ElideRight }
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -72,8 +72,8 @@ Item {
                         anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
                         spacing: 6
                         Icon { name: trow.modelData.playing ? "speaker" : trow.modelData.sound ? "bell" : "audio"; size: 13; color: trow.modelData.missing ? Theme.err : Theme.textDim }
-                        Text { Layout.fillWidth: true; text: trow.modelData.name; color: trow.modelData.missing ? Theme.textDisabled : Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
-                        Text { visible: tracks.width > 330; Layout.preferredWidth: 90; text: trow.modelData.artist; color: Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: trow.modelData.name; color: trow.modelData.missing ? Theme.textDisabled : Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
+                        Text { visible: tracks.width > 330; Layout.preferredWidth: 90; textFormat: Text.PlainText; text: trow.modelData.artist; color: Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
                         Text { visible: text.length > 0; text: ({ loop: "↻", count: "↻×" + trow.modelData.amount, time: "↻ " + trow.modelData.amount + "s" })[trow.modelData.playback] || ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
                         Text { visible: !trow.modelData.playing && trow.modelData.duration > 0; text: root.fmt(trow.modelData.duration); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                         Text { text: trow.modelData.sound ? qsTr("SFX") : ""; color: Theme.textDim; font.pixelSize: Theme.tiny }

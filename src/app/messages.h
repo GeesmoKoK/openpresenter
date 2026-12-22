@@ -4,6 +4,7 @@
 #include <QQmlEngine>
 #include <QVariantList>
 #include <functional>
+#include "effects.pb.h"
 #include "messages.pb.h"
 #include "slide.pb.h"
 #include "collectionElementType.pb.h"
@@ -33,6 +34,7 @@ class Messages : public QObject {
     Q_PROPERTY(bool anyActive READ anyActive NOTIFY activeChanged)
     Q_PROPERTY(QString renderPath READ renderPath CONSTANT)
     Q_PROPERTY(double transitionDuration READ transitionDuration WRITE setTransitionDuration NOTIFY messagesChanged)
+    Q_PROPERTY(QVariantMap transition READ transition WRITE setTransition NOTIFY messagesChanged)   // see Transitions; {} = default
     Q_PROPERTY(QStringList themes READ themes NOTIFY messagesChanged)
 public:
     static Messages *instance();
@@ -42,8 +44,11 @@ public:
     QVariantList activeIndices() const;
     bool anyActive() const { return !m_active.isEmpty(); }
     QString renderPath() const;
-    double transitionDuration() const { return m_transition; }
+    double transitionDuration() const { return transition().value("duration").toDouble(); }
     void setTransitionDuration(double d);
+    QVariantMap transition() const;
+    void setTransition(const QVariantMap &t);
+    static rv::data::Transition savedTransition();   // from the settings; older ones only have the seconds of a dissolve
     QStringList themes() const;
 
     Q_INVOKABLE QString add(const QString &title = {});
@@ -85,5 +90,6 @@ private:
     QHash<QString, msgtext::Values> m_active;   // active message uuid -> token overrides
     QHash<QString, QString> m_rendered;         // uuid -> last rendered text
     QHash<QString, int> m_gen;                  // auto-clear generation
-    double m_transition = 0.5;
+    void saveTransition();
+    rv::data::Transition m_transition;          // MessageDocument has no field for it: kept in the settings
 };

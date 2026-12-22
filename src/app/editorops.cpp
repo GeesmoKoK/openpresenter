@@ -698,7 +698,7 @@ void EditorOps::refresh()
     emit propsChanged();
 }
 
-QVariantMap EditorOps::elementProps(const Slide::Element &se) const
+QVariantMap EditorOps::elementProps(const Slide::Element &se)
 {
     const GE &e = se.element();
     QRectF r = rectOf(e);

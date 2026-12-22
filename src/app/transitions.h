@@ -8,6 +8,7 @@
 // {type, name, duration (s), direction, color (fade)}. Types: see kTypes in transitions.cpp.
 // direction: left right up down topLeft topRight bottomLeft bottomRight (movement direction).
 // Hierarchy: slide transition > presentation transition > global slide transition; media: global.
+// Props, messages and Bible slides have one of their own each and never follow the global ones.
 class Transitions : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -40,6 +41,10 @@ public:
     static void fromMap(const QVariantMap &m, rv::data::Transition *t);
     static QVariantMap make(const QString &type, double duration, const QString &direction = {});
     static QVariantMap normalized(const QVariantMap &t);   // known type, sane duration, colour for "fade"
+    // the ones that do not follow a global transition
+    static void setOwn(rv::data::Transition *t, const QVariantMap &m);       // {} = back to Dissolve 0.5 s
+    static void setOwnDuration(rv::data::Transition *t, double seconds);     // keeps the effect; a Cut becomes a Dissolve
+    static void upgradeOwn(rv::data::Transition *t, double seconds);         // only a duration was stored: that was a Dissolve
 
 signals:
     void changed();

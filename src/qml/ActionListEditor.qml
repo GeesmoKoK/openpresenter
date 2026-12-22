@@ -29,7 +29,7 @@ Item {
     function move(i, d) { const list = actions.slice(); const j = i + d; if (j < 0 || j >= list.length) return; const t = list[i]; list[i] = list[j]; list[j] = t; current = j; commit(list) }
 
     component Combo: ShowControlsCombo { implicitHeight: 22; font.pixelSize: Theme.small; Layout.fillWidth: true }
-    component Lbl: Text { color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 90 }
+    component Lbl: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 90 }
     // picker over a list of {uuid, name} objects
     component Picker: Combo {
         property var items: []
@@ -60,7 +60,7 @@ Item {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 4
                         ShowControlsCheck { checked: modelData.enabled; onToggled: { root.current = index; root.set("enabled", checked) } }
-                        Text { Layout.fillWidth: true; text: Actions.describe(modelData); color: modelData.enabled ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: Actions.describe(modelData); color: modelData.enabled ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.small; elide: Text.ElideRight }
                         Text { visible: modelData.delay > 0; text: modelData.delay + "s"; color: Theme.textDim; font.pixelSize: Theme.tiny }
                     }
                     MouseArea { anchors.fill: parent; anchors.leftMargin: 28; onClicked: root.current = index }

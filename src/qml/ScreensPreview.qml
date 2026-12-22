@@ -30,7 +30,7 @@ ColumnLayout {
         background: Rectangle { radius: 4; color: picker.hovered ? Theme.controlHover : Theme.control }
         contentItem: RowLayout {
             Icon { Layout.leftMargin: 6; name: root.stage ? "stage" : "audience"; size: 14; color: Theme.textDim }
-            Text { Layout.fillWidth: true; text: root.cur.name || qsTr("No Screen"); color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
+            Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: root.cur.name || qsTr("No Screen"); color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
             Icon { Layout.rightMargin: 4; name: "chevron"; size: 12; color: Theme.textDim }
         }
         onClicked: menu.popup(0, height)

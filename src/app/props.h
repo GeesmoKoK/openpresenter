@@ -21,6 +21,7 @@ class Props : public QObject {
     Q_PROPERTY(bool anyActive READ anyActive NOTIFY activeChanged)
     Q_PROPERTY(QString renderPath READ renderPath CONSTANT)
     Q_PROPERTY(double transitionDuration READ transitionDuration WRITE setTransitionDuration NOTIFY propsChanged)
+    Q_PROPERTY(QVariantMap transition READ transition WRITE setTransition NOTIFY propsChanged)   // see Transitions; {} = default
 public:
     static Props *instance();
     static Props *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
@@ -33,8 +34,10 @@ public:
     QVariantList activeIndices() const;
     bool anyActive() const { return !m_active.isEmpty(); }
     QString renderPath() const;
-    double transitionDuration() const { return m_doc.transition().duration(); }
+    double transitionDuration() const { return transition().value("duration").toDouble(); }
     void setTransitionDuration(double d);
+    QVariantMap transition() const;
+    void setTransition(const QVariantMap &t);
 
     Q_INVOKABLE QString add(const QString &name = {});
     Q_INVOKABLE void remove(const QString &uuid);

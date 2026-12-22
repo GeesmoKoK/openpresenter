@@ -36,7 +36,7 @@ AbstractButton {
                          onMoved: Transitions.setGlobal(b.which, Object.assign({}, b.t, { type: b.t.type === "cut" ? "dissolve" : b.t.type, duration: value })) }
                 Text { text: dur.value.toFixed(1) + "s"; color: Theme.text; font.pixelSize: Theme.small }
             }
-            Text { visible: b.t.type !== "cut" && b.t.type !== "dissolve"; text: Transitions.label(b.t); color: Theme.live; font.pixelSize: Theme.small }
+            Text { visible: b.t.type !== "cut" && b.t.type !== "dissolve"; textFormat: Text.PlainText; text: Transitions.label(b.t); color: Theme.live; font.pixelSize: Theme.small }
             Button { Layout.fillWidth: true; text: qsTr("Advanced…"); onClicked: { pop.close(); Screens.openWindow("transitions:" + b.which) } }
         }
     }

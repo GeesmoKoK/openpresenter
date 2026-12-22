@@ -60,10 +60,10 @@ ShowControlsWindow {
                 readonly property bool recording: win.editing === modelData.kind + modelData.id
                 width: list.width; height: 26
                 color: recording ? Theme.highlight : index % 2 ? Theme.panel : Theme.panelAlt
-                Text { x: 8; width: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.name; color: Theme.text; elide: Text.ElideRight; font.pixelSize: Theme.body }
+                Text { x: 8; width: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.modelData.name; color: Theme.text; elide: Text.ElideRight; font.pixelSize: Theme.body }
                 Text {
                     x: parent.width * 0.65; width: parent.width * 0.35 - 30; anchors.verticalCenter: parent.verticalCenter
-                    text: row.recording ? (win.recorded || qsTr("Press keys…")) : row.modelData.seq
+                    textFormat: Text.PlainText; text: row.recording ? (win.recorded || qsTr("Press keys…")) : row.modelData.seq
                     color: row.recording ? Theme.select : row.modelData.conflict ? Theme.warn : row.modelData.custom ? Theme.live : Theme.textDim; font.pixelSize: Theme.body
                 }
                 MouseArea { anchors.fill: parent; onDoubleClicked: { win.recorded = row.modelData.seq; win.editing = row.modelData.kind + row.modelData.id; recorder.forceActiveFocus() } }

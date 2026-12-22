@@ -59,10 +59,10 @@ Popup {
                 Column {
                     id: col
                     anchors.left: ic.right; anchors.leftMargin: 8; anchors.right: lib.left; y: 5
-                    Text { text: modelData.name; color: "white"; font.pixelSize: Theme.body; font.bold: modelData.nameMatch; elide: Text.ElideRight; width: parent.width }
-                    Text { visible: !!modelData.snippet; text: modelData.snippet || ""; color: Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight; width: parent.width }
+                    Text { textFormat: Text.PlainText; text: modelData.name; color: "white"; font.pixelSize: Theme.body; font.bold: modelData.nameMatch; elide: Text.ElideRight; width: parent.width }
+                    Text { visible: !!modelData.snippet; textFormat: Text.PlainText; text: modelData.snippet || ""; color: Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight; width: parent.width }
                 }
-                Text { id: lib; anchors.right: parent.right; anchors.rightMargin: 8; y: 6; text: modelData.library; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                Text { id: lib; anchors.right: parent.right; anchors.rightMargin: 8; y: 6; textFormat: Text.PlainText; text: modelData.library; color: Theme.textDim; font.pixelSize: Theme.tiny }
                 MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true
                             onClicked: list.currentIndex = index
                             onDoubleClicked: root.openCurrent(false) }

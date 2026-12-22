@@ -26,7 +26,7 @@ Dialog {
                 else if (e.key === Qt.Key_Backspace || e.key === Qt.Key_Delete) dlg.key = ""
                 else dlg.key = KeyMap.hotKeyOf(e.key, e.modifiers) || dlg.key
             }
-            Text { anchors.centerIn: parent; text: dlg.key || qsTr("None"); color: Theme.text; font.pixelSize: 16; font.bold: true }
+            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: dlg.key || qsTr("None"); color: Theme.text; font.pixelSize: 16; font.bold: true }
         }
         Label { width: 280; wrapMode: Text.Wrap; color: Theme.textDim; font.pixelSize: Theme.small; text: qsTr("Press a letter, digit or function key. Backspace removes it.") }
     }

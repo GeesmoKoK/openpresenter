@@ -26,7 +26,7 @@ ScreensToolWindow {
     Shortcut { sequence: "Esc"; onActivated: win.close() }
 
     // ---- option rows bound to a Prefs key
-    component Section: Label { color: Theme.textDim; font.pixelSize: Theme.small; font.bold: true; topPadding: 10 }
+    component Section: Label { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.small; font.bold: true; topPadding: 10 }
     component Check: CheckBox {
         property string key; property bool def: false
         checked: { if (win.prefsRev < 0) return false; return Prefs.value(key, def) === true || Prefs.value(key, def) === "true" }
@@ -157,10 +157,10 @@ ScreensToolWindow {
                 Section { text: qsTr("STORAGE") }
                 RowLayout {
                     Label { text: qsTr("Workspace folder"); color: Theme.text; Layout.preferredWidth: 200 }
-                    Label { text: App.proRoot; color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
+                    Label { textFormat: Text.PlainText; text: App.proRoot; color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
                     Button { text: qsTr("Change…"); onClicked: { folderDlg.apply = p => App.proRoot = p; folderDlg.open() } }
                 }
-                Label { text: qsTr("Libraries: %1").arg(App.libraries.join(", ")); color: Theme.textDim }
+                Label { textFormat: Text.PlainText; text: qsTr("Libraries: %1").arg(App.libraries.join(", ")); color: Theme.textDim }
                 Section { text: qsTr("MEDIA") }
                 Check { key: "media/manage"; def: true; text: qsTr("Manage Media Automatically (copy into the workspace)") }
                 RowLayout {
@@ -171,7 +171,7 @@ ScreensToolWindow {
                 Repeater {
                     model: DocStore.mediaDirs
                     RowLayout {
-                        Label { text: modelData; color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 400 }
+                        Label { textFormat: Text.PlainText; text: modelData; color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 400 }
                         ToolButton { text: "✕"; onClicked: { const d = DocStore.mediaDirs.slice(); d.splice(index, 1); DocStore.mediaDirs = d; Prefs.setValue("media/searchPaths", d) } }
                     }
                 }
@@ -204,7 +204,7 @@ ScreensToolWindow {
                 Label {
                     objectName: "networkState"
                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: NetworkApi.error ? Theme.err : Theme.textDim; font.pixelSize: Theme.small
-                    text: NetworkApi.error ? qsTr("Not running: %1").arg(NetworkApi.error)
+                    textFormat: Text.PlainText; text: NetworkApi.error ? qsTr("Not running: %1").arg(NetworkApi.error)
                         : !NetworkApi.running ? qsTr("Off.")
                         : NetworkApi.lan ? qsTr("On at %1 for this network. The password and the traffic are not encrypted: use it only on a network you trust.").arg(NetworkApi.url)
                         : qsTr("On at %1, only from this computer.").arg(NetworkApi.url)
@@ -215,7 +215,7 @@ ScreensToolWindow {
                 Check { key: "sync/enabled"; text: qsTr("Sync with a shared folder when OpenPresenter starts") }
                 RowLayout {
                     Label { text: qsTr("Sync folder"); color: Theme.text; Layout.preferredWidth: 200 }
-                    Label { id: syncFolder; text: Prefs.value("sync/folder", qsTr("None")); color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
+                    Label { id: syncFolder; textFormat: Text.PlainText; text: Prefs.value("sync/folder", qsTr("None")); color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
                     Button { text: qsTr("Choose…"); onClicked: { folderDlg.apply = p => { Prefs.setValue("sync/folder", p); syncFolder.text = p }; folderDlg.open() } }
                 }
                 Choice { key: "sync/direction"; text: qsTr("Direction"); options: ["both", "up", "down"] }
@@ -282,7 +282,7 @@ ScreensToolWindow {
                 ScrollBar.vertical: ScrollBar {}
                 delegate: CheckBox {
                     width: ListView.view.width - 12
-                    text: modelData.name + "   (" + modelData.size + ")"
+                    text: Theme.plain(modelData.name) + "   (" + modelData.size + ")"
                     checked: !cleanUp.skip[modelData.path]
                     onToggled: { const s = Object.assign({}, cleanUp.skip); s[modelData.path] = !checked; cleanUp.skip = s }
                 }

@@ -16,5 +16,5 @@ CheckBox {
         border.color: c.activeFocus ? Theme.text : Theme.controlPressed
         Icon { anchors.centerIn: parent; visible: c.checked; name: "check"; size: 11; stroke: 3; color: "white" }
     }
-    contentItem: Text { leftPadding: 14 + (c.text ? c.spacing : 0); text: c.text; font: c.font; color: c.enabled ? Theme.text : Theme.textDisabled; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+    contentItem: Text { leftPadding: 14 + (c.text ? c.spacing : 0); textFormat: Text.PlainText; text: c.text; font: c.font; color: c.enabled ? Theme.text : Theme.textDisabled; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
 }

@@ -45,12 +45,12 @@ Dialog {
                 required property var modelData
                 spacing: 0
                 RadioButton {
-                    text: modelData.name
+                    text: Theme.plain(modelData.name)
                     enabled: modelData.enabled
                     checked: modelData.enabled && dlg.device === modelData.id
                     onClicked: { dlg.device = modelData.id; dlg.deviceName = modelData.name }
                 }
-                Text { visible: !modelData.enabled; Layout.leftMargin: 34; text: modelData.reason || ""; color: Theme.textDisabled; font.pixelSize: Theme.tiny }
+                Text { visible: !modelData.enabled; Layout.leftMargin: 34; textFormat: Text.PlainText; text: modelData.reason || ""; color: Theme.textDisabled; font.pixelSize: Theme.tiny }
             }
         }
     }

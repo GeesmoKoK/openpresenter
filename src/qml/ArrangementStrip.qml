@@ -86,7 +86,7 @@ Rectangle {
             implicitHeight: 28
             id: arrButton
             objectName: "arrangementBox"
-            text: root.arrangementName + "  ▾"
+            text: Theme.plain(root.arrangementName).replace(/&/g, "&&") + "  ▾"
             implicitWidth: 150
             onClicked: arrMenu.popup(arrButton, 0, arrButton.height)
         }

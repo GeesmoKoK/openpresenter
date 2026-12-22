@@ -33,7 +33,7 @@ ScreensToolWindow {
                     delegate: Rectangle {
                         width: ListView.view.width; height: 26; radius: 4
                         color: win.sel === modelData.uuid ? Theme.select : "transparent"
-                        Text { anchors.verticalCenter: parent.verticalCenter; x: 8; text: modelData.name; color: Theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; x: 8; textFormat: Text.PlainText; text: modelData.name; color: Theme.text }
                         MouseArea { anchors.fill: parent; onClicked: win.sel = modelData.uuid }
                     }
                 }

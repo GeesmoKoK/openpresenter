@@ -35,4 +35,8 @@ QtObject {
     readonly property int headerHeight: 34
     readonly property int footerHeight: 30
     readonly property int radius: 5
+
+    // Names in buttons, check boxes and dialog titles, whose style has no textFormat to set: an invisible word joiner
+    // after "<" and "&" keeps them from being taken for HTML. In a Button also double the "&" (it marks a mnemonic).
+    function plain(s) { return String(s).replace(/[<&]/g, "$&\u2060") }
 }

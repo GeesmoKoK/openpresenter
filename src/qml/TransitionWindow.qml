@@ -5,18 +5,20 @@ import QtQuick.Layouts
 import OpenPresenter
 
 // Advanced Transitions window (SPEC §3.7). which: "slide" | "media" (globals) | "presentation" | "cue" (uses path/cue)
-// | "custom" (edits `value`, {} = follow the global one, and reports it with picked()).
+// | "custom" (edits `value`, {} = follow the global one, and reports it with picked())
+// | "props" | "messages" | "bible" (each has one of its own that does not follow the global one).
 ScreensToolWindow {
     id: win
     width: 720; height: 480
-    title: which === "custom" ? qsTr("Cue Transition") : qsTr("Transitions")
+    title: which === "custom" ? qsTr("Cue Transition") : which === "props" ? qsTr("Props Transition") : which === "messages" ? qsTr("Messages Transition") : which === "bible" ? qsTr("Bible Transition") : qsTr("Transitions")
+    readonly property var owner: which === "props" ? Props : which === "messages" ? Messages : which === "bible" ? Bibles : null
     property string which: "slide"
     property string path
     property int cue: -1
     property var value: ({})
     signal picked(var transition)
     readonly property var current: { if (Transitions.revision < 0) return undefined
-        return which === "custom" ? (value.type ? value : Transitions.media) : which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
+        return owner ? owner.transition : which === "custom" ? (value.type ? value : Transitions.media) : which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
              : which === "presentation" ? (Transitions.presentationTransition(path).type ? Transitions.presentationTransition(path) : Transitions.slide)
              : (Transitions.slideTransition(path, cue).type ? Transitions.slideTransition(path, cue) : Transitions.forSlide(path, cue)) }
     property var draft: current
@@ -28,7 +30,8 @@ ScreensToolWindow {
     readonly property bool directional: (Transitions.types.find(t => t.type === draft.type) || {}).directional === true
     function commit(t) {
         draft = t
-        if (which === "slide" || which === "media") Transitions.setGlobal(which, t)
+        if (owner) owner.transition = t
+        else if (which === "slide" || which === "media") Transitions.setGlobal(which, t)
         else if (which === "custom") { value = t; picked(t) }
         else if (which === "presentation") Transitions.setPresentationTransition(path, t)
         else Transitions.setSlideTransition(path, cue, t)
@@ -42,7 +45,7 @@ ScreensToolWindow {
             Layout.preferredWidth: 220; Layout.fillHeight: true; Layout.margins: 6
             RowLayout {
                 Button { text: qsTr("Default"); enabled: win.which !== "slide" && win.which !== "media"; implicitHeight: 24
-                         onClicked: win.which === "custom" ? (win.value = {}, win.picked({})) : win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : Transitions.setSlideTransition(win.path, win.cue, ({})) }
+                         onClicked: win.owner ? win.owner.transition = {} : win.which === "custom" ? (win.value = {}, win.picked({})) : win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : Transitions.setSlideTransition(win.path, win.cue, ({})) }
                 ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.categories; onActivated: (i) => win.category = win.categories[i] }
             }
             ListView {
@@ -54,8 +57,8 @@ ScreensToolWindow {
                     color: win.draft.type === modelData.type ? Theme.select : "transparent"
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                        Text { Layout.fillWidth: true; text: modelData.name; color: Theme.text }
-                        Text { text: modelData.category; color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text }
+                        Text { textFormat: Text.PlainText; text: modelData.category; color: Theme.textDim; font.pixelSize: Theme.tiny }
                     }
                     MouseArea { anchors.fill: parent; onClicked: win.commit(modelData.favorite ? modelData : Object.assign({}, win.draft, { type: modelData.type, name: modelData.name, duration: win.draft.duration || 0.5 })) }
                 }
@@ -75,7 +78,7 @@ ScreensToolWindow {
                 delegate: Rectangle {
                     property var content
                     color: content === "A" ? "#2F5D8A" : "#8A3F2F"
-                    Text { anchors.centerIn: parent; text: parent.content || ""; color: "white"; font.pixelSize: 64; font.bold: true }
+                    Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.content || ""; color: "white"; font.pixelSize: 64; font.bold: true }
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -83,7 +86,7 @@ ScreensToolWindow {
                     onPositionChanged: (m) => { if (pressed) prev.progress = Math.max(0, Math.min(1, m.x / width)) }
                 }
             }
-            Text { text: Transitions.label(win.draft); color: Theme.text; font.bold: true }
+            Text { textFormat: Text.PlainText; text: Transitions.label(win.draft); color: Theme.text; font.bold: true }
             ScreensField {
                 label: qsTr("Duration")
                 Slider { id: d; Layout.fillWidth: true; from: 0.1; to: 5; stepSize: 0.1; enabled: win.draft.type !== "cut"; value: win.draft.duration || 0.5

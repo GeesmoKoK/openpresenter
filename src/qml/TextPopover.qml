@@ -27,7 +27,7 @@ Popup {
         return n
     }
 
-    component Lbl: Text { color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 58 }
+    component Lbl: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 58 }
     component Toggle: Button {
         id: tg
         property string key

@@ -18,9 +18,11 @@ Rectangle {
             readonly property real k: view.contentRect.width / 1920
             x: view.contentRect.x + modelData.x * k; y: view.contentRect.y + modelData.y * k
             width: modelData.w * k; height: modelData.h * k
+            visible: !modelData.hidden; opacity: modelData.opacity; rotation: modelData.rotation
             readonly property string target: modelData.screen || Screens.firstScreen("audience")
             readonly property bool targetStage: { if (Screens.revision < 0) return undefined; return Screens.screen(target).type === "stage" }
             LayerStack { anchors.fill: parent; visible: !parent.targetStage; screenUuid: parent.target; preview: true }
+            Rectangle { z: 1; visible: modelData.border > 0; anchors.fill: parent; anchors.margins: -border.width / 2; color: "transparent"; border.color: modelData.borderColor; border.width: Math.max(1, modelData.border * parent.k) }
             StageView { anchors.fill: parent; visible: parent.targetStage && parent.target !== root.screenUuid; layout: StageLayouts.layoutFor(parent.target) }
         }
     }

@@ -47,12 +47,12 @@ Item {
                         MenuItem { text: qsTr("Delete Collection"); onTriggered: Props.removeCollection(Props.currentCollection) }
                     }
                 }
-                Icon { name: "transition"; size: 13; color: Theme.media }
+                ShowControlsButton { objectName: "propsTransitionButton"; iconName: "transition"; iconSize: 13; tint: Theme.media; ToolTip.text: qsTr("Props Transition: ") + Transitions.label(Props.transition); onClicked: Screens.openWindow("transitions:props") }
                 ShowControlsSpin {
                     objectName: "propsTransition"
                     value: Math.round(Props.transitionDuration * 10)
                     onValueModified: Props.transitionDuration = value / 10
-                    ToolTip.visible: hovered; ToolTip.text: qsTr("Props transition (dissolve)")
+                    ToolTip.visible: hovered; ToolTip.text: qsTr("Props transition duration")
                 }
             }
         }
@@ -81,7 +81,7 @@ Item {
                 }
                 Text {
                     anchors.top: thumb.bottom; anchors.topMargin: 2; width: parent.width; horizontalAlignment: Text.AlignHCenter
-                    text: tile.modelData.name; color: tile.modelData.active ? Theme.live : Theme.text; font.pixelSize: Theme.tiny; elide: Text.ElideRight
+                    textFormat: Text.PlainText; text: tile.modelData.name; color: tile.modelData.active ? Theme.live : Theme.text; font.pixelSize: Theme.tiny; elide: Text.ElideRight
                 }
                 MouseArea {
                     anchors.fill: parent

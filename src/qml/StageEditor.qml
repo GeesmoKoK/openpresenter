@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import OpenPresenter
 
 // Stage Editor (More ▸ Stage Editor / Screens ▸ Edit Layouts…, Ctrl+4; SPEC §4.10).
@@ -16,6 +17,24 @@ ScreensToolWindow {
     readonly property var timers: { try { return Timers.list } catch (e) { return [] } }
     readonly property var screens: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("audience").concat(Screens.screensOfType("stage")) }
     function set(k, v) { StageLayouts.setElement(win.sel, win.elIdx, k, v) }
+    // what the shared Text and Shape tabs work on (see EditorInspector.ed)
+    QtObject {
+        id: stageObject
+        readonly property var props: { if (StageLayouts.revision < 0) return undefined; return StageLayouts.elementProps(win.sel, win.elIdx) }
+        readonly property var elements: win.els
+        readonly property int editingIndex: -1
+        function setProp(k, v) { StageLayouts.setElementProp(win.sel, win.elIdx, k, v) }
+    }
+    FileDialog {
+        id: mediaDialog
+        title: qsTr("Choose Media")
+        nameFilters: [qsTr("Media (*.png *.jpg *.jpeg *.gif *.bmp *.tif *.tiff *.webp *.heic *.mp4 *.mov *.m4v *.avi *.mkv *.webm)"), qsTr("All files (*)")]
+        onAccepted: stageObject.setProp("media.file", selectedFile.toString())
+    }
+    Connections {   // the layout on show may go with an undo
+        target: StageLayouts
+        function onChanged() { if (!StageLayouts.layouts.some(l => l.uuid === win.sel)) win.sel = StageLayouts.layouts.length ? StageLayouts.layouts[0].uuid : "" }
+    }
     onSelChanged: elIdx = 0   // same as the initial value: sel is first evaluated inside the el binding
 
     Shortcut { sequences: [StandardKey.Delete, "Backspace"]; enabled: win.active && win.elIdx >= 0 && !(win.activeFocusItem && win.activeFocusItem.hasOwnProperty("cursorPosition")); onActivated: { StageLayouts.removeElement(win.sel, win.elIdx); win.elIdx = -1 } }
@@ -47,6 +66,11 @@ ScreensToolWindow {
     RowLayout {
         anchors.fill: parent
         spacing: 0
+        focus: true
+        // not a Shortcut: the Undo of the main menu would take the key
+        function undoKey(e) { return e.matches(StandardKey.Undo) ? "undo" : e.matches(StandardKey.Redo) || (e.key === Qt.Key_Y && e.modifiers === Qt.ControlModifier) ? "redo" : "" }
+        Keys.onShortcutOverride: (e) => { if (undoKey(e)) e.accepted = true }
+        Keys.onPressed: (e) => { const c = undoKey(e); if (c) { StageLayouts[c](); e.accepted = true } }
         // ---------------------------------------------------------------- layouts
         Rectangle {
             Layout.preferredWidth: 220; Layout.fillHeight: true; color: Theme.panelAlt
@@ -64,10 +88,10 @@ ScreensToolWindow {
                         width: ListView.view.width; height: 92; radius: 4
                         color: win.sel === modelData.uuid ? Theme.select : "transparent"
                         StageView { x: 6; y: 6; width: 112; height: 63; layout: modelData.uuid }
-                        Text { x: 126; y: 8; width: parent.width - 132; text: modelData.name; color: Theme.text; wrapMode: Text.Wrap; font.pixelSize: Theme.small }
+                        Text { x: 126; y: 8; width: parent.width - 132; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; wrapMode: Text.Wrap; font.pixelSize: Theme.small }
                         Text {
                             x: 6; y: 72; width: parent.width - 12; elide: Text.ElideRight; color: win.sel === modelData.uuid ? "#DDE" : Theme.textDim; font.pixelSize: Theme.tiny
-                            text: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage").filter(s => StageLayouts.layoutFor(s.uuid) === modelData.uuid).map(s => s.name).join(", ") }
+                            textFormat: Text.PlainText; text: { if (Screens.revision < 0) return undefined; return Screens.screensOfType("stage").filter(s => StageLayouts.layoutFor(s.uuid) === modelData.uuid).map(s => s.name).join(", ") }
                         }
                         MouseArea {
                             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -101,6 +125,8 @@ ScreensToolWindow {
                     ToolButtonPP { iconName: "trash"; showLabel: false; implicitWidth: 30; implicitHeight: 26; enabled: win.elIdx >= 0; onClicked: { StageLayouts.removeElement(win.sel, win.elIdx); win.elIdx = -1 } ToolTip.text: qsTr("Delete Object") }
                     Button { implicitHeight: 26; text: qsTr("Bring to Front"); enabled: win.elIdx >= 0; onClicked: { StageLayouts.raiseElement(win.sel, win.elIdx, true); win.elIdx = win.els.length - 1 } }
                     Button { implicitHeight: 26; text: qsTr("Send to Back"); enabled: win.elIdx >= 0; onClicked: { StageLayouts.raiseElement(win.sel, win.elIdx, false); win.elIdx = 0 } }
+                    ToolButtonPP { objectName: "stageUndo"; iconName: "undo"; showLabel: false; implicitWidth: 30; implicitHeight: 26; enabled: StageLayouts.canUndo; onClicked: StageLayouts.undo(); ToolTip.text: qsTr("Undo") }
+                    ToolButtonPP { iconName: "redo"; showLabel: false; implicitWidth: 30; implicitHeight: 26; enabled: StageLayouts.canRedo; onClicked: StageLayouts.redo(); ToolTip.text: qsTr("Redo") }
                     Item { Layout.fillWidth: true }
                     Text { text: qsTr("Background"); color: Theme.textDim; font.pixelSize: Theme.small }
                     Repeater {
@@ -126,6 +152,7 @@ ScreensToolWindow {
                             property real dx: 0; property real dy: 0; property real dw: 0; property real dh: 0
                             x: (modelData.x + dx) * canvas.k; y: (modelData.y + dy) * canvas.k
                             width: Math.max(8, (modelData.w + dw) * canvas.k); height: Math.max(8, (modelData.h + dh) * canvas.k)
+                            rotation: modelData.rotation
                             color: "transparent"
                             border.color: selected ? Theme.select : moveArea.containsMouse ? "#80FFFFFF" : "#30FFFFFF"
                             border.width: selected ? 2 : 1
@@ -135,11 +162,11 @@ ScreensToolWindow {
                                 property point start
                                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                                 onPressed: (m) => { win.elIdx = index; start = mapToItem(canvas, m.x, m.y) }
-                                onPositionChanged: (m) => { if (!pressed) return; const p = mapToItem(canvas, m.x, m.y); box.dx = (p.x - start.x) / canvas.k; box.dy = (p.y - start.y) / canvas.k }
+                                onPositionChanged: (m) => { if (!pressed || modelData.locked) return; const p = mapToItem(canvas, m.x, m.y); box.dx = (p.x - start.x) / canvas.k; box.dy = (p.y - start.y) / canvas.k }
                                 onReleased: { if (box.dx || box.dy) { const nx = Math.round(modelData.x + box.dx), ny = Math.round(modelData.y + box.dy); box.dx = 0; box.dy = 0; StageLayouts.setElement(win.sel, index, "x", nx); StageLayouts.setElement(win.sel, index, "y", ny) } }
                             }
                             Rectangle {
-                                visible: box.selected
+                                visible: box.selected && !modelData.locked
                                 width: 10; height: 10; color: Theme.select
                                 anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: -5
                                 MouseArea {
@@ -169,38 +196,15 @@ ScreensToolWindow {
         Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
 
         // ---------------------------------------------------------------- inspector
-        ScrollView {
-            Layout.preferredWidth: 300; Layout.fillHeight: true
-            contentWidth: availableWidth
+        ColumnLayout {
+            Layout.preferredWidth: 300; Layout.maximumWidth: 300; Layout.fillHeight: true
+            spacing: 0
             ColumnLayout {
-                width: parent.width - 20; x: 10; y: 10
+                Layout.fillWidth: true; Layout.margins: 10
                 spacing: 6
                 visible: win.el !== null
-                Text { text: win.el ? (StageLayouts.objectKinds.find(k => k.kind === win.el.kind) || { name: win.el.kind }).name : ""; color: Theme.text; font.bold: true }
-                ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.el ? win.el.name : ""; onEditingFinished: win.set("name", text) } }
-                ScreensField { label: qsTr("Position"); ScreensNumber { value: win.el ? win.el.x : 0; onCommitted: (v) => win.set("x", v) } ScreensNumber { value: win.el ? win.el.y : 0; onCommitted: (v) => win.set("y", v) } }
-                ScreensField { label: qsTr("Size"); ScreensNumber { value: win.el ? win.el.w : 0; from: 10; onCommitted: (v) => win.set("w", v) } ScreensNumber { value: win.el ? win.el.h : 0; from: 10; onCommitted: (v) => win.set("h", v) } }
-                Text { text: qsTr("TEXT"); visible: win.el && win.el.hasText; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 6 }
+                Text { objectName: "stageKind"; text: win.el ? (StageLayouts.objectKinds.find(k => k.kind === win.el.kind) || { name: win.el.kind }).name : ""; textFormat: Text.PlainText; color: Theme.text; font.bold: true }
                 ScreensField { visible: win.el && win.el.kind === "text"; label: qsTr("Content"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.el ? win.el.text || "" : ""; onEditingFinished: win.set("text", text) } }
-                ScreensField { visible: win.el && win.el.hasText; label: qsTr("Font Size"); ScreensNumber { value: win.el ? win.el.fontSize || 60 : 60; from: 4; to: 1000; onCommitted: (v) => win.set("fontSize", v) } }
-                ScreensField {
-                    visible: win.el && win.el.hasText; label: qsTr("Color")
-                    Repeater { model: ["#FFFFFF", "#A0A0A6", "#F5A623", "#FFCC00", "#34C759", "#3D8EF7", "#FF3B30"]
-                        Rectangle { width: 18; height: 18; radius: 3; color: modelData; border.color: win.el && Qt.colorEqual(win.el.color, modelData) ? Theme.select : "transparent"; border.width: 2
-                                    MouseArea { anchors.fill: parent; onClicked: win.set("color", modelData) } } }
-                }
-                ScreensField {
-                    visible: win.el && win.el.hasText; label: qsTr("Alignment")
-                    Repeater { model: [["left", qsTr("Left")], ["center", qsTr("Center")], ["right", qsTr("Right")]]; Button { text: modelData[1]; Layout.fillWidth: true; implicitWidth: 50; implicitHeight: 24; font.pixelSize: Theme.small; onClicked: win.set("align", modelData[0]) } }
-                }
-                Text { text: qsTr("FILL"); color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 6 }
-                ScreensField {
-                    label: qsTr("Background")
-                    CheckBox { checked: win.el ? win.el.fillEnabled : false; onToggled: win.set("fillEnabled", checked) }
-                    Repeater { model: ["#000000", "#303035", "#3D8EF7", "#B00020", "#14532D"]
-                        Rectangle { width: 18; height: 18; radius: 3; color: modelData; border.color: Theme.textDisabled
-                                    MouseArea { anchors.fill: parent; onClicked: { win.set("fill", modelData); win.set("fillEnabled", true) } } } }
-                }
                 // data-link options
                 Text { text: qsTr("OPTIONS"); visible: opts.visible; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 6 }
                 ColumnLayout {
@@ -231,6 +235,15 @@ ScreensToolWindow {
                     }
                 }
             }
+            EditorInspector {
+                objectName: "stageInspector"
+                Layout.fillWidth: true; Layout.fillHeight: true
+                visible: win.el !== null
+                stage: true
+                ed: stageObject
+                onOpenMediaFile: mediaDialog.open()
+            }
+            Item { visible: win.el === null; Layout.fillHeight: true }
         }
     }
 }

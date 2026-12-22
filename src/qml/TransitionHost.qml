@@ -15,6 +15,10 @@ Item {
     property var shown: null
     property var active: ({ type: "cut", duration: 0, direction: "" })
     property bool keepOld: false           // the Transitions window scrubs back and forth after the end
+    property bool instantStart: false      // content that is there from the beginning does not play
+    property var prior: null               // what "shown" replaced
+    readonly property bool arriving: prior === null      // nothing before it: effects that uncover it have to bring it in
+    readonly property bool leaving: shown === null       // nothing after it: effects that cover it have to take it away
     readonly property int shaderMode: ["", "blur", "ripple", "mosaic", "pageCurl", "swap", "doorway", "lightLeak"].indexOf(active.type || "-")
     clip: true
 
@@ -48,9 +52,10 @@ Item {
         anchors.fill: parent
         visible: host.bending
         z: 3
-        readonly property var from: host.front === 0 ? tex1 : tex0
-        readonly property var to: host.front === 0 ? tex0 : tex1
-        readonly property real progress: host.progress
+        readonly property bool uncurl: host.active.type === "pageCurl" && host.arriving   // the new page is laid down
+        readonly property var from: (host.front === 0) !== uncurl ? tex1 : tex0
+        readonly property var to: (host.front === 0) !== uncurl ? tex0 : tex1
+        readonly property real progress: uncurl ? 1 - host.progress : host.progress
         readonly property real mode: host.shaderMode
         readonly property real aspect: host.width / Math.max(1, host.height)
         readonly property vector2d dir: { const d = host.vectorOf(host.active.direction || "left"); return Qt.vector2d(d.x, d.y) }
@@ -70,26 +75,31 @@ Item {
 
     property bool ready: false
     onContentChanged: if (ready) swap()
-    Component.onCompleted: { ready = true; swap() }
-    function swap() {
+    Component.onCompleted: { ready = true; swap(instantStart) }
+    function swap(instant) {
         if (identity ? identity(host.content) === identity(host.shown) : same(host.content, host.shown)) {
             if (identity && inSlot) { host.shown = host.content; inSlot.content = host.content }
             return
         }
         const old = host.shown
+        const turnedBack = anim.running && same(host.content, host.prior)
+        host.prior = old
         host.shown = host.content
-        const t = host.resolver ? host.resolver(host.content, old) : host.transition
+        const t = instant ? null : host.resolver ? host.resolver(host.content, old) : host.transition
+        // a dissolve that is turned back half way goes on from where it is
+        const start = turnedBack && host.active.type === "dissolve" && t && t.type === "dissolve" ? 1 - host.progress : 0
         host.active = t || { type: "cut", duration: 0 }
         anim.stop()
         host.front = 1 - host.front
         inSlot.content = host.content
         inSlot.z = 1; outSlot.z = 0
         if (host.active.type === "reveal") { inSlot.z = 0; outSlot.z = 1 }
-        host.progress = 0
-        apply(0)
+        host.progress = start
+        apply(start)
         const ms = Math.max(0, (host.active.duration || 0) * 1000)
         if (host.active.type === "cut" || ms === 0) { host.progress = 1; if (!keepOld) outSlot.content = null; return }
-        anim.duration = ms
+        anim.from = start
+        anim.duration = ms * (1 - start)
         anim.start()
     }
     onProgressChanged: apply(progress)
@@ -98,6 +108,11 @@ Item {
     function vectorOf(d) {
         return { x: d.indexOf("left") >= 0 || d.indexOf("Left") >= 0 ? -1 : (d.indexOf("right") >= 0 || d.indexOf("Right") >= 0 ? 1 : 0),
                  y: d.indexOf("up") >= 0 || d.indexOf("top") >= 0 ? -1 : (d.indexOf("down") >= 0 || d.indexOf("bottom") >= 0 ? 1 : 0) }
+    }
+    // the share k of a slot is visible, growing towards (dx, dy)
+    function wipe(s, k, dx, dy) {
+        if (dx !== 0) { s.cw = host.width * k; s.cx = dx < 0 ? host.width - s.cw : 0 }
+        if (dy !== 0) { s.ch = host.height * k; s.cy = dy < 0 ? host.height - s.ch : 0 }
     }
     function apply(p) {
         const i = inSlot, o = outSlot, W = host.width, H = host.height
@@ -110,13 +125,14 @@ Item {
         case "push": i.tx = -dx * W * (1 - p); i.ty = -dy * H * (1 - p); o.tx = dx * W * p; o.ty = dy * H * p; break
         case "cube": i.tx = -dx * W * (1 - p); i.ty = -dy * H * (1 - p); o.tx = dx * W * p; o.ty = dy * H * p
                      i.rot = (dx || dy) * 35 * (1 - p); o.rot = -(dx || dy) * 35 * p; break
-        case "moveIn": i.tx = -dx * W * (1 - p); i.ty = -dy * H * (1 - p); break
-        case "reveal": o.tx = dx * W * p; o.ty = dy * H * p; break
-        case "wipe":
-            if (dx !== 0) { i.cw = W * p; i.cx = dx < 0 ? W - i.cw : 0 }
-            if (dy !== 0) { i.ch = H * p; i.cy = dy < 0 ? H - i.ch : 0 }
+        case "moveIn":
+            if (host.leaving) { o.tx = dx * W * p; o.ty = dy * H * p } else { i.tx = -dx * W * (1 - p); i.ty = -dy * H * (1 - p) }
             break
-        case "iris": i.cw = W * p; i.ch = H * p; i.cx = (W - i.cw) / 2; i.cy = (H - i.ch) / 2; break
+        case "reveal":
+            if (host.arriving) wipe(i, p, dx, dy); else { o.tx = dx * W * p; o.ty = dy * H * p }
+            break
+        case "wipe": if (host.leaving) wipe(o, 1 - p, -dx, -dy); else wipe(i, p, dx, dy); break
+        case "iris": { const s = host.leaving ? o : i, k = host.leaving ? 1 - p : p; s.cw = W * k; s.ch = H * k; s.cx = (W - s.cw) / 2; s.cy = (H - s.ch) / 2; break }
         case "zoomIn": i.sc = 0.3 + 0.7 * p; i.opacity = p; o.opacity = 1 - p; break
         case "zoomOut": o.sc = 1 + 0.6 * p; o.opacity = 1 - p; i.opacity = p; break
         case "flip":

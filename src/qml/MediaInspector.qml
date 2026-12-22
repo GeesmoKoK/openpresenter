@@ -33,7 +33,7 @@ ScreensToolWindow {
     // the preview has its own decoder, muted: looking at a cue never changes what is on air
     MediaPlayer { id: local; source: win.visible && win.video && win.m.url ? win.m.url : ""; videoOutput: preview }
 
-    component Head: Text { color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; Layout.topMargin: 8 }
+    component Head: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; Layout.topMargin: 8 }
     component Num: ScreensNumber { property string key; property real scale100: 1; Layout.fillWidth: false; implicitWidth: 80; decimals: 2; from: 0; value: win.m[key] || 0; onCommitted: (v) => win.set(key, v) }
     component Tick: CheckBox { property string key; font.pixelSize: Theme.small; checked: win.m[key] === true; onToggled: win.set(key, checked) }
     component Pick: ComboBox { property string key; property var values: []; Layout.fillWidth: true; currentIndex: Math.max(0, values.indexOf(win.m[key])); onActivated: (i) => win.set(key, values[i]) }
@@ -126,7 +126,7 @@ ScreensToolWindow {
                                     [qsTr("Audio"), win.video ? (win.info.audio ? qsTr("Yes") : qsTr("No")) : ""], [qsTr("Size"), win.info.size > 0 ? (win.info.size / 1048576).toFixed(1) + " MB" : ""]].filter(r => !!r[1])
                             ScreensField { label: modelData[0]; Text { text: modelData[1]; color: Theme.text; font.pixelSize: Theme.small } }
                         }
-                        ScreensField { label: qsTr("File"); Text { Layout.fillWidth: true; text: win.m.file || qsTr("Not found"); color: win.m.file ? Theme.text : Theme.err; font.pixelSize: Theme.small; wrapMode: Text.WrapAnywhere } }
+                        ScreensField { label: qsTr("File"); Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: win.m.file || qsTr("Not found"); color: win.m.file ? Theme.text : Theme.err; font.pixelSize: Theme.small; wrapMode: Text.WrapAnywhere } }
                     }
 
                     ColumnLayout {   // Properties
@@ -209,8 +209,8 @@ ScreensToolWindow {
                     ColumnLayout {   // Transition
                         readonly property var t: win.m.transition || ({})
                         id: tr
-                        RadioButton { text: qsTr("Global media transition (%1)").arg(Transitions.label(Transitions.media)); checked: !tr.t.type; onClicked: win.set("transition", ({})) }
-                        RadioButton { text: tr.t.type ? qsTr("This cue: %1").arg(Transitions.label(tr.t)) : qsTr("This cue's own"); checked: !!tr.t.type; onClicked: if (!tr.t.type) win.set("transition", Transitions.media) }
+                        RadioButton { text: qsTr("Global media transition (%1)").arg(Theme.plain(Transitions.label(Transitions.media))); checked: !tr.t.type; onClicked: win.set("transition", ({})) }
+                        RadioButton { text: tr.t.type ? qsTr("This cue: %1").arg(Theme.plain(Transitions.label(tr.t))) : qsTr("This cue's own"); checked: !!tr.t.type; onClicked: if (!tr.t.type) win.set("transition", Transitions.media) }
                         Button { text: qsTr("Choose Transition…"); implicitHeight: 26; onClicked: { picker.value = tr.t; picker.show(); picker.raise() } }
                     }
 
@@ -233,7 +233,7 @@ ScreensToolWindow {
                                     anchors.fill: parent; anchors.margins: 4; spacing: 0
                                     RowLayout {
                                         CheckBox { checked: e.enabled === true; onToggled: fxPage.put(index, "enabled", checked) }
-                                        Text { Layout.fillWidth: true; text: e.name + (e.mode ? "" : qsTr("  (from another program: kept, not drawn)")); color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                                        Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: e.name + (e.mode ? "" : qsTr("  (from another program: kept, not drawn)")); color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
                                         ToolButtonPP { iconName: "chevron"; rotation: 180; showLabel: false; implicitWidth: 22; implicitHeight: 20; enabled: index > 0
                                                        onClicked: { const l = fxPage.list.slice(); l.splice(index - 1, 0, l.splice(index, 1)[0]); win.set("effects", l) } }
                                         ToolButtonPP { iconName: "x"; showLabel: false; implicitWidth: 22; implicitHeight: 20; onClicked: { const l = fxPage.list.slice(); l.splice(index, 1); win.set("effects", l) } }

@@ -13,6 +13,8 @@
 #include "schedule.h"
 #include "midi.h"
 #include "timers.h"
+#include "transitions.h"
+#include <google/protobuf/util/message_differencer.h>
 #include "prodoc.h"
 
 using TFmt = rv::data::Timer::Format;
@@ -21,6 +23,58 @@ using TCfg = rv::data::Timer::Configuration;
 class TestControls : public QObject {
     Q_OBJECT
 private slots:
+    void initTestCase()
+    {   // as saved before props and messages had an effect: only the seconds of a dissolve
+        rv::data::PropDocument d;
+        d.mutable_transition()->set_duration(1.7);
+        ctl::save("Props", d);
+        QSettings().setValue("messages/transition", 1.2);
+    }
+
+    void ownTransitions()
+    {
+        auto *p = Props::instance();
+        QCOMPARE(p->transition()["type"].toString(), QString("dissolve"));
+        QCOMPARE(p->transitionDuration(), 1.7);
+        auto *m = Messages::instance();
+        QCOMPARE(m->transition()["type"].toString(), QString("dissolve"));
+        QCOMPARE(m->transitionDuration(), 1.2);
+
+        for (const QVariant &v : Transitions::instance()->types()) {
+            QVariantMap t = Transitions::make(v.toMap()["type"].toString(), 0.8, "up");
+            if (t["type"] == "fade") t["color"] = "#3D8EF7";
+            t = Transitions::normalized(t);
+            p->setTransition(t);
+            m->setTransition(t);
+            QCOMPARE(p->transition(), t);
+            QCOMPARE(m->transition(), t);
+            rv::data::PropDocument d;
+            QVERIFY(ctl::load("Props", d));
+            QCOMPARE(Transitions::toMap(d.transition()), t);
+            QCOMPARE(Transitions::toMap(Messages::savedTransition()), t);
+        }
+        // the quick spinner keeps the effect, and brings a Cut to life
+        p->setTransition(Transitions::make("wipe", 1, "left"));
+        p->setTransitionDuration(2.5);
+        QCOMPARE(p->transition(), Transitions::normalized(Transitions::make("wipe", 2.5, "left")));
+        p->setTransition(Transitions::make("cut", 0));
+        QCOMPARE(p->transitionDuration(), 0.0);
+        p->setTransitionDuration(1);
+        QCOMPARE(p->transition()["type"].toString(), QString("dissolve"));
+        p->setTransition({});
+        m->setTransition({});
+        QCOMPARE(p->transitionDuration(), 0.5);
+        QCOMPARE(m->transition()["type"].toString(), QString("dissolve"));
+
+        // an effect from another program that is not known here stays in the file as it came
+        rv::data::Transition other;
+        other.set_duration(2);
+        other.mutable_effect()->set_render_id("someone-else");
+        const rv::data::Transition before = other;
+        Transitions::upgradeOwn(&other, 2);
+        QVERIFY(google::protobuf::util::MessageDifferencer::Equals(other, before));
+    }
+
     void parseDuration()
     {
         QCOMPARE(timermath::parseDuration("5:00"), 300.0);

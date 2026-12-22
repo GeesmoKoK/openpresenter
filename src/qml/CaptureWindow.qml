@@ -35,7 +35,7 @@ ScreensToolWindow {
         }
         ScreensField {
             label: qsTr("Save To")
-            Text { Layout.fillWidth: true; text: win.s.folder; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle }
+            Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: win.s.folder; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle }
             Button { text: qsTr("Choose…"); implicitHeight: 24; enabled: !Capture.active; onClicked: folderDialog.open() }
         }
         ScreensField { label: qsTr("Container"); ComboBox { Layout.fillWidth: true; enabled: !Capture.active; model: ["MOV", "MP4"]; currentIndex: win.s.container - 1; onActivated: (i) => Capture.set("container", i + 1) } }
@@ -68,7 +68,7 @@ ScreensToolWindow {
         RowLayout {
             Rectangle { width: 10; height: 10; radius: 5; color: Capture.statusColor }
             Text { Layout.fillWidth: true; elide: Text.ElideMiddle; color: Capture.status === "error" ? Theme.err : Theme.textDim; font.pixelSize: Theme.small
-                   text: Capture.error || (Capture.active ? Qt.formatTime(new Date(0, 0, 0, 0, 0, Capture.elapsed), "HH:mm:ss") + (Capture.status === "dropping" ? "  " + qsTr("dropping frames") : "") : Capture.file ? qsTr("Saved: %1").arg(Capture.file) : "") }
+                   textFormat: Text.PlainText; text: Capture.error || (Capture.active ? Qt.formatTime(new Date(0, 0, 0, 0, 0, Capture.elapsed), "HH:mm:ss") + (Capture.status === "dropping" ? "  " + qsTr("dropping frames") : "") : Capture.file ? qsTr("Saved: %1").arg(Capture.file) : "") }
             Button { objectName: "captureStart"; text: Capture.active ? qsTr("Stop Capture") : qsTr("Start Capture"); onClicked: Capture.active ? Capture.stop() : Capture.start() }
         }
     }

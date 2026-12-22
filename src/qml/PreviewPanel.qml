@@ -57,7 +57,7 @@ Rectangle {
                     spacing: 4
                     leftPadding: 6
                     MacrosGlyph { kind: clearAllBtn.group ? ClearGroups.iconNames[clearAllBtn.group.imageType] : "All"; size: 14; color: "white"; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: clearAllBtn.group ? clearAllBtn.group.name : qsTr("Clear All"); color: "white"; font.pixelSize: Theme.small; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                    Text { textFormat: Text.PlainText; text: clearAllBtn.group ? clearAllBtn.group.name : qsTr("Clear All"); color: "white"; font.pixelSize: Theme.small; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
                 }
                 ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: (group ? group.name : qsTr("Clear All")) + " (F1)"
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: clearMenu.popup() }
@@ -119,7 +119,7 @@ Rectangle {
                     ToolButtonPP { iconName: "back15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Previous Announcement"); onClicked: Screens.previousAnnouncement() }
                     ToolButtonPP { iconName: "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Next Announcement"); onClicked: Screens.nextAnnouncement() }
                     Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.textDim; font.pixelSize: Theme.tiny
-                           text: Screens.announcementCue >= 0 ? DocStore.name(Screens.announcementPath) : qsTr("No announcement live") }
+                           textFormat: Text.PlainText; text: Screens.announcementCue >= 0 ? DocStore.name(Screens.announcementPath) : qsTr("No announcement live") }
                 }
                 RowLayout {
                     visible: root.transportLayer !== "announcements"
@@ -130,7 +130,7 @@ Rectangle {
                     ToolButtonPP { objectName: "playPause"; iconName: (parent.audio ? MediaEngine.audioPlaying : MediaEngine.playing) ? "pause" : "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.togglePlay(root.transportLayer) }
                     ToolButtonPP { iconName: "fwd15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.skip(root.transportLayer, 15000) }
                     ToolButtonPP { iconName: "end"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.toEnd(root.transportLayer, 0) }
-                    Text { text: root.fmt(parent.audio ? MediaEngine.audioPosition : MediaEngine.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    Text { textFormat: Text.PlainText; text: root.fmt(parent.audio ? MediaEngine.audioPosition : MediaEngine.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                     Slider {
                         Layout.fillWidth: true
                         implicitHeight: 16
@@ -138,7 +138,7 @@ Rectangle {
                         value: parent.audio ? MediaEngine.audioPosition : MediaEngine.position
                         onMoved: MediaEngine.seek(root.transportLayer, value)
                     }
-                    Text { text: "-" + root.fmt((parent.audio ? MediaEngine.audioDuration - MediaEngine.audioPosition : MediaEngine.duration - MediaEngine.position)); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    Text { textFormat: Text.PlainText; text: "-" + root.fmt((parent.audio ? MediaEngine.audioDuration - MediaEngine.audioPosition : MediaEngine.duration - MediaEngine.position)); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                 }
             }
         }

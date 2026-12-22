@@ -98,7 +98,7 @@ Popup {
                                     MenuItem { text: qsTr("Delete Theme"); onTriggered: Themes.remove(th.modelData.path) }
                                 }
                             }
-                            Text { width: 150; text: (cell.modelData || qsTr("Slide %1").arg(cell.index + 1)) + (cell.isDefault ? qsTr("  (default)") : ""); color: Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
+                            Text { width: 150; textFormat: Text.PlainText; text: (cell.modelData || qsTr("Slide %1").arg(cell.index + 1)) + (cell.isDefault ? qsTr("  (default)") : ""); color: Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
                         }
                     }
                 }

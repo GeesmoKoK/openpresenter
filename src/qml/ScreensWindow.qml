@@ -19,7 +19,7 @@ ScreensToolWindow {
     function setS(key, v) { Screens.setScreen(win.sel, key, v) }
     onSelChanged: outIdx = 0
 
-    component Section: Text { color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; font.capitalization: Font.AllUppercase; topPadding: 8 }
+    component Section: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; font.capitalization: Font.AllUppercase; topPadding: 8 }
     component Combo: ComboBox { Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small }
     component Check: CheckBox { font.pixelSize: Theme.small; implicitHeight: 22 }
 
@@ -83,7 +83,7 @@ ScreensToolWindow {
                                     opacity: modelData.enabled ? 1 : 0.45
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter; x: 8; width: parent.width - 16
-                                        Text { text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: parent.width }
+                                        Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: parent.width }
                                         Text {
                                             width: parent.width; elide: Text.ElideRight; color: win.sel === modelData.uuid ? "#DDE" : Theme.textDim; font.pixelSize: Theme.tiny
                                             text: modelData.width + "×" + modelData.height + " · " + ({ single: qsTr("Single"), mirror: qsTr("Mirror"), grouped: qsTr("Grouped"), edgeblend: qsTr("Edge Blend") })[modelData.arrangement]
@@ -123,7 +123,7 @@ ScreensToolWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: 36; color: Theme.toolbar
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                    Text { text: win.cur.name || ""; color: Theme.text; font.bold: true }
+                    Text { textFormat: Text.PlainText; text: win.cur.name || ""; color: Theme.text; font.bold: true }
                     Text { text: win.cur.width ? win.cur.width + " × " + win.cur.height : ""; color: Theme.textDim; font.pixelSize: Theme.small }
                     Item { Layout.fillWidth: true }
                     Text { visible: win.cur.arrangement === "mirror" || win.cur.arrangement === "edgeblend"; text: qsTr("Outputs"); color: Theme.textDim; font.pixelSize: Theme.small }
@@ -157,8 +157,8 @@ ScreensToolWindow {
                             opacity: win.cur.arrangement === "edgeblend" ? 0.85 : 1
                             Column {
                                 anchors.centerIn: parent
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: modelData.name || win.cur.name; color: Theme.text; font.bold: true }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: (modelData.display || qsTr("Placeholder")) + " · " + modelData.width + "×" + modelData.height; color: Theme.textDim; font.pixelSize: Theme.small }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData.name || win.cur.name; color: Theme.text; font.bold: true }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: (modelData.display || qsTr("Placeholder")) + " · " + modelData.width + "×" + modelData.height; color: Theme.textDim; font.pixelSize: Theme.small }
                             }
                             MouseArea { anchors.fill: parent; onClicked: win.outIdx = index }
                         }
@@ -214,7 +214,7 @@ ScreensToolWindow {
                         ScreensField { label: qsTr("Aspect Lock"); Check { checked: win.o ? win.o.aspectLocked : true; onToggled: win.setO("aspectLocked", checked) } }
                         Section { text: qsTr("Info") }
                         Text { Layout.fillWidth: true; color: Theme.textDim; font.pixelSize: Theme.small; wrapMode: Text.Wrap
-                               text: win.o ? [qsTr("Name: ") + (win.o.display || "—"), qsTr("Vendor: ") + (win.o.vendor || "—"), qsTr("Model: ") + (win.o.model || "—"), qsTr("Serial: ") + (win.o.serial || "—"),
+                               textFormat: Text.PlainText; text: win.o ? [qsTr("Name: ") + (win.o.display || "—"), qsTr("Vendor: ") + (win.o.vendor || "—"), qsTr("Model: ") + (win.o.model || "—"), qsTr("Serial: ") + (win.o.serial || "—"),
                                               qsTr("Status: ") + (win.o.display ? (win.o.connected ? qsTr("Connected") : qsTr("Not connected")) : qsTr("Placeholder"))].join("\n") : "" }
                         Section { text: qsTr("Format") }
                         ScreensField { label: qsTr("Format"); Combo { model: [qsTr("SDR"), qsTr("HDR Rec.2100 PQ"), qsTr("HDR Rec.2100 HLG")]; currentIndex: win.o ? win.o.renderFormat : 0; onActivated: (i) => win.setO("renderFormat", i) } }

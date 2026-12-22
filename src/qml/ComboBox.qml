@@ -14,6 +14,21 @@ C.ComboBox {
         color: c.down ? Theme.controlPressed : c.hovered ? Theme.controlHover : Theme.control
         border.color: Theme.select; border.width: c.visualFocus ? 1 : 0
     }
+    delegate: C.ItemDelegate {
+        id: row
+        required property var model
+        required property int index
+        width: ListView.view ? ListView.view.width : 0
+        highlighted: c.highlightedIndex === index
+        contentItem: Text {
+            text: c.textAt(row.index)
+            textFormat: Text.PlainText   // names of devices, screens, timers… come from files or the system
+            font.pixelSize: c.font.pixelSize; font.weight: c.currentIndex === row.index ? Font.DemiBold : Font.Normal
+            color: row.highlighted ? c.palette.highlightedText : c.palette.text
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
     indicator: Icon {
         x: c.width - width - 5; y: (c.height - height) / 2
         name: "chevron"; size: 11; color: c.enabled ? Theme.textDim : Theme.textDisabled

@@ -64,7 +64,7 @@ Rectangle {
                             x: 8 + prow.modelData.depth * 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                             Icon { visible: prow.modelData.folder === true; name: "chevron"; size: 11; rotation: prow.modelData.expanded ? 0 : -90; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
                             Icon { name: prow.isContent ? "content" : prow.isInputs ? "livevideo" : prow.modelData.folder || prow.modelData.smart ? "folder" : "playlist"; size: 14; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                            Text { text: prow.modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: Math.min(implicitWidth, outline.width - 70 - prow.modelData.depth * 12) }
+                            Text { textFormat: Text.PlainText; text: prow.modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: Math.min(implicitWidth, outline.width - 70 - prow.modelData.depth * 12) }
                         }
                         Text { visible: !prow.modelData.folder; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: prow.modelData.count; color: Theme.textDim; font.pixelSize: Theme.tiny }
                         MouseArea {
@@ -125,7 +125,7 @@ Rectangle {
                                 source: { if (MediaThumbs.revision < 0) return ""; return MediaThumbs.thumb(cc.filePath) } }
                         Icon { visible: App.isAudioFile(cc.filePath); anchors.centerIn: parent; name: "audio"; size: 24; color: Theme.textDim }
                     }
-                    Text { y: cth.height + 3; width: root.thumb; text: cc.fileName; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
+                    Text { y: cth.height + 3; width: root.thumb; textFormat: Text.PlainText; text: cc.fileName; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
                     TapHandler {
                         onTapped: App.isAudioFile(cc.filePath) ? App.triggerAudio(cc.filePath) : App.triggerMedia(cc.filePath)
                         onDoubleTapped: { MediaPlaylists.addFiles(["file://" + cc.filePath]); root.content = false }
@@ -134,7 +134,7 @@ Rectangle {
                 Text {
                     anchors.centerIn: parent; visible: contentGrid.count === 0
                     width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                    text: qsTr("No content yet. Put images, videos and audio in %1").arg(root.contentDir)
+                    textFormat: Text.PlainText; text: qsTr("No content yet. Put images, videos and audio in %1").arg(root.contentDir)
                     color: Theme.textDisabled; font.pixelSize: Theme.body
                 }
             }
@@ -199,14 +199,14 @@ Rectangle {
                         Text {
                             x: grid.rows ? th.width + 10 : 0; y: grid.rows ? (36 - height) / 2 : th.height + 3
                             width: grid.rows ? parent.width - 330 : root.thumb
-                            text: cell.modelData.name; color: Theme.text; font.pixelSize: grid.rows ? Theme.body : Theme.small; elide: Text.ElideMiddle
+                            textFormat: Text.PlainText; text: cell.modelData.name; color: Theme.text; font.pixelSize: grid.rows ? Theme.body : Theme.small; elide: Text.ElideMiddle
                             horizontalAlignment: grid.rows ? Text.AlignLeft : Text.AlignHCenter
                         }
                         Row {   // list view columns
                             visible: grid.rows
                             anchors { right: parent.right; rightMargin: 12; verticalCenter: th.verticalCenter }
                             Text { width: 90; text: cell.modelData.foreground ? qsTr("Foreground") : qsTr("Background"); color: Theme.textDim; font.pixelSize: Theme.small }
-                            Text { width: 90; text: { if (MediaThumbs.revision < 0 || !cell.modelData.file) return ""; const i = MediaThumbs.info(cell.modelData.file); return i.width > 0 ? i.width + " × " + i.height : "" } color: Theme.textDim; font.pixelSize: Theme.small }
+                            Text { width: 90; textFormat: Text.PlainText; text: { if (MediaThumbs.revision < 0 || !cell.modelData.file) return ""; const i = MediaThumbs.info(cell.modelData.file); return i.width > 0 ? i.width + " × " + i.height : "" } color: Theme.textDim; font.pixelSize: Theme.small }
                             Text { width: 50; text: root.duration(cell.modelData); color: Theme.textDim; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignRight }
                         }
                         DragHandler { id: dragger; target: null; onActiveChanged: if (active) root.selected = cell.modelData.index }
@@ -228,7 +228,7 @@ Rectangle {
                     }
                     Text {
                         anchors.centerIn: parent; visible: grid.count === 0
-                        text: root.filter ? qsTr("No media matches “%1”").arg(root.filter) : qsTr("Drag images and videos here")
+                        textFormat: Text.PlainText; text: root.filter ? qsTr("No media matches “%1”").arg(root.filter) : qsTr("Drag images and videos here")
                         color: Theme.textDisabled; font.pixelSize: Theme.body
                     }
                     Keys.onDeletePressed: if (root.selected >= 0) MediaPlaylists.removeItem(root.selected)
@@ -258,7 +258,7 @@ Rectangle {
                         }
                     }
                     TransitionButton { objectName: "mediaTransition"; which: "media" }
-                    Text { text: Transitions.media.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
+                    Text { textFormat: Text.PlainText; text: Transitions.media.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
                     Text { visible: MediaPlaylists.importing > 0; text: qsTr("Importing %1…").arg(MediaPlaylists.importing); color: Theme.live; font.pixelSize: Theme.small }
                     Item { Layout.fillWidth: true }
                     TextField { objectName: "mediaFilter"; implicitWidth: 140; implicitHeight: 22; placeholderText: qsTr("Filter"); font.pixelSize: Theme.small; color: Theme.text; background: Rectangle { radius: 4; color: Theme.control }
@@ -315,7 +315,7 @@ Rectangle {
 
     Dialog {
         id: deleteDialog
-        title: qsTr("Delete “%1”?").arg(plMenu.item.name || "")
+        title: qsTr("Delete “%1”?").arg(Theme.plain(plMenu.item.name || ""))
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Yes | Dialog.Cancel
