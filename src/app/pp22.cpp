@@ -407,19 +407,19 @@ QList<Workspace> find(const QString &path, QString *error)
                 QString at = all.filePath(q.value(0).toString()), root = QDir::fromNativeSeparators(q.value(1).toString());
                 if (!isWorkspace(at)) at = root;
                 if (at.startsWith("//") || !QDir::isAbsolutePath(at) || !isWorkspace(at)) return;
-                out << Workspace{QDir::cleanPath(at), q.value(2).toString(), QUuid::fromString(active) == id, !q.value(3).toString().isEmpty()};
+                out << Workspace{QFileInfo(at).canonicalFilePath(), q.value(2).toString(), QUuid::fromString(active) == id, !q.value(3).toString().isEmpty()};
             });
         }
     }
     if (one) {
-        Workspace w{QDir::cleanPath(dir), QFileInfo(dir).fileName(), true, false};
+        Workspace w{QFileInfo(dir).canonicalFilePath(), QFileInfo(dir).fileName(), true, false};
         for (const auto &x : std::as_const(out)) if (QFileInfo(x.path) == QFileInfo(dir)) w = x;
         w.active = true;
         return {w};
     }
     for (const QFileInfo &d : all.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))   // no registry, or it lacks some
         if (isWorkspace(d.absoluteFilePath()) && std::none_of(out.cbegin(), out.cend(), [&](const Workspace &w) { return QFileInfo(w.path) == d; }))
-            out << Workspace{d.absoluteFilePath(), d.fileName(), false, false};
+            out << Workspace{d.canonicalFilePath(), d.fileName(), false, false};
     if (out.isEmpty()) *error = tr("There is no ProPresenter 22 workspace in %1.").arg(path);
     return out;
 }

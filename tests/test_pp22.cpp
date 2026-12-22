@@ -19,6 +19,7 @@
 #include "macros.h"
 #include "mediaplaylists.h"
 #include "messages.h"
+#include "platform.h"
 #include "pp22.h"
 #include "props.h"
 #include "screens.h"
@@ -86,9 +87,10 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);   // never the user's library or settings
         QCoreApplication::setOrganizationName("OpenPresenterTest");
         QCoreApplication::setApplicationName("pp22");
-        qputenv("OPENPRESENTER_ROOT", m_tmp.filePath("root").toUtf8());
+        const QString tmp = QFileInfo(m_tmp.path()).canonicalFilePath();   // on macOS it is behind a link
+        qputenv("OPENPRESENTER_ROOT", (tmp + "/root").toUtf8());
         QFile::remove(Screens::configDir() + "/Stage");   // of the last run of this test
-        m_all = m_tmp.filePath("Workspaces");
+        m_all = tmp + "/Workspaces";
         m_ws = m_all + "/" + kMain;
         copyTree(QStringLiteral(FIXTURES) + "/pp22/Workspaces", m_all);
         QVERIFY(QFileInfo::exists(m_ws + "/" + kStore + "-wal"));
@@ -111,6 +113,8 @@ private slots:
             QCOMPARE(one[0].path, m_ws);
             QCOMPARE(one[0].name, QString("Main Campus"));
         }
+        QVERIFY(symlink(m_all, m_tmp.filePath("link")));   // the same path as open() gives, so that the list can mark the open one
+        for (const auto &w : pp22::find(m_tmp.filePath("link"), &error)) QVERIFY2(w.path.startsWith(m_all + "/"), qPrintable(w.path));
         QVERIFY(pp22::find(m_tmp.path() + "/nothing", &error).isEmpty() && !error.isEmpty());
         error.clear();
         QVERIFY(pp22::find(m_ws + "/Media", &error).isEmpty() && !error.isEmpty());

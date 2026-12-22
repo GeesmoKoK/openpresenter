@@ -808,7 +808,7 @@ private slots:
         QVERIFY(net->running() && !net->lan());
         QString other;
         for (const QHostAddress &a : QNetworkInterface::allAddresses()) if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback()) other = a.toString();
-        if (!other.isEmpty()) QCOMPARE(ask("GET /version HTTP/1.1\r\n\r\n", other), QByteArray("no connection"));
+        if (!other.isEmpty()) QVERIFY(!ask("GET /version HTTP/1.1\r\n\r\n", other).startsWith("HTTP/"));   // refused; macOS may show a connection that closes at once
         QVERIFY(get("/version").startsWith("HTTP/1.1 200"));
 
         net->setPassword("sesame");
