@@ -925,6 +925,62 @@ private slots:
         t->setGlobal("slide", global);
     }
 
+    // a lookup is only a preview: the passage on air stays, until a slide of the new one is clicked
+    void bibleLookupLeavesTheLivePassage()
+    {
+        QTemporaryDir tmp;
+        QDir().mkpath(tmp.filePath("Bibles"));
+        QVERIFY(QFile::copy(FIXTURES "/bible/kjv-sample.xml", tmp.filePath("Bibles/kjv.xml")));
+        QVERIFY(QFile::copy(FIXTURES "/bible/kjv-sample.json", tmp.filePath("Bibles/other.json")));
+        auto *app = AppController::instance();
+        app->setProRoot(tmp.path());
+        QSettings().remove("bible/options");
+        Bibles b;
+        QCOMPARE(b.translations().size(), 2);
+        b.setCurrent(b.translations()[0].toMap()["abbreviation"].toString() == "KJV" ? 0 : 1);
+        auto starts = [&](const char *t) { return app->liveText().startsWith(t); };
+        QVERIFY(b.show("John 3:16-18", {{"versesPerSlide", 1}}));
+        const QString first = b.previewPath();
+        app->trigger(first, 1);
+        QVERIFY(starts("17 "));
+        QVERIFY(b.show("John 3:16"));
+        QVERIFY(b.previewPath() != first);
+        QVERIFY(starts("17 "));
+        QVERIFY(app->nextText().startsWith("18 "));                 // Next stays in the live passage
+        for (const char *r : {"John 4:1", "John 3:18", "John 4:2"}) QVERIFY(b.show(r));
+        QVERIFY(b.step({}, -1));                                    // Previous Verse of what is looked up
+        QCOMPARE(b.reference(), QString("John 4:1"));
+        QVERIFY(starts("17 "));
+        app->next();
+        QVERIFY(starts("18 "));
+        QCOMPARE(QDir(tmp.filePath("Bibles")).entryList({"*.pro"}, QDir::Files | QDir::Hidden).size(), 2);   // no pile of them
+        const QString saved = b.saveAsPresentation();
+        QCOMPARE(QFileInfo(saved).completeBaseName().left(4), QString("John"));
+        rv::data::Presentation p;
+        QVERIFY(pro::loadPresentation(saved, p));
+        QCOMPARE(p.bible_reference().chapter_range().start(), 4);
+
+        // the live passage itself: verse steps, options and translation change it in place
+        app->trigger(b.previewPath(), 0);
+        QVERIFY(starts("1 "));
+        QVERIFY(b.step({}, 1));
+        QVERIFY(starts("2 "));
+        QVERIFY(b.show("John 3:16-18"));
+        app->trigger(b.previewPath(), 1);
+        QVERIFY(b.show(b.reference(), {{"versesPerSlide", 2}}));    // the slide with the live verse, not the second slide
+        QVERIFY(starts("16 ") && app->liveText().contains("17 "));
+        QCOMPARE(app->liveCue(), 0);
+        QVERIFY(b.show(b.reference(), {{"versesPerSlide", 1}, {"verseNumbers", false}}));
+        QVERIFY(starts("For God so loved"));
+        b.setCurrent(1 - b.current());
+        QVERIFY(starts("For God so loved"));                        // the other one lacks the passage: nothing changes
+        QVERIFY(b.show("Psalm 23:1"));
+        QVERIFY(starts("For God so loved"));
+        app->clearAll();
+        QSettings().remove("bible/options");
+        QSettings().remove("bible/current");
+    }
+
     void failedTrashKeepsTheFile()
     {
 #ifdef Q_OS_WIN

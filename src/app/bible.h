@@ -83,7 +83,8 @@ public:
     Q_INVOKABLE bool removeTranslation(int index);
     Q_INVOKABLE int chapterCount(int book) const;
     Q_INVOKABLE QString normalize(const QString &ref) const; // "" if invalid
-    // generates the preview presentation; options: versesPerSlide, verseNumbers, reference, translation, redLetters,
+    // Generates the preview presentation. Another passage never changes what is on air: while the preview is live it goes to a second
+    // hidden file. The same passage again (another translation, other options) is rewritten where it is, live or not. options: versesPerSlide, verseNumbers, reference, translation, redLetters,
     // secondary ([abbreviation]), theme ("path#slide" or "")
     Q_INVOKABLE bool show(const QString &ref, const QVariantMap &options = {});
     Q_INVOKABLE QVariantList search(const QString &words, int limit = 200) const;
@@ -102,11 +103,13 @@ signals:
 private:
     QString dir() const;
     bool install(const QString &name, const QByteArray &data);
-    rv::data::Presentation make(int translation, const bible::Ref &r, const QVariantMap &options) const;
+    QStringList previewFiles() const;
+    rv::data::Presentation make(int translation, const bible::Ref &r, const QVariantMap &options, int *versesPerSlide = nullptr) const;
     void scan();
     bible::Options options(const QVariantMap &m) const;
     QVector<bible::Translation> m_list;
     int m_current = 0;
     QString m_preview, m_reference;
+    int m_per = 1;             // verses per slide of the preview
     bible::Ref m_ref;
 };

@@ -585,9 +585,11 @@ QVariantMap Bibles::transition() const { return Transitions::normalized(QSetting
 void Bibles::setTransition(const QVariantMap &t)
 {
     QSettings().setValue("bible/transition", Transitions::normalized(t));
-    if (!m_preview.isEmpty()) {   // the slides on show follow at once
-        Transitions::instance()->setPresentationTransition(m_preview, transition());
-        DocStore::instance()->save(m_preview);
+    const QString live = AppController::instance()->livePath();
+    for (const QString &f : previewFiles()) {   // the slides on show follow at once
+        if (f != m_preview && f != live) continue;
+        Transitions::instance()->setPresentationTransition(f, transition());
+        DocStore::instance()->save(f);
     }
     emit transitionChanged();
 }
@@ -597,13 +599,16 @@ QVariantMap Bibles::savedOptions() const
     return QSettings().value("bible/options").toMap();
 }
 
-rv::data::Presentation Bibles::make(int index, const Ref &r, const QVariantMap &m) const
+QStringList Bibles::previewFiles() const { return {QDir(dir()).filePath(".preview.pro"), QDir(dir()).filePath(".preview2.pro")}; }
+
+rv::data::Presentation Bibles::make(int index, const Ref &r, const QVariantMap &m, int *versesPerSlide) const
 {
     const Options o = options(m);
     const QVariantMap saved = savedOptions();
     QVector<const Translation *> ts{&m_list[index]};
     for (const QString &a : saved.value("secondary").toStringList())
         for (const auto &t : m_list) if (t.abbreviation == a && !ts.contains(&t)) { ts << &t; break; }
+    if (versesPerSlide) *versesPerSlide = ts.size() > 1 ? 1 : qMax(1, o.versesPerSlide);   // as build() does
     const QString theme = saved.value("theme").toString();
     const auto *s = theme.isEmpty() ? nullptr : DocStore::instance()->slide(theme.section('#', 0, -2), theme.section('#', -1).toInt());
     rv::data::Presentation p = build(ts, r, o, s ? &s->base_slide() : nullptr);
@@ -625,6 +630,22 @@ Options Bibles::options(const QVariantMap &m) const
     return o;
 }
 
+// The new slides take the ids of the old ones, so the slide on air is the one with its first verse. was, now: verses per slide.
+static void keepSlides(rv::data::Presentation &p, const QString &path, int was = 1, int now = 1)
+{
+    const auto *old = DocStore::instance()->get(path);
+    auto *app = AppController::instance();
+    QSet<int> done;
+    auto keep = [&](int i) {
+        const int to = i * was / now;
+        if (!old || i < 0 || i >= old->cues_size() || to >= p.cues_size() || done.contains(to)) return;
+        *p.mutable_cues(to)->mutable_uuid() = old->cues(i).uuid();
+        done << to;
+    };
+    if (app->livePath() == path) keep(app->liveCue());
+    for (int i = 0; old && i < old->cues_size(); ++i) keep(i);
+}
+
 static void store(const QString &path, const rv::data::Presentation &p)
 {
     auto *ds = DocStore::instance();
@@ -639,11 +660,16 @@ bool Bibles::show(const QString &ref, const QVariantMap &opts)
     if (m_list.isEmpty()) return false;
     Ref r = parse(ref);
     if (!r.valid() || passage(m_list[m_current], r).isEmpty()) return false;
+    const QStringList files = previewFiles();
+    const bool again = format(r) == m_reference && files.contains(m_preview);
+    if (!again) m_preview = AppController::instance()->livePath() == files[0] ? files[1] : files[0];
     m_ref = r;
     m_reference = format(r);
     QDir().mkpath(dir());
-    m_preview = QDir(dir()).filePath(".preview.pro");
-    store(m_preview, make(m_current, r, opts));
+    const int was = m_per;
+    rv::data::Presentation p = make(m_current, r, opts, &m_per);
+    if (again) keepSlides(p, m_preview, was, m_per);
+    store(m_preview, p);
     emit previewChanged();
     return true;
 }
@@ -745,6 +771,7 @@ bool Bibles::step(const QString &path, int delta)
     rv::data::Presentation np = make(ti, n, {});
     *np.mutable_uuid() = p->uuid();
     if (target != m_preview) { if (p->has_transition()) *np.mutable_transition() = p->transition(); else np.clear_transition(); }
+    keepSlides(np, target);
     store(target, np);
     if (target == m_preview) { m_ref = n; m_reference = format(n); emit previewChanged(); }
     return true;

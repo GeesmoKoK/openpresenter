@@ -1827,6 +1827,42 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(win));
     }
 
+    // the next reading is prepared while the current one is on screen
+    void bibleLookupIsNotLive()
+    {
+        QVERIFY(js("Bibles.importFile('" FIXTURES "/bible/kjv-sample.json')").toBool());
+        win->setProperty("mode", "bible");
+        QTRY_VERIFY(item("biblePassage") && item("biblePassage")->isVisible());
+        auto type = [&](const char *t) {
+            auto *field = item("biblePassage");
+            field->forceActiveFocus();
+            QMetaObject::invokeMethod(field, "selectAll");
+            for (const char *c = t; *c; ++c) QTest::keyClick(win, *c);
+            key(Qt::Key_Return);
+        };
+        auto verse = [&]() -> QQuickItem * { auto *g = item("bibleGrid"); QQuickItem *t = nullptr; if (g) QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, 0)); return t; };
+        type("Psalm 23:1");
+        QTRY_VERIFY(verse());
+        QTest::qWait(50);
+        click(verse());
+        QTRY_VERIFY(app->liveText().startsWith("1 The LORD"));
+        QVERIFY(verse()->property("live").toBool());
+        QTest::qWait(900);                                   // the transition is over
+        const QImage before = grabOf(item("preview"));
+        type("Psalm 23:2");
+        QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:2"));
+        QVERIFY(app->liveText().startsWith("1 The LORD"));
+        QCOMPARE(grabOf(item("preview")), before);
+        QTRY_VERIFY(verse() && !verse()->property("live").toBool());
+        QTest::qWait(50);
+        click(verse());
+        QTRY_VERIFY(app->liveText().startsWith("2 He maketh"));
+        QTRY_VERIFY(verse()->property("live").toBool());
+        type("Psalm 23:1");
+        QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));
+        QVERIFY(app->liveText().startsWith("2 He maketh"));
+    }
+
     // U2: the Text and Shape tabs of the Edit inspector work on stage objects
     void stageEditorInspector()
     {

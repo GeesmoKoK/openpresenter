@@ -116,6 +116,7 @@ Rectangle {
             }
             GridView {
                 id: grid
+                objectName: "bibleGrid"
                 visible: root.results.length === 0
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 leftMargin: 10; topMargin: 10
