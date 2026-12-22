@@ -3318,6 +3318,7 @@ private slots:
         js("Screens.openWindow('stageEditor')");
         QTRY_VERIFY(titled("Stage Editor"));
         QQuickWindow *w = titled("Stage Editor");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
         const QString l = js("StageLayouts.addLayout('blank', 'Options')").toString();
         for (const char *k : {"slideCount", "videoCountdown", "presentation", "playbackMarker", "playlistHeader", "nextPlaylistHeader"}) js("StageLayouts.addObject('" + l + "', '" + k + "')");
         QVERIFY(QQmlProperty::write(w, "sel", l));
