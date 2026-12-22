@@ -6,7 +6,7 @@ Summary:        Presentation software for churches and live events
 License:        GPL-3.0-or-later
 URL:            https://github.com/GeesmoKoK/openpresenter
 AutoReqProv:    no
-Requires:       hicolor-icon-theme
+Requires:       hicolor-icon-theme %{needs}
 %global debug_package %{nil}
 %global __os_install_post %{nil}
 %global _build_id_links none

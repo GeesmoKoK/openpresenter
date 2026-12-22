@@ -12,6 +12,7 @@
 #include "renderer.h"
 #include "schedule.h"
 #include "midi.h"
+#include "platform.h"
 #include "timers.h"
 #include "transitions.h"
 #include "updates.h"
@@ -462,6 +463,7 @@ int main(int argc, char **argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
     app.setOrganizationName("OpenPresenterTest");
+    cleanStart();
     TestControls t;
     return QTest::qExec(&t, argc, argv);
 }

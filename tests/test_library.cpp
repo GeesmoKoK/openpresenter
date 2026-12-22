@@ -11,6 +11,7 @@
 #include "transitions.h"
 #include <QSettings>
 #include "importers.h"
+#include "platform.h"
 #include "docstore.h"
 #include "editorops.h"
 #include "reflow.h"
@@ -67,7 +68,7 @@ private slots:
         QTemporaryDir media, other;
         auto put = [](const QString &p) { QFile f(p); return f.open(QIODevice::WriteOnly) && f.write("SECRET") == 6; };
         const QString key = other.filePath("id_rsa"), photo = other.filePath("photo.png"), good = media.filePath("bg.png"), link = media.filePath("link.png");
-        QVERIFY(put(key) && put(photo) && put(good) && QFile::link(key, link));
+        QVERIFY(put(key) && put(photo) && put(good) && symlink(key, link));
         auto p = imp::fromText("B", "hello");
         for (const QString &f : {key, photo, good, link}) {
             auto *a = p.mutable_cues(0)->add_actions();
@@ -688,6 +689,9 @@ private slots:
 
     void failedTrashKeepsTheFile()
     {
+#ifdef Q_OS_WIN
+        QSKIP("a read-only folder does not stop deletions on Windows");
+#endif
         QTemporaryDir tmp;
         const QString dir = tmp.filePath("ro"), f = dir + "/song.pro";
         QDir().mkpath(dir);

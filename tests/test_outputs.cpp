@@ -21,6 +21,7 @@
 #include "ctlconfig.h"
 #include "mediaengine.h"
 #include "mediaplaylists.h"
+#include "platform.h"
 #include "screens.h"
 #include "settings.h"
 #include "stage.h"
@@ -48,6 +49,9 @@ private slots:
     // first, before anything writes settings: a start after the rename copies the old "Ambon" settings and folders
     void settingsMigrateFromTheOldName()
     {
+#ifndef Q_OS_LINUX
+        QSKIP("the old name was only ever used on Linux");
+#endif
         QVERIFY(QSettings().allKeys().isEmpty());
         {
             QSettings old(QSettings::NativeFormat, QSettings::UserScope, "Ambon", "Ambon");
@@ -988,7 +992,7 @@ private slots:
         QVERIFY(k.open(QIODevice::WriteOnly));
         k.write("PRIVATE");
         k.close();
-        QFile::link(key, link);
+        QVERIFY(symlink(key, link));
         bool ok = true;
         QVERIFY(!StageLayouts::feedText(key, &ok).contains("PRIVATE") && !ok);
         QVERIFY(!StageLayouts::feedText(link, &ok).contains("PRIVATE") && !ok);       // a link inside the library to a file outside
@@ -1193,6 +1197,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setOrganizationName("OpenPresenter");
     app.setApplicationName("OpenPresenter");
+    cleanStart();
     TestOutputs t;
     return QTest::qExec(&t, argc, argv);
 }

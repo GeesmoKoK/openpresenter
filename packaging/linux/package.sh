@@ -8,17 +8,33 @@ work=$(mktemp -d); tree=$work/tree
 cmake --install "$build" --prefix "$tree" --strip
 # Libraries that Qt needs and that many systems lack or have in another version
 for l in libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 libxcb-util.so.1 \
-         libxkbcommon-x11.so.0 libssl.so.3 libcrypto.so.3; do
+         libxkbcommon-x11.so.0 libssl.so.3 libcrypto.so.3 libOpenGL.so.0 libbrotlidec.so.1 libbrotlicommon.so.1; do
     cp -L "$(ldconfig -p | awk -v l="$l" '$1 == l && /x86-64/ {print $NF; exit}')" "$tree/lib/"
 done
 mkdir -p "$tree/share/licenses"; cp "$src/LICENSE" "$src/THIRD-PARTY.md" "$tree/share/licenses/"
-missing=$(find "$tree" \( -name '*.so*' -o -name openpresenter \) -type f -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)
-[ -z "$missing" ] || echo "Not on this machine (optional plugins): $missing"
+# Qt's deploy script leaves Wayland out; offscreen is for the tests of the package
+qt=$(qtpaths --query QT_INSTALL_PREFIX)
+cp "$qt"/plugins/platforms/libq{wayland*,offscreen}.so "$tree/plugins/platforms/"
+cp -r "$qt"/plugins/wayland-{shell-integration,graphics-integration-client,decoration-client} "$tree/plugins/"
+cp -P "$qt"/lib/libQt6{WaylandClient,WaylandEglClientHwIntegration}.so.6* "$tree/lib/"
+drop=$work/not-shipped; mkdir "$drop"   # for boards without a desktop, and for debugging QML
+for d in egldeviceintegrations qmltooling generic; do [ ! -d "$tree/plugins/$d" ] || mv "$tree/plugins/$d" "$drop/"; done
+
+for f in "$tree"/plugins/sqldrivers/*; do [[ ! -e $f || $f == *sqlite.so ]] || mv "$f" "$drop/"; done   # clients of database servers
+# What the system must have: every library that ours name and we do not ship (the GTK theme plugin is optional)
+needed=$(find "$tree" -type f \( -name '*.so*' -o -name openpresenter \) ! -name 'libqgtk3.so' -exec objdump -p {} + 2>/dev/null | awk '/NEEDED/ {print $2}' | sort -u)
+requires=
+for l in $needed; do
+    [ -e "$tree/lib/$l" ] && continue
+    case $l in libQt6*) echo "Missing from the package: $l"; exit 1;; ld-linux*|libc.so*|libm.so*|libdl.so*|libpthread.so*|librt.so*) continue;; esac
+    requires+="$l()(64bit) "
+done
+echo "Needs from the system: $requires"
 
 mkdir "$work/AppDir"; cp -a "$tree" "$work/AppDir/usr"
 cp "$src/packaging/linux/openpresenter.desktop" "$work/AppDir/"; cp "$src/src/icon.png" "$work/AppDir/openpresenter.png"
 ln -s usr/bin/openpresenter "$work/AppDir/AppRun"
 ARCH=x86_64 "$tool" --appimage-extract-and-run "$work/AppDir" "$out/OpenPresenter-$ver-x86_64.AppImage"
 
-rpmbuild -bb --quiet --target x86_64 -D "_topdir $work/rpm" -D "ver $ver" -D "tree $tree" -D "src $src" "$src/packaging/linux/openpresenter.spec"
+rpmbuild -bb --quiet --target x86_64 -D "_topdir $work/rpm" -D "ver $ver" -D "tree $tree" -D "src $src" -D "needs $requires" "$src/packaging/linux/openpresenter.spec"
 cp "$work"/rpm/RPMS/x86_64/*.rpm "$out/OpenPresenter-$ver-x86_64.rpm"

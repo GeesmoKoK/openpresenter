@@ -1052,7 +1052,7 @@ private slots:
         QTRY_VERIFY(tile(n - 1));
         click(tile(0));
         QCOMPARE(app->liveRow(), 0);
-        QCOMPARE(rows(), QVariantList({0}));
+        QCOMPARE(rows(), QVariantList{QVariant(0)});
         clickWith(tile(2), Qt::ControlModifier);
         QCOMPARE(rows(), QVariantList({0, 2}));
         QVERIFY(tile(0)->property("selected").toBool() && tile(2)->property("selected").toBool() && !tile(1)->property("selected").toBool());
@@ -1066,7 +1066,7 @@ private slots:
         QCOMPARE(rows(), QVariantList({2, 4}));
         key(Qt::Key_Escape);
         clickWith(tile(1), {}, Qt::RightButton);
-        QCOMPARE(rows(), QVariantList({1}));
+        QCOMPARE(rows(), QVariantList{QVariant(1)});
         key(Qt::Key_Escape);
         focusSlides();
         key(Qt::Key_A, Qt::ControlModifier);
@@ -1148,7 +1148,7 @@ private slots:
         QCOMPARE(app->liveRow(), 0);
         click(trow(3));
         QCOMPARE(app->liveRow(), 3);
-        QCOMPARE(rows(), QVariantList({3}));
+        QCOMPARE(rows(), QVariantList{QVariant(3)});
         js("grid.viewMode = 'grid'; grid.selectedRow = -1");
     }
 
@@ -2037,7 +2037,7 @@ private slots:
         QVERIFY(isMedia(1, "red", true));
         QCOMPARE(order()[0], slides[0]);
         QCOMPARE(order()[2], slides[1]);
-        QCOMPARE(rows(), QVariantList({1}));
+        QCOMPARE(rows(), QVariantList{QVariant(1)});
         shot(win, "mediaslide");
         js("EditorOps.undo()");
         QCOMPARE(order(), slides);
