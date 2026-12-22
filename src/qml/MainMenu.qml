@@ -17,6 +17,8 @@ MenuBar {
     property var commands: []
     signal keyMappingsRequested()
     signal printRequested()
+    property bool continuous: true
+    signal continuousRequested(bool on)
     signal networkSettingsRequested()
     signal actionPaletteRequested()
     function collect(menu, prefix, out) {
@@ -122,7 +124,7 @@ MenuBar {
         }
         Action { text: qsTr("Configure Clear Groups…"); onTriggered: ClearGroups.configure() }
         MenuSeparator {}
-        Action { text: qsTr("Show Triggered Presentation"); shortcut: "Ctrl+L"; onTriggered: if (App.livePath) App.selectedPath = App.livePath }
+        Action { text: qsTr("Show Triggered Presentation"); shortcut: "Ctrl+L"; onTriggered: { if (App.playlistView && App.liveItem >= 0) App.selectedItem = App.liveItem; else if (App.livePath) App.selectedPath = App.livePath } }
         Action { text: qsTr("Show Triggered Announcements"); shortcut: "Ctrl+Shift+L"; onTriggered: if (Screens.announcementPath) App.selectedPath = Screens.announcementPath }
         Action { text: qsTr("Reveal in Library"); shortcut: "Ctrl+Alt+L"; enabled: App.selectedPath.length > 0; onTriggered: mb.revealRequested() }
         Menu {
@@ -191,6 +193,7 @@ MenuBar {
             Action { text: qsTr("Table"); onTriggered: mb.viewModeRequested("table") }
             Action { text: qsTr("Easy"); onTriggered: mb.viewModeRequested("easy") }
         }
+        Action { text: qsTr("Continuous Playlist"); checkable: true; checked: mb.continuous; onTriggered: { mb.continuousRequested(checked); checked = Qt.binding(() => mb.continuous) } }
         Action { text: qsTr("Media Bin"); shortcut: "Ctrl+Shift+V"; onTriggered: mb.mediaBinToggled() }
         Action { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; enabled: !mb.editMode; onTriggered: CalendarSchedule.openWindow() }
         Action { text: qsTr("Action Palette"); shortcut: "Alt+C"; onTriggered: mb.actionPaletteRequested() }

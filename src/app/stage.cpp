@@ -480,8 +480,8 @@ LiveInfo liveInfo()
     li.cue = app->liveCue();
     li.next = app->nextCue();
     li.doc = DocStore::instance()->get(li.path);
-    if (li.doc) li.order = pro::slidesInOrder(*li.doc);
-    for (int i = 0; i < li.order.size(); ++i) if (li.order[i].cueIndex == li.cue) li.pos = i;
+    if (li.doc) li.order = pro::slidesInOrder(*li.doc, app->liveArrangement());
+    li.pos = app->liveRow() < li.order.size() ? app->liveRow() : -1;
     return li;
 }
 

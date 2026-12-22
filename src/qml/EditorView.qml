@@ -42,7 +42,7 @@ Rectangle {
         function onTargetChanged() { if (EditorOps.path === root.path && EditorOps.cue >= 0 && root.cue !== EditorOps.cue) root.cue = EditorOps.cue }
     }
     onVisibleChanged: if (!visible) canvas.stopEditing()
-    function slideOp(f) { EditorOps.beginSlideOp(); const c = f(); EditorOps.endSlideOp(); if (c >= 0) root.cue = c }
+    function slideOp(f) { let c = -1; EditorOps.beginSlideOp(); try { c = f() } finally { EditorOps.endSlideOp() } if (c >= 0) root.cue = c }
 
     property var copiedStyle: null
     // Editor/Edit menu commands (SPEC §2.3, §2.7)
@@ -195,7 +195,7 @@ Rectangle {
                             MenuItem { text: qsTr("New Slide"); onTriggered: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
                             MenuItem { text: qsTr("Duplicate"); onTriggered: root.slideOp(() => SlideOps.duplicateSlide(root.path, root.cue)) }
                             MenuItem { text: qsTr("Rename…"); visible: root.theme; height: visible ? implicitHeight : 0; onTriggered: renameDialog.ask(true) }
-                            MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, root.cue) }
+                            MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, [root.cue]) }
                             MenuSeparator {}
                             MenuItem { text: qsTr("Delete"); enabled: slides.count > 1; onTriggered: {
                                 const row = slides.rowOfCue(root.cue)

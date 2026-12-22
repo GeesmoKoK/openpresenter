@@ -37,7 +37,9 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Settings that are saved but have no effect (the ones without an engine behind them were removed)
 - [x] Action types with no handler (background, mediaBinPlaylist, multiScreen, communication/MIDI...), Action Palette. Audio Input, Background, Multi Screen and External Presentation actions are kept in files but marked "(not supported)"; MIDI out is Linux only and never tried on hardware
 - [x] Timers colour triggers; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
-- [x] Playlists: media items, hot keys, folder reload without restart
+- [x] Playlists: media items, hot keys, folder reload without restart, Continuous Playlist, header settings and Trigger
+- [x] Selecting several slides, slide number + Enter, Quick Edit window
+- [ ] Quick Edit (and on-canvas editing) draws text without its stroke, gradient or shadow while typing; they are kept when saving
 - [x] Bible: several translations per slide, theme, red-letter text, USFM
 - [x] Import: pptx images and backgrounds, .pro6 images/shapes/hot keys (checked by test_library only)
 - [x] Reflow keeps slides without text (a line "---")

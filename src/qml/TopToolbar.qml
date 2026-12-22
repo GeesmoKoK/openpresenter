@@ -16,6 +16,7 @@ Rectangle {
     signal modeRequested(string mode)
     signal searchRequested()
     signal moreRequested(string editor)
+    property var cues: cue >= 0 ? [cue] : []   // every selected slide
     property int cue: -1                 // slide the Theme picker can restyle alone
     signal themeRequested(string path)   // "" = whichever was open last
     color: Theme.toolbar
@@ -29,8 +30,8 @@ Rectangle {
         spacing: 2
 
         ToolButtonPP { text: qsTr("Search"); iconName: "search"; showLabel: !bar.compact; onClicked: bar.searchRequested() }
-        ToolButtonPP { text: qsTr("Text"); iconName: "text"; showLabel: !bar.compact; objectName: "textButton"; enabled: bar.mode === "show" && App.selectedPath !== ""; onClicked: textPop.open(); TextPopover { id: textPop; cue: bar.cue; y: parent.height + 4 } }
-        ToolButtonPP { text: qsTr("Theme"); iconName: "theme"; showLabel: !bar.compact; objectName: "themeButton"; onClicked: themePop.open(); enabled: bar.mode !== "theme"; ThemePopover { id: themePop; cue: bar.cue; y: parent.height + 4; onEditRequested: (p) => bar.themeRequested(p) } }
+        ToolButtonPP { text: qsTr("Text"); iconName: "text"; showLabel: !bar.compact; objectName: "textButton"; enabled: bar.mode === "show" && App.selectedPath !== ""; onClicked: textPop.open(); TextPopover { id: textPop; cue: bar.cue; cues: bar.cues; y: parent.height + 4 } }
+        ToolButtonPP { text: qsTr("Theme"); iconName: "theme"; showLabel: !bar.compact; objectName: "themeButton"; onClicked: themePop.open(); enabled: bar.mode !== "theme"; ThemePopover { id: themePop; cue: bar.cue; cues: bar.cues; y: parent.height + 4; onEditRequested: (p) => bar.themeRequested(p) } }
 
         Item { Layout.fillWidth: true }
 

@@ -84,8 +84,13 @@ public:
     // keys as in props()/setProp: font.family font.size bold italic underline color align tstroke.* tshadow.*
     Q_INVOKABLE int formatSlides(const QString &path, const QVariantList &cues, const QVariantMap &style);
     Q_INVOKABLE QVariantMap slideTextStyle(const QString &path, int cue) const;   // props of the first text element
-    Q_INVOKABLE void beginSlideOp();
-    Q_INVOKABLE void endSlideOp() { m_own = false; }
+    // (path: the document, when it is not the one in the editor). Always pair them with try/finally: nothing is saved in between.
+    Q_INVOKABLE void beginSlideOp(const QString &path = {});
+    Q_INVOKABLE void endSlideOp();
+    // Quick Edit: the texts of one slide in TextEdits of their own. quickTexts: props() + {uuid, cueUuid} of each text element.
+    Q_INVOKABLE QVariantList quickTexts(const QString &path, int cue) const;
+    Q_INVOKABLE QString quickLoad(QQuickTextDocument *doc, const QString &path, const QVariantMap &text) const;   // the baseline for quickSave
+    Q_INVOKABLE bool quickSave(const QString &path, const QVariantList &texts);   // [{uuid, cueUuid, doc, baseline}]: the changed ones, as one undo step
 
     // shared with tests: applies one text-format key to a cursor range
     static bool applyTextFormat(QTextDocument *doc, int start, int end, const QString &key, const QVariant &v);

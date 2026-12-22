@@ -107,7 +107,7 @@ public:
     // ---- announcements layer (presentations whose destination is Announcements)
     Q_INVOKABLE bool isAnnouncement(const QString &path) const;
     Q_INVOKABLE void setDestination(const QString &path, bool announcements);
-    Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue);
+    Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue, const QString &itemUuid = {}, const QString &arrangement = {});
     Q_INVOKABLE void nextAnnouncement() { stepAnnouncement(1); }
     Q_INVOKABLE void previousAnnouncement() { stepAnnouncement(-1); }
     Q_INVOKABLE void clearAnnouncements();
@@ -157,7 +157,7 @@ private:
     QString m_editMask;
     bool m_audienceOn = false, m_stageOn = false, // off until switched on: a first launch must not cover the operator display
          m_stageOnly = false, m_identify = false;
-    QString m_audPath, m_annPath;
+    QString m_audPath, m_annPath, m_annItem, m_annArrangement;   // playlist item and arrangement it was started with
     int m_audCue = -1, m_annCue = -1;
     QVariantMap m_testPattern, m_layerSources;
     QStringList m_windowed;

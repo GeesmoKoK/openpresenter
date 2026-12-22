@@ -24,6 +24,9 @@ public:
     Q_INVOKABLE void touch(const QString &path);        // after an in-memory edit
     Q_INVOKABLE bool save(const QString &path);
     Q_INVOKABLE bool isDirty(const QString &path) const { return m_dirty.contains(path); }
+    // between hold() and release() touch() and save() are only noted, so an edit of many slides saves and notifies once
+    void hold() { m_held = true; }
+    void release();
     Q_INVOKABLE void reload(const QString &path);
     QStringList reloadChanged();   // documents without unsaved edits that another program rewrote
     Q_INVOKABLE void forget(const QString &path);
@@ -45,7 +48,8 @@ private:
     explicit DocStore(QObject *parent = nullptr) : QObject(parent) {}
     QHash<QString, std::shared_ptr<rv::data::Presentation>> m_docs;
     QHash<QString, int> m_rev;
-    QSet<QString> m_dirty;
+    QSet<QString> m_dirty, m_heldTouch, m_heldSave;
+    bool m_held = false;
     QHash<QString, QDateTime> m_time;   // file time of the version in memory
     QStringList m_mediaDirs;
     QCache<QString, QImage> m_images{256 * 1024}; // cost in KiB (~256 MiB)

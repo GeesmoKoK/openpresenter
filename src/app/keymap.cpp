@@ -8,6 +8,7 @@
 #include "props.h"
 #include "settings.h"
 #include "timers.h"
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
 
@@ -55,6 +56,30 @@ KeyMap *KeyMap::instance()
 KeyMap::KeyMap(QObject *parent) : QObject(parent)
 {
     ctl::load("KeyMappings", m_doc);
+    m_numberTimer.setSingleShot(true);
+    m_numberTimer.setInterval(2000);
+    connect(&m_numberTimer, &QTimer::timeout, this, [this] { setNumber({}); });
+}
+
+// Digits, then Enter: go to that slide (SPEC §5.1).
+void KeyMap::setNumber(const QString &n)
+{
+    if (n.isEmpty()) m_numberTimer.stop();
+    else m_numberTimer.start();
+    if (n == m_number) return;
+    // keys that are shortcuts (arrows, Space, menu commands) never reach the window: watch for them while a number is pending
+    if (m_number.isEmpty()) qApp->installEventFilter(this);
+    else if (n.isEmpty()) qApp->removeEventFilter(this);
+    m_number = n;
+    emit numberChanged();
+}
+
+int KeyMap::takeNumber()
+{
+    if (m_number.isEmpty()) return -1;
+    const int n = m_number.toInt();   // 0 when it does not fit
+    setNumber({});
+    return n;
 }
 
 // The original keeps one list per platform; Linux uses the Windows one.
@@ -198,6 +223,11 @@ void KeyMap::attach(QQuickWindow *w)
 
 bool KeyMap::eventFilter(QObject *o, QEvent *e)
 {
+    if (e->type() == QEvent::ShortcutOverride && !m_number.isEmpty()) {
+        const int key = static_cast<QKeyEvent *>(e)->key();
+        if ((key < Qt::Key_0 || key > Qt::Key_9) && key != Qt::Key_Return && key != Qt::Key_Enter && !sequenceOf(key, 0).isEmpty()) setNumber({});
+        return false;
+    }
     if (o != m_window || (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)) return false;
     auto *k = static_cast<QKeyEvent *>(e);
     if (k->isAutoRepeat()) return false;
@@ -206,7 +236,13 @@ bool KeyMap::eventFilter(QObject *o, QEvent *e)
         if (const bool on = press && m_hotKeys; on != m_peek) { m_peek = on; emit peekChanged(); }
         return false;
     }
-    return press && handle(k->key(), k->modifiers());
+    if (!press) return false;
+    const QString typed = m_number;
+    if (handle(k->key(), k->modifiers())) { if (!typed.isEmpty() && m_number == typed) setNumber({}); return true; }   // a hot key: not part of a number
+    const bool digit = k->key() >= Qt::Key_0 && k->key() <= Qt::Key_9 && !(k->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier));   // Shift: French keyboards
+    if (digit && m_hotKeys && m_commands) { setNumber(m_number + QChar(k->key())); return true; }
+    if (!sequenceOf(k->key(), 0).isEmpty()) setNumber({});
+    return false;
 }
 
 bool KeyMap::trigger(const QString &kind, const QString &id)
@@ -227,7 +263,7 @@ bool KeyMap::handle(int key, Qt::KeyboardModifiers mods)
     const bool plain = !(mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
     auto *app = AppController::instance();
     const auto *doc = DocStore::instance()->get(app->selectedPath());
-    const auto rows = doc ? pro::slidesInOrder(*doc) : QVector<pro::SlideRef>();
+    const auto rows = doc ? pro::slidesInOrder(*doc, app->arrangementOf(app->selectedPath())) : QVector<pro::SlideRef>();
     // slide = the cue itself, or the first slide of a group
     auto fire = [&](auto match) {
         for (int i = 0; i < rows.size(); ++i) if (match(rows[i])) { app->trigger(app->selectedPath(), rows[i].cueIndex, i); return true; }

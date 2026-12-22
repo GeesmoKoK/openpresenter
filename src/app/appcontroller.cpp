@@ -37,6 +37,8 @@ AppController::AppController(QObject *parent) : QObject(parent)
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_rescan, qOverload<>(&QTimer::start));
     connect(Prefs::instance(), &Prefs::changed, this, [this](const QString &k) { if (k.isEmpty() || k.startsWith("ccli/")) emit liveChanged(); });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_livePath) emit liveChanged(); });
+    connect(this, &AppController::liveChanged, this, &AppController::followItems);
+    connect(this, &AppController::playlistsChanged, this, &AppController::followItems);
 }
 
 // ---------------------------------------------------------------- library
@@ -254,6 +256,9 @@ void AppController::setCurrentPlaylist(const QString &uuid)
 {
     m_playlist = uuid;
     m_selectedItem = -1;
+    m_selectedUuid.clear();
+    m_cueNext = false;
+    if (!uuid.isEmpty()) m_selectedPath.clear();   // nothing of this playlist is selected yet
     emit playlistsChanged();
     emit selectionChanged();
 }
@@ -265,7 +270,12 @@ QVariantList AppController::itemsOf(const QString &uuid) const
     if (!pl || uuid.isEmpty()) return out;
     for (const auto &it : pl->items().items()) {
         QVariantMap m{{"uuid", pro::uuid(it.uuid())}, {"name", QString::fromStdString(it.name())}};
-        if (it.has_header()) { m["kind"] = "header"; m["color"] = pro::color(it.header().color(), true); }
+        if (it.has_header()) { 
+            m["kind"] = "header"; m["color"] = pro::color(it.header().color(), true);
+            QVariantList actions;
+            for (const auto &a : it.header().actions()) actions << Actions::toMap(a);
+            m["actions"] = actions;
+        }
         else if (it.has_presentation()) {
             m["kind"] = "presentation";
             QString path = pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")});
@@ -381,8 +391,10 @@ void AppController::addMediaToPlaylist(const QVariantList &files, int index, con
 void AppController::triggerItem(int index)
 {
     auto *pl = findPlaylist(m_playlist);
-    if (!pl || index < 0 || index >= pl->items().items_size() || !pl->items().items(index).has_cue()) return;
-    const auto actions = pl->items().items(index).cue().actions();
+    if (!pl || index < 0 || index >= pl->items().items_size()) return;
+    const auto &it = pl->items().items(index);
+    if (!it.has_cue() && !it.has_header()) return;
+    const auto actions = it.has_cue() ? it.cue().actions() : it.header().actions();
     setSelectedItem(index);
     m_cueNext = false;
     Actions::instance()->runList(actions);
@@ -395,6 +407,31 @@ void AppController::addHeader(const QString &name, const QColor &color, int inde
     auto *it = insertItem(pl, index);
     it->set_name(name.toStdString());
     pro::setColor(it->mutable_header()->mutable_color(), color);
+    playlistEdited();
+}
+
+void AppController::renamePlaylistItem(int index, const QString &name)
+{
+    if (!itemAt(index) || name.trimmed().isEmpty()) return;
+    findPlaylist(m_playlist)->mutable_items()->mutable_items(index)->set_name(name.trimmed().toStdString());
+    playlistEdited();
+}
+
+void AppController::setHeaderColor(int index, const QColor &color)
+{
+    if (const auto *it = itemAt(index); !it || !it->has_header() || !color.isValid()) return;
+    pro::setColor(findPlaylist(m_playlist)->mutable_items()->mutable_items(index)->mutable_header()->mutable_color(), color);
+    playlistEdited();
+}
+
+void AppController::setHeaderTimer(int index, const QVariantMap &action)
+{
+    if (const auto *it = itemAt(index); !it || !it->has_header()) return;
+    auto *list = findPlaylist(m_playlist)->mutable_items()->mutable_items(index)->mutable_header()->mutable_actions();
+    int at = 0;
+    while (at < list->size() && !list->Get(at).has_timer()) ++at;
+    if (action.isEmpty()) { if (at == list->size()) return; list->DeleteSubrange(at, 1); }
+    else *(at < list->size() ? list->Mutable(at) : list->Add()) = Actions::fromMap(action);
     playlistEdited();
 }
 
@@ -437,6 +474,12 @@ void AppController::setPlaylistItemArrangement(int index, const QString &arr)
     if (auto *doc = DocStore::instance()->get(pro::resolveUrl(p->document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")})))
         for (const auto &a : doc->arrangements())
             if (pro::uuid(a.uuid()) == arr.toUpper()) p->set_arrangement_name(a.name());
+    if (pro::uuid(pl->items().items(index).uuid()) == m_liveUuid) {   // what is on air keeps its slide, at its place in the new order
+        const int cue = liveOrder().value(m_liveRow, -1);
+        m_liveArrangement = itemArrangement(index);
+        m_liveRow = int(liveOrder().indexOf(cue));
+        emit liveChanged();
+    }
     playlistEdited();
 }
 
@@ -456,21 +499,57 @@ void AppController::setSelectedPath(const QString &p)
 {
     m_selectedPath = toLocalFile(p);
     m_selectedItem = -1;
+    m_selectedUuid.clear();
+    m_cueNext = false;
     m_selectionMoved = true;
     emit selectionChanged();
 }
 
 void AppController::setSelectedItem(int i)
 {
-    QVariantList items = playlistItems();
-    m_selectedItem = i;
-    m_cueNext = false;
+    const QVariantMap m = playlistItems().value(i).toMap();
+    m_selectedItem = m.isEmpty() ? -1 : i;
+    m_selectedUuid = m["uuid"].toString();
     m_selectionMoved = true;
-    if (i >= 0 && i < items.size()) {
-        QVariantMap m = items[i].toMap();
-        if (m["kind"] == "presentation") m_selectedPath = m["path"].toString();
-        m_cueNext = m["kind"] == "cue";
+    if (!m.isEmpty()) m_selectedPath = m["path"].toString();   // empty for headers, media and placeholders: they have no slides
+    m_cueNext = m["kind"] == "cue";
+    emit selectionChanged();
+}
+
+const rv::data::PlaylistItem *AppController::itemAt(int index) const
+{
+    const auto *pl = m_playlist.isEmpty() ? nullptr : const_cast<AppController *>(this)->findPlaylist(m_playlist);
+    return pl && index >= 0 && index < pl->items().items_size() ? &pl->items().items(index) : nullptr;
+}
+
+QString AppController::itemArrangement(int index) const
+{
+    const auto *it = itemAt(index);
+    if (!it || !it->has_presentation()) return {};
+    const QString a = pro::uuid(it->presentation().arrangement());
+    return a.isEmpty() ? QStringLiteral("-") : a;
+}
+
+QString AppController::arrangementOf(const QString &path) const
+{
+    return path == m_selectedPath ? itemArrangement(m_selectedItem) : path == m_livePath ? m_liveArrangement : QString();
+}
+
+void AppController::followItems()
+{
+    int sel = -1, live = -1;
+    for (int i = 0; const auto *it = itemAt(i); ++i) {
+        const QString id = pro::uuid(it->uuid());
+        if (!m_selectedUuid.isEmpty() && id == m_selectedUuid) sel = i;
+        if (!m_liveUuid.isEmpty() && id == m_liveUuid) live = i;
     }
+    // started from the library or another playlist: mark its first occurrence
+    for (int i = 0; live < 0 && !m_livePath.isEmpty() && itemAt(i); ++i)
+        if (const auto &it = *itemAt(i); it.has_presentation() && pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")}) == m_livePath) live = i;
+    if (live != m_liveItem) { m_liveItem = live; emit liveItemChanged(); }
+    if (m_selectedUuid.isEmpty() || sel == m_selectedItem) return;
+    m_selectedItem = sel;
+    if (sel < 0) { m_selectedUuid.clear(); m_selectedPath.clear(); m_cueNext = false; }
     emit selectionChanged();
 }
 
@@ -480,7 +559,7 @@ QVector<int> AppController::liveOrder() const
 {
     QVector<int> out;
     if (auto *doc = DocStore::instance()->get(m_livePath))
-        for (const auto &r : pro::slidesInOrder(*doc)) out << r.cueIndex;
+        for (const auto &r : pro::slidesInOrder(*doc, m_liveArrangement)) out << r.cueIndex;
     return out;
 }
 
@@ -495,17 +574,33 @@ int AppController::step(int dir) const
 }
 
 // Non-slide actions (media, audio, clear, timers, props...) run in the Actions engine, which listens to cueTriggered.
-void AppController::trigger(const QString &path, int cue, int row)
+void AppController::trigger(const QString &path, int cue, int row, int item)
+{
+    if (item < 0 && path == m_selectedPath) item = m_selectedItem;
+    const auto *it = itemAt(item);
+    triggerAs(path, cue, row, it ? pro::uuid(it->uuid()) : QString(), itemArrangement(item));
+}
+
+void AppController::startSelected()
+{
+    const auto *doc = DocStore::instance()->get(m_selectedPath);
+    const auto order = doc ? pro::slidesInOrder(*doc, itemArrangement(m_selectedItem)) : QVector<pro::SlideRef>();
+    if (!order.isEmpty()) trigger(m_selectedPath, order.first().cueIndex, 0);
+}
+
+void AppController::triggerAs(const QString &path, int cue, int row, const QString &itemUuid, const QString &arrangement)
 {
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
     m_selectionMoved = false;
     Builds::instance()->start(path, cue);
     if (doc->content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS) { // own layer (SPEC §4.6)
-        Screens::instance()->triggerAnnouncement(path, cue);
+        Screens::instance()->triggerAnnouncement(path, cue, itemUuid, arrangement);
         emit cueTriggered(path, cue);
         return;
     }
+    m_liveUuid = itemUuid;
+    m_liveArrangement = arrangement;
     m_cueNext = false;
     m_livePath = path;
     m_liveCue = cue;
@@ -527,28 +622,24 @@ void AppController::next()
     if (m_cueNext) { triggerItem(m_selectedItem); return; }
     if (auto *scr = Screens::instance(); scr->isAnnouncement(m_selectedPath) && m_livePath != m_selectedPath) {
         if (scr->announcementPath() == m_selectedPath && scr->announcementCue() >= 0) scr->nextAnnouncement();
-        else if (auto order = pro::slidesInOrder(*DocStore::instance()->get(m_selectedPath)); !order.isEmpty()) trigger(m_selectedPath, order.first().cueIndex);
+        else startSelected();
         return;
     }
     // nothing live, or another item was selected (Up/Down, click): start the selected one at its first slide
-    if (!m_selectedPath.isEmpty() && (m_livePath.isEmpty() || (m_selectionMoved && m_livePath != m_selectedPath))) {
-        m_livePath = m_selectedPath;
-        QVector<int> order = liveOrder();
-        if (!order.isEmpty()) trigger(m_selectedPath, order.first());
+    if (!m_selectedPath.isEmpty() && (m_livePath.isEmpty() || (m_selectionMoved && (m_livePath != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
+        startSelected();
         return;
     }
     if (m_liveCue >= 0 && Builds::instance()->next(m_livePath, m_liveCue)) return; // On Click builds come before the next slide
-    if (int row = step(1); row >= 0) { trigger(m_livePath, liveOrder().at(row), row); return; }
+    if (int row = step(1); row >= 0) { triggerLive(liveOrder().at(row), row); return; }
     // end of presentation: continue with the next presentation of the playlist
     QVariantList items = playlistItems();
-    for (int i = m_selectedItem + 1; i < items.size(); ++i) {
+    for (int i = (m_selectedItem >= 0 ? m_selectedItem : m_liveItem) + 1; i < items.size(); ++i) {
         QVariantMap m = items[i].toMap();
         if (m["kind"] == "cue" && !m["missing"].toBool()) { triggerItem(i); return; }
         if (m["kind"] != "presentation" || m["path"].toString().isEmpty()) continue;
         setSelectedItem(i);
-        m_livePath = m["path"].toString();
-        QVector<int> order = liveOrder();
-        if (!order.isEmpty()) trigger(m_livePath, order.first());
+        startSelected();
         return;
     }
 }
@@ -556,7 +647,7 @@ void AppController::next()
 void AppController::previous()
 {
     if (m_liveCue >= 0 && Builds::instance()->previous(m_livePath, m_liveCue)) return;
-    if (int row = step(-1); row >= 0) trigger(m_livePath, liveOrder().at(row), row);
+    if (int row = step(-1); row >= 0) triggerLive(liveOrder().at(row), row);
 }
 
 QString AppController::liveText() const

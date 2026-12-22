@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 1280; minimumHeight: 720
     visible: true
     title: "OpenPresenter" + (App.selectedPath ? " — " + DocStore.name(App.selectedPath) : "")
-    onClosing: Qt.quit()   // output windows would otherwise keep the app alive without its operator UI
+    onClosing: { grid.finishQuickEdit(); Qt.quit() }   // output windows would otherwise keep the app alive without its operator UI
     color: Theme.window
     font.family: Theme.font
     font.pixelSize: Theme.body
@@ -45,6 +45,8 @@ ApplicationWindow {
         onEditCommand: (c) => { if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c) }
         onRevealRequested: { win.mode = "show"; library.reveal(App.selectedPath) }
         onViewModeRequested: (m) => { win.mode = "show"; grid.viewMode = m }
+        continuous: grid.continuous
+        onContinuousRequested: (on) => { grid.continuous = on; Prefs.setValue("show/continuousPlaylist", on) }
         onAboutRequested: about.open()
         showKeys: win.showKeys
         onKeyMappingsRequested: keyMappings.show()
@@ -57,6 +59,7 @@ ApplicationWindow {
         id: toolbar
         mode: win.mode
         cue: win.mode === "show" ? grid.currentCue : editor.cue
+        cues: win.mode === "show" ? grid.selectedCues : editor.cue >= 0 ? [editor.cue] : []
         onModeRequested: (m) => win.mode = m
         onThemeRequested: (p) => win.editTheme(p)
         onMoreRequested: (e) => { if (e === "props") Props.openEditor(); else if (e === "ccli") ccli.show() }
@@ -90,7 +93,7 @@ ApplicationWindow {
                 StackLayout {
                     SplitView.fillWidth: true
                     currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode === "theme" ? "edit" : win.mode)
-                    SlideGrid { id: grid; onEditSlide: (cue) => { editor.cue = cue; win.mode = "edit" } }
+                    SlideGrid { id: grid; playlistShown: library.playlistMode; onEditSlide: (cue) => { editor.cue = cue; win.mode = "edit" } }
                     EditorView { id: editor; theme: win.mode === "theme"; path: theme ? win.themePath : App.selectedPath; onThemePicked: (p) => win.editTheme(p) }
                     ReflowView { path: App.selectedPath }
                     BibleView {}
@@ -151,6 +154,6 @@ ApplicationWindow {
     Shortcut { sequence: "PgUp"; enabled: win.showKeys; onActivated: App.previous() }
     Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: library.stepItem(1) }
     Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: library.stepItem(-1) }
-    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: grid.triggerSelected() }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: { const n = KeyMap.takeNumber(); if (n < 0) grid.triggerSelected(); else grid.triggerNumber(n) } }
     Shortcut { sequence: "Delete"; enabled: win.showKeys; onActivated: grid.command("delete") }
 }

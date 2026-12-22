@@ -148,7 +148,10 @@ The legacy "Store" button is hidden with HoW integrations off [KB]; not needed i
   New Video Stream Item, New Audio Stream Item [KB/INF].
 - Right-click presentation (library or playlist): Add to ▸ <playlists> [KB], Arrangement ▸ list [KB],
   Rename, Duplicate, Delete/Remove from Playlist, Reveal in Library (⌥⌘L), Destination ▸
-  Presentation/Announcements [KB/INF], Export… .
+  Presentation/Announcements [KB/INF], Export… . In a library, Arrangement ▸ sets the presentation's own
+  selected arrangement; in a playlist it sets the item's.
+- Right-click header: Rename (in place: identity, colour and actions are kept), Color…, Remove from
+  Playlist. Placeholders can be renamed the same way.
 - Drag presentations from library/search onto a playlist name (appends) or hover-spring-open the
   playlist and drop at position [KB]. ⌘Enter / Ctrl+Enter in Quick Search adds selection to the
   selected playlist [KB].
@@ -168,6 +171,11 @@ Left → right:
    editor) [KB]; Bible presentations add **Previous Verse / Next Verse** buttons [KB]; Headers show a
    gear for header settings [KB].
 
+**Playlist header bar**: a playlist header is a bar in its own colour in the slide view, with its name, a
+**Trigger** button when it has actions, and the gear. Gear popover: name, colour, timer, timer action
+(Start / Stop / Reset…), and a timer configuration to set when it runs [KB]. Stored in `Header.color` and
+`Header.actions`; actions the popover does not edit are listed, kept in the file, and run if supported.
+
 ### 1.5 Slide view (centre)
 
 Three view modes, chosen at the footer right [KB]:
@@ -185,6 +193,17 @@ Three view modes, chosen at the footer right [KB]:
 - Easy: same text options as Table (applied on the thumbnail), Show Media Actions toggle.
 - v21.3 added these view options to the View menu with key-mappable commands [RN].
 Size slider at far right of the footer resizes thumbnails [KB]. Range ≈ 2–12 columns [EST].
+
+**Continuous Playlist** (View menu, on by default) [KB]: with a playlist selected, the slide view is one
+list with a section per item (presentations with their own header buttons and arrangement, header bars,
+placeholders, media). Selecting an item in the sidebar, or ↑/↓, scrolls to its section; Next past the last
+slide goes on with the next item. When a presentation is in the playlist twice, only the live occurrence is
+marked. Off, or with a library selected: only the selected presentation.
+
+**Selecting slides** [KB]: Ctrl/⌘+click toggles a slide, Shift+click selects a range, Ctrl/⌘+A selects all,
+Ctrl/⌘+Shift+D selects none. None of these triggers a slide; a plain click does. Right-clicking a selected
+slide keeps the selection. Slide menu commands and the Text and Theme popovers act on the whole selection,
+as one undo step.
 
 **Slide thumbnail anatomy** [INF/EST]:
 ```
@@ -209,14 +228,19 @@ Size slider at far right of the footer resizes thumbnails [KB]. Range ≈ 2–12
 
 **Slide view footer** (left → right) [KB/INF]: "+" (new slide / add cue menu), global **slide
 transition** button (orange icon + name/duration), global **media transition** button (purple icon;
-only here when Media Bin is closed) [KB], spacer, view-mode buttons, "…", size slider.
+only here when Media Bin is closed) [KB], spacer, slide number being typed (§5.1) or number of selected
+slides (OpenPresenter), view-mode buttons, "…", size slider.
 
 **Slide context menu** (right-click) [KB/INF]:
 Edit Slide; Cut / Copy / Paste / Duplicate / Delete; Group ▸ (existing groups, Other…, New Group);
 Label ▸ (labels list, Edit Labels…); Add Action ▸ (see §4.17 list) [KB]; Edit Action ▸ / Remove
 Action(s) ▸ [KB]; Theme ▸ (apply theme slide to selection) [KB]; Transition… (slide-level) [KB];
-Go to Next Timer… [KB]; Hot Key ▸ [INF]; Enable / Disable Slide [KB]; Copy Text / Quick Edit
-(right-click typo fix) [KB "Quick Edit"]; Inspector (for media cues) [KB].
+Go to Next Timer… [KB]; Hot Key ▸ [INF]; Enable / Disable Slide [KB]; Copy Text; Quick Edit…
+[KB]; Inspector (for media cues) [KB].
+
+**Quick Edit…** [KB]: a floating window with the slide's texts, editable with their formatting kept. Opening
+it never triggers the slide; closing it saves (one undo step) and updates the outputs if the slide is live.
+Keys typed there do not reach the Show mode shortcuts.
 
 Drag & drop onto the slide view: media file / media cue → creates a media action on the slide (drop
 on slide) or a standalone media cue (drop between slides) [KB]; macro, prop, timer, message, look,
@@ -457,6 +481,7 @@ Note: ⌘0 means Stage-Only in Show mode and "Fit Slide into Edit Window" in Edi
 | ProPresenter Control (local web remote) → OpenPresenter "Web Control" | — [KB] |
 | Download Manager | n/a / Ctrl+J [KB] |
 | Slide View ▸ Grid / Table / Easy, Slides by Group (v21.3) | — [RN] |
+| Continuous Playlist (checkable, on by default, key-mappable; §1.5) | — [KB] |
 
 ### 2.7 Editor (only in Edit mode / theme / stage / prop / mask editors) [KB]
 
@@ -1366,8 +1391,8 @@ inputs: computer keyboard or MIDI note (channel/pitch/velocity); separate macOS/
 | (hidden flag) | PCO hidden items [KB] |
 
 Playlist also stores: tags (colour + name), hot key, timecode enabled, timing (None / Timecode / Time
-of Day), trigger on startup, targeted layer [PROTO]. "Viewing My Full Playlist" = selecting the
-playlist (not an item) shows all its presentations' slides consecutively in the slide view [KB/INF].
+of Day), trigger on startup, targeted layer [PROTO]. "Viewing My Full Playlist" = View ▸ Continuous
+Playlist, on by default: the slide view shows every item of the playlist one after another (§1.5) [KB].
 
 ### 4.25 Remote control, network and API [KB/PROTO]
 
@@ -1447,6 +1472,7 @@ All are remappable in Key Mappings (§4.22). Columns: macOS / Windows (Linux = W
 | Previous background | ⌘← | Alt+← | [KB] |
 | Jump to group by hot key | group's key (e.g. C = Chorus) | same | [PROTO/INF] |
 | Trigger slide / cue by hot key | assigned key | same | [PROTO/INF] |
+| Go to a slide by number: digits, then Return, in arrangement order of the selected presentation. The number is dropped after about 2 s, by Esc or by any other key; out of range does nothing; a digit assigned as a hot key keeps its own job | 1 2 Return | 1 2 Enter | [KB]; timeout [EST] |
 | Trigger selected item (focused slide/cue) | Return | Enter | [INF] |
 | Move selection without triggering | ⌥+arrows in slide grid | Alt+arrows | [INF] |
 | Show Triggered Presentation | ⌘L | Ctrl+L | [KB] |
@@ -1504,6 +1530,8 @@ rule; PP uses Ctrl+Shift+C for Timers on Windows precisely to avoid this [KB]).
 |--------|-------|---------------|
 | New slide | ⇧⌘N | Ctrl+Shift+N [KB] |
 | New presentation | ⌘N | Ctrl+N [KB] |
+| Select all slides / none | ⌘A / ⇧⌘D | Ctrl+A / Ctrl+Shift+D [KB] |
+| Add slide to selection / select range | ⌘click / ⇧click | Ctrl+click / Shift+click [KB] |
 | Duplicate slide/item | ⌘D | Ctrl+D [KB] |
 | Delete slide/item | Delete | Delete [KB] |
 | Undo / Redo | ⌘Z / ⇧⌘Z | Ctrl+Z / Ctrl+Y [KB] |

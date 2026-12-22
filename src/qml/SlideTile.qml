@@ -59,6 +59,7 @@ Item {
             Text {
                 anchors.fill: parent; anchors.margins: 6
                 text: tile.easyTruncate === "end" ? tile.text : tile.text.replace(/\s*\n\s*/g, " / ")
+                textFormat: Text.PlainText
                 color: tile.easyColor; font.family: tile.easyFont; font.pixelSize: tile.easySize; font.bold: tile.easyBold; font.italic: tile.easyItalic
                 wrapMode: tile.easyTruncate === "end" ? Text.Wrap : Text.NoWrap
                 elide: ({ start: Text.ElideLeft, middle: Text.ElideMiddle, end: Text.ElideRight })[tile.easyTruncate] ?? Text.ElideRight
@@ -74,6 +75,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 x: 5
                 text: tile.number + "  " + (tile.label.length ? tile.label : tile.group)
+                textFormat: Text.PlainText
                 color: barRect.ink
                 font.family: Theme.font; font.pixelSize: Theme.small; font.bold: true
                 elide: Text.ElideRight
@@ -87,6 +89,7 @@ Item {
                 Text { visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
             }
         }
+        Rectangle { visible: tile.selected && tile.live; anchors.fill: view; color: "transparent"; border.width: 2; border.color: Theme.select }   // selected and on air
         Rectangle {
             visible: tile.hotKey.length > 0
             anchors { right: parent.right; top: parent.top; margins: 4 }
@@ -99,6 +102,6 @@ Item {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: (m) => tile.clicked(m)
-        onDoubleClicked: tile.doubleClicked()
+        onDoubleClicked: (m) => { if (m.button === Qt.LeftButton && !(m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) tile.doubleClicked() }
     }
 }

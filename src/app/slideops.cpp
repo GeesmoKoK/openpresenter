@@ -80,19 +80,44 @@ int SlideOps::duplicateSlide(const QString &path, int cue)
     return p && cue >= 0 && cue < p->cues_size() ? insertCopy(path, p->cues(cue), cue) : -1;
 }
 
-static rv::data::Cue s_clip;
-
-void SlideOps::copySlide(const QString &path, int cue)
+static QVariantList insertCopies(const QString &path, const QList<rv::data::Cue> &cues, int afterCue)
 {
-    auto *p = DocStore::instance()->get(path);
-    if (!p || cue < 0 || cue >= p->cues_size()) return;
-    s_clip = p->cues(cue);
-    s_clip.clear_hot_key(); // two slides must not answer to one key
-    copyText(path, cue);
+    QVariantList out;
+    for (const auto &c : cues) {
+        const int n = insertCopy(path, c, afterCue);
+        if (n < 0) break;
+        out << n;
+        afterCue = n;
+    }
+    return out;
 }
 
-bool SlideOps::canPaste() const { return s_clip.has_uuid(); }
-int SlideOps::pasteSlide(const QString &path, int afterCue) { return canPaste() ? insertCopy(path, s_clip, afterCue) : -1; }
+static QList<rv::data::Cue> cuesAt(const QString &path, const QVariantList &cues)
+{
+    QList<rv::data::Cue> out;
+    if (auto *p = DocStore::instance()->get(path))
+        for (const QVariant &v : cues) if (const int c = v.toInt(); c >= 0 && c < p->cues_size()) out << p->cues(c);
+    return out;
+}
+
+QVariantList SlideOps::duplicateSlides(const QString &path, const QVariantList &cues)
+{
+    return cues.isEmpty() ? QVariantList() : insertCopies(path, cuesAt(path, cues), cues.last().toInt());
+}
+
+static QList<rv::data::Cue> s_clip;
+
+void SlideOps::copySlides(const QString &path, const QVariantList &cues)
+{
+    const auto copy = cuesAt(path, cues);
+    if (copy.isEmpty()) return;
+    s_clip = copy;
+    for (auto &c : s_clip) c.clear_hot_key(); // two slides must not answer to one key
+    copyText(path, cues);
+}
+
+bool SlideOps::canPaste() const { return !s_clip.isEmpty(); }
+QVariantList SlideOps::pasteSlides(const QString &path, int afterCue) { return insertCopies(path, s_clip, afterCue); }
 
 void SlideOps::setHotKey(const QString &path, int cue, const QString &key)
 {
@@ -143,12 +168,19 @@ void SlideOps::deleteSlide(const QString &path, int cue)
     commit(path);
 }
 
+void SlideOps::deleteSlides(const QString &path, QVariantList cues)
+{
+    std::sort(cues.begin(), cues.end(), [](const QVariant &a, const QVariant &b) { return a.toInt() > b.toInt(); });   // from the end: the others keep their index
+    for (const QVariant &c : cues) deleteSlide(path, c.toInt());
+}
+
 void SlideOps::setGroup(const QString &path, int cue, const QString &groupUuid)
 {
     auto *p = DocStore::instance()->get(path);
     if (!p || cue < 0 || cue >= p->cues_size()) return;
     const auto cueId = p->cues(cue).uuid();
     int from = groupOf(*p, cue);
+    if (from >= 0 && pro::uuid(p->cue_groups(from).group().uuid()) == groupUuid.toUpper()) return;   // keeps its place
     if (from >= 0) {
         auto *ids = p->mutable_cue_groups(from)->mutable_cue_identifiers();
         for (int i = ids->size() - 1; i >= 0; --i)
@@ -201,15 +233,22 @@ void SlideOps::toggleEnabled(const QString &path, int cue)
 {
     auto *p = DocStore::instance()->get(path);
     if (!p || cue < 0 || cue >= p->cues_size()) return;
-    auto *c = p->mutable_cues(cue);
-    c->set_isenabled(!c->isenabled());
+    setEnabled(path, cue, !p->cues(cue).isenabled());
+}
+
+void SlideOps::setEnabled(const QString &path, int cue, bool on)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p || cue < 0 || cue >= p->cues_size()) return;
+    p->mutable_cues(cue)->set_isenabled(on);
     commit(path);
 }
 
-void SlideOps::copyText(const QString &path, int cue)
+void SlideOps::copyText(const QString &path, const QVariantList &cues)
 {
-    if (auto *s = DocStore::instance()->slide(path, cue))
-        QGuiApplication::clipboard()->setText(pro::slideText(s->base_slide()));
+    QStringList text;
+    for (const QVariant &c : cues) if (auto *s = DocStore::instance()->slide(path, c.toInt())) text << pro::slideText(s->base_slide());
+    if (!text.isEmpty()) QGuiApplication::clipboard()->setText(text.join("\n\n"));
 }
 
 void SlideOps::setText(const QString &path, int cue, const QString &text)

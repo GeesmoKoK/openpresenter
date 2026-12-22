@@ -4,13 +4,47 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import OpenPresenter
 
-// Presentation header + slide view (Grid / Table / Easy) + footer (SPEC §1.4, §1.5).
+// Slide view (Grid / Table / Easy) + footer (SPEC §1.4, §1.5): the selected presentation, or with
+// View ▸ Continuous Playlist every item of the playlist, one SlideSection each.
 Rectangle {
     id: root
     property string path: App.selectedPath
     property string viewMode: "grid"
     property int columns: 4
+    property bool continuous: Prefs.value("show/continuousPlaylist", true)
+    property bool playlistShown: true      // the sidebar is on a playlist, not on a library
+    readonly property var items: App.playlistItems
+    readonly property var item: App.selectedItem >= 0 ? items[App.selectedItem] || null : null
+    readonly property bool feeding: continuous && playlistShown && App.playlistView && items.length > 0
+    property bool quiet: false             // the selection moves by a click in the slide view: it is in sight already
+    property string stripFor: ""           // section with its arrangement strip open
+    // Selection of the selected presentation, in play order: selectedRow is the last one clicked, where a range starts
     property int selectedRow: -1
+    property var rows: []
+    onSelectedRowChanged: if (selectedRow < 0) rows = []; else if (rows.indexOf(selectedRow) < 0) rows = [selectedRow]
+    readonly property var selectedCues: {
+        if (slides.count < 0) return []
+        const out = []
+        for (const r of rows.slice().sort((a, b) => a - b)) { const c = slides.cueAt(r); if (c >= 0 && out.indexOf(c) < 0) out.push(c) }
+        return out
+    }
+    function select(list, row) { rows = list; selectedRow = row }
+    function pick(row, modifiers) {
+        const ctrl = modifiers & Qt.ControlModifier
+        if ((modifiers & Qt.ShiftModifier) && selectedRow >= 0) {
+            const out = ctrl ? rows.slice() : []
+            for (let r = Math.min(row, selectedRow); r <= Math.max(row, selectedRow); ++r) if (out.indexOf(r) < 0) out.push(r)
+            rows = out
+        } else if (ctrl && rows.indexOf(row) >= 0) {
+            const out = rows.filter(r => r !== row)
+            select(out, out.length ? out[out.length - 1] : -1)
+        } else select(ctrl ? rows.concat([row]) : [row], row)
+    }
+    // slides a menu command is for: the whole selection when the slide is part of it
+    function targets(cue) { return selectedCues.indexOf(cue) >= 0 ? selectedCues : [cue] }
+    function arrangementOf(it) { return it && it.kind === "presentation" ? it.arrangement || "-" : "" }
+    readonly property string itemKey: path + "#" + App.selectedItem
+    onItemKeyChanged: selectedRow = -1
     property bool timelineOpen: false
     signal editSlide(int cue)
     property bool showActions: Prefs.value("show/actionIcons", true)
@@ -23,42 +57,43 @@ Rectangle {
     readonly property color thumbBg: opt("grid", "bg", "transparent")
     color: viewMode !== "table" && thumbBg.a > 0 ? thumbBg : Theme.window
     readonly property bool groupedGrid: viewMode !== "table" && opt(viewMode, "byGroup", false)
-    // Slides by Group in Grid/Easy: the grid cells, slide rows with -1 padding so each group starts a new row
-    readonly property var cells: {
-        if (slides.count < 0 || !groupedGrid) return []
-        const out = []
-        let prev
-        for (let r = 0; r < slides.count; ++r) {
-            const g = slides.get(r).groupId
-            if (r > 0 && g !== prev) while (out.length % columns) out.push(-1)
-            out.push(r); prev = g
-        }
-        return out
-    }
     readonly property int currentCue: { if (slides.count < 0) return -1; return slides.cueAt(selectedRow) }
-    onPathChanged: selectedRow = -1
 
-    // Slide edits go through the editor's undo stack, so Ctrl+Z works in Show mode too.
-    function slideOp(f) { EditorOps.beginSlideOp(); const c = f(); EditorOps.endSlideOp(); if (c >= 0) selectedRow = slides.rowOfCue(c) }
+    // Slide edits go through the editor's undo stack, so Ctrl+Z works in Show mode too. f may return the cues to select.
+    function slideOp(f) {
+        if (!path) return
+        const before = selectedCues
+        let c
+        EditorOps.beginSlideOp(path)
+        try { c = f() } finally { EditorOps.endSlideOp() }
+        if (!c && String(before) === String(selectedCues)) return
+        const r = (c || before).map(x => slides.rowOfCue(x)).filter(x => x >= 0)
+        select(r, r.length ? r[0] : -1)
+    }
     function command(c) {
-        const cue = currentCue
+        const cues = selectedCues, last = cues.length ? cues[cues.length - 1] : -1
         if (c === "undo") EditorOps.undo()
         else if (c === "redo") EditorOps.redo()
-        else if (c === "paste" && path) slideOp(() => SlideOps.pasteSlide(path, cue))
-        else if (cue < 0) return
-        else if (c === "copy") SlideOps.copySlide(path, cue)
-        else if (c === "cut") { SlideOps.copySlide(path, cue); slideOp(() => { SlideOps.deleteSlide(path, cue); return -1 }) }
-        else if (c === "duplicate") slideOp(() => SlideOps.duplicateSlide(path, cue))
-        else if (c === "delete") slideOp(() => { SlideOps.deleteSlide(path, cue); return -1 })
+        else if (c === "selectAll") { if (slides.count) select(Array.from({ length: slides.count }, (_, i) => i), Math.max(0, selectedRow)) }
         else if (c === "deselect") selectedRow = -1
+        else if (c === "paste") { if (SlideOps.canPaste()) slideOp(() => SlideOps.pasteSlides(path, last)) }
+        else if (last < 0) return
+        else if (c === "copy") SlideOps.copySlides(path, cues)
+        else if (c === "duplicate") slideOp(() => SlideOps.duplicateSlides(path, cues))
+        else if (c === "delete" || c === "cut") {
+            const r = Math.min(...rows)
+            if (c === "cut") SlideOps.copySlides(path, cues)
+            slideOp(() => { SlideOps.deleteSlides(path, cues) })
+            select(r < slides.count ? [r] : [], r < slides.count ? r : -1)
+        }
     }
     function openActions(cue) { slideActions.path = root.path; slideActions.cue = cue; slideActions.show(); slideActions.raise() }
     // Action Palette: the new action still needs its target, so its editor opens
     function addAction(type, cue) { if (cue === undefined) cue = currentCue; if (cue < 0) return; Actions.addToSlide(root.path, cue, type); openActions(cue) }
-    function moveSelection(d) {
-        selectedRow = Math.max(0, Math.min(slides.count - 1, selectedRow + d))
-        grid.positionViewAtIndex(groupedGrid ? cells.indexOf(selectedRow) : selectedRow, GridView.Contain); table.positionViewAtIndex(selectedRow, ListView.Contain)
-    }
+    function openMenu(cue) { ctx.cue = cue; ctx.popup() }
+    function section() { return feeding ? view.item.itemAtIndex(App.selectedItem) : view.item }
+    function showRow(row) { if (feeding && !section()) view.item.positionViewAtIndex(App.selectedItem, ListView.Beginning); const s = section(); if (s && s.titled) s.showRow(row) }
+    function finishQuickEdit() { quickEdit.close() }
     readonly property var groupChoices: {
         if (slides.count < 0) return undefined
         const global = Prefs.groups, names = global.map(g => g.name.toLowerCase())
@@ -70,215 +105,28 @@ Rectangle {
         if (!name) return
         let g = Prefs.groups.find(x => x.name.toLowerCase() === name.toLowerCase())
         if (!g) { g = { uuid: "", name: name, color: "#3E90DF", hotKey: "" }; Prefs.groups = Prefs.groups.concat([g]); g = Prefs.groups.find(x => x.name === name) || g }
-        slideOp(() => { SlideOps.assignGroup(path, cue, g); return -1 })
+        const cues = targets(cue)
+        slideOp(() => { cues.forEach(c => SlideOps.assignGroup(path, c, g)) })
     }
     function triggerSelected() { if (currentCue >= 0) App.trigger(path, currentCue, selectedRow) }
 
-    SlidesModel { id: slides; path: root.path }
-    // a playlist item's arrangement overrides the document's selected one
-    Connections {
-        target: App
-        function onSelectionChanged() {
-            Qt.callLater(() => {
-                const it = App.selectedItem >= 0 ? App.playlistItems[App.selectedItem] : null
-                if (it && it.arrangement && it.path === root.path) slides.arrangement = it.arrangement
-            })
-        }
+    function triggerNumber(n) {   // typed slide number + Enter; a number without a slide does nothing
+        const cue = slides.cueAt(n - 1)
+        if (cue < 0) return
+        select([n - 1], n - 1); showRow(n - 1)
+        App.trigger(path, cue, n - 1)
     }
+
+    SlidesModel { id: slides; path: root.path; itemArrangement: root.arrangementOf(root.item) }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
 
-        // header
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Theme.headerHeight
-            color: Theme.toolbar
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6
-                spacing: 8
-                Text {
-                    text: root.path ? DocStore.name(root.path) : ""
-                    color: Theme.text; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold
-                    elide: Text.ElideRight; Layout.fillWidth: true
-                }
-                Text {
-                    visible: slides.arrangement !== ""
-                    text: arrangementBar.arrangementName
-                    color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
-                }
-                ToolButtonPP {
-                    id: destBtn
-                    objectName: "destination"
-                    property bool ann: Screens.isAnnouncement(root.path)
-                    Connections { target: DocStore; function onDocumentChanged() { destBtn.ann = Screens.isAnnouncement(root.path) } }
-                    Connections { target: root; function onPathChanged() { destBtn.ann = Screens.isAnnouncement(root.path) } }
-                    iconName: "target"; showLabel: false; implicitWidth: 30; tint: ann ? Theme.announce : Theme.text
-                    ToolTip.text: qsTr("Destination: %1").arg(ann ? qsTr("Announcements") : qsTr("Presentation"))
-                    onClicked: destMenu.popup()
-                    Menu {
-                        id: destMenu
-                        MenuItem { text: qsTr("Presentation"); onTriggered: Screens.setDestination(root.path, false) }
-                        MenuItem { text: qsTr("Announcements"); onTriggered: Screens.setDestination(root.path, true) }
-                    }
-                }
-                ToolButtonPP { iconName: "transition"; showLabel: false; implicitWidth: 30; tint: Theme.live; ToolTip.text: qsTr("Transition"); onClicked: Screens.openWindow("transitions:presentation") }
-                ToolButtonPP { iconName: "arrangement"; showLabel: false; implicitWidth: 30; active: arrangementBar.visible; onClicked: arrangementBar.visible = !arrangementBar.visible; ToolTip.text: qsTr("Arrangements") }
-                ToolButtonPP { iconName: "timeline"; showLabel: false; implicitWidth: 30; objectName: "timelineButton"; active: root.timelineOpen; ToolTip.text: qsTr("Timeline"); onClicked: root.timelineOpen = !root.timelineOpen }
-            }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
-        }
-
-        // arrangement strip (ArrangementStrip.qml: menu, manager, drag group tokens)
-        ArrangementStrip {
-            id: arrangementBar
-            visible: false
-            Layout.fillWidth: true
-            slides: slides
-            path: root.path
-        }
-
-        // slides
-        GridView {
-            id: grid
-            objectName: "slideGrid"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            visible: root.viewMode !== "table"
-            // Slides by Group: each group starts a new row; -1 cells are the padding
-            model: root.groupedGrid ? root.cells : slides
-            leftMargin: 10; topMargin: 10; rightMargin: 10
-            readonly property real tileW: Math.floor((width - 20) / root.columns)
-            cellWidth: tileW
-            cellHeight: (tileW - 10) * 9 / 16 + 20 + 10
-            ScrollBar.vertical: ScrollBar {}
-            delegate: SlideTile {
-                id: tileCell
-                required property int index
-                required property var model
-                readonly property int row: root.groupedGrid ? (root.cells[index] ?? -1) : index
-                readonly property var m: !root.groupedGrid ? model : row >= 0 && slides.count >= 0 ? slides.get(row) : ({})
-                visible: row >= 0
-                width: grid.cellWidth - 10
-                height: grid.cellHeight - 10
-                path: root.path
-                cue: m.cue ?? -1
-                number: m.number ?? 0
-                group: m.group ?? ""
-                groupColor: m.groupColor ?? "#555"
-                label: m.label ?? ""
-                labelColor: m.labelColor || "transparent"
-                hotKey: m.hotKey ?? ""
-                actions: m.actions ?? []
-                advance: m.advance ?? 0
-                text: m.text ?? ""
-                easy: root.viewMode === "easy" || KeyMap.peek
-                easySize: root.easySize
-                easyFont: root.opt("easy", "font", Theme.font)
-                easyColor: root.opt("easy", "color", Theme.text)
-                easyBold: root.opt("easy", "bold", false)
-                easyItalic: root.opt("easy", "italic", false)
-                easyAlign: root.opt("easy", "align", 1)
-                easyTruncate: root.opt("easy", "truncate", "end")
-                showActions: root.showActions
-                enabled: m.enabled ?? true
-                live: App.livePath === root.path && App.liveRow === row
-                selected: root.selectedRow === row
-                onClicked: (e) => {
-                    root.selectedRow = row
-                    if (e.button === Qt.LeftButton) App.trigger(root.path, tileCell.cue, row)
-                    else { ctx.cue = tileCell.cue; ctx.popup() }
-                }
-                onDoubleClicked: root.editSlide(tileCell.cue)
-                DropArea {   // media or a video input dragged from the Media Bin becomes an action of the slide
-                    anchors.fill: parent
-                    onDropped: (d) => {
-                        if (d.formats.indexOf("application/x-openpresenter-media") >= 0) MediaPlaylists.addToSlide(root.path, tileCell.cue, Number(d.getDataAsString("application/x-openpresenter-media")))
-                        else if (d.formats.indexOf("application/x-openpresenter-input") >= 0) LiveVideo.addToSlide(root.path, tileCell.cue, d.getDataAsString("application/x-openpresenter-input"))
-                        else if (d.formats.indexOf("application/x-openpresenter-action") >= 0) root.addAction(d.getDataAsString("application/x-openpresenter-action"), tileCell.cue)
-                        else d.accepted = false
-                    }
-                    Rectangle { anchors.fill: parent; radius: 3; color: "transparent"; border.color: Theme.media; border.width: parent.containsDrag ? 3 : 0 }
-                }
-            }
-        }
-
-        ListView {
-            id: table
-            objectName: "slideTable"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: root.viewMode === "table"
-            clip: true
-            model: slides
-            ScrollBar.vertical: ScrollBar {}
-            // U1: a label row at the top of each group, on the group colour (Slides by Group, on by default here)
-            section.property: root.opt("table", "byGroup", true) ? "groupId" : ""
-            section.delegate: Rectangle {
-                id: sec
-                required property string section
-                readonly property var g: { if (slides.count < 0) return undefined; return slides.groups.find(x => x.uuid === sec.section) }
-                objectName: "tableGroupHeader"
-                width: table.width; height: g ? 22 : 0
-                visible: !!g
-                color: g ? g.color : "transparent"
-                readonly property color ink: (color.r * 0.299 + color.g * 0.587 + color.b * 0.114) > 0.6 ? "black" : "white"
-                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: sec.g ? sec.g.name : ""; color: sec.ink; font.family: Theme.font; font.pixelSize: 12; font.bold: true }
-            }
-            delegate: Rectangle {
-                id: trow
-                required property int index
-                required property var model
-                width: table.width; height: 96
-                readonly property color base: root.opt("table", "bg", "transparent")
-                color: base.a > 0 ? (index % 2 ? Qt.darker(base, 1.08) : base) : index % 2 ? Theme.panel : Theme.panelAlt
-                border.color: App.livePath === root.path && App.liveRow === index ? Theme.live : root.selectedRow === index ? Theme.select : "transparent"
-                border.width: 2
-                Rectangle { width: 6; height: parent.height; color: trow.model.groupColor }
-                Column {
-                    id: num
-                    x: 12; y: 8; width: 34
-                    Text { objectName: "tableNumber"; text: trow.model.number; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.body; font.bold: true }
-                    Text { objectName: "tableLabel"; width: parent.width; text: trow.model.label; visible: text.length > 0; color: trow.model.labelColor || Theme.textDim; font.pixelSize: Theme.tiny; wrapMode: Text.Wrap }
-                }
-                Rectangle {
-                    id: thumbBox
-                    anchors { left: num.right; top: parent.top; bottom: parent.bottom; margins: 4 }
-                    width: (height - 4) * 16 / 9 + 4
-                    color: root.thumbBg.a > 0 ? root.thumbBg : "transparent"
-                    SlideView { anchors.fill: parent; anchors.margins: 2; path: root.path; cue: trow.model.cue }
-                }
-                Text {
-                    anchors { left: thumbBox.right; leftMargin: 12; right: notesText.left; top: parent.top; topMargin: 8; bottom: parent.bottom; bottomMargin: 8 }
-                    readonly property string trunc: root.opt("table", "truncate", "end")
-                    text: trunc === "end" ? trow.model.text : trow.model.text.replace(/\s*\n\s*/g, " / ")
-                    color: root.opt("table", "color", Theme.text)
-                    font.family: root.opt("table", "font", Theme.font); font.pixelSize: root.opt("table", "size", Theme.body)
-                    font.bold: root.opt("table", "bold", false); font.italic: root.opt("table", "italic", false)
-                    horizontalAlignment: [Text.AlignLeft, Text.AlignHCenter, Text.AlignRight][root.opt("table", "align", 0)]
-                    wrapMode: trunc === "end" ? Text.Wrap : Text.NoWrap
-                    elide: ({ start: Text.ElideLeft, middle: Text.ElideMiddle, end: Text.ElideRight })[trunc]
-                }
-                Text {
-                    id: notesText
-                    width: parent.width * 0.25
-                    anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 8; bottom: parent.bottom }
-                    text: trow.model.notes; color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
-                    wrapMode: Text.Wrap; elide: Text.ElideRight
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: (e) => {
-                        root.selectedRow = trow.index
-                        if (e.button === Qt.LeftButton) App.trigger(root.path, trow.model.cue, trow.index)
-                        else { ctx.cue = trow.model.cue; ctx.popup() }
-                    }
-                    onDoubleClicked: root.editSlide(trow.model.cue)
-                }
-            }
+        Loader {
+            id: view
+            Layout.fillWidth: true; Layout.fillHeight: true
+            sourceComponent: root.feeding ? feed : single
         }
         TimelinePanel { Layout.fillWidth: true; Layout.preferredHeight: 190; visible: root.timelineOpen && root.path.length > 0; path: root.path; slides: slides }
 
@@ -292,10 +140,12 @@ Rectangle {
                 anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8
                 spacing: 4
                 ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; enabled: root.path.length > 0
-                    onClicked: root.slideOp(() => SlideOps.addSlide(root.path, "", root.currentCue)); ToolTip.text: qsTr("New Slide") }
+                    onClicked: root.slideOp(() => [SlideOps.addSlide(root.path, "", root.currentCue)]); ToolTip.text: qsTr("New Slide") }
                 TransitionButton { objectName: "slideTransition"; which: "slide" }
                 Text { text: Transitions.slide.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }
+                Text { objectName: "typedNumber"; visible: KeyMap.number !== ""; text: qsTr("Go to slide %1 ↵").arg(KeyMap.number); color: Theme.live; font.pixelSize: Theme.body; font.bold: true }
+                Text { objectName: "selectionCount"; visible: root.rows.length > 1; text: qsTr("%1 slides selected").arg(root.rows.length); color: Theme.textDim; font.pixelSize: Theme.small }
                 ToolButtonPP { objectName: "viewGrid"; iconName: "grid"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "grid"; onClicked: root.viewMode = "grid" }
                 ToolButtonPP { objectName: "viewTable"; iconName: "list"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "table"; onClicked: root.viewMode = "table" }
                 ToolButtonPP { objectName: "viewEasy"; iconName: "easy"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "easy"; onClicked: root.viewMode = "easy" }
@@ -311,10 +161,44 @@ Rectangle {
         }
     }
 
+    Component {
+        id: single
+        SlideSection { view: root; item: root.item; itemIndex: root.item ? App.selectedItem : -1 }
+    }
+    Component {
+        id: feed
+        ListView {
+            id: list
+            objectName: "playlistFeed"
+            clip: true
+            ScrollBar.vertical: ScrollBar {}
+            boundsBehavior: Flickable.StopAtBounds
+            property string playlist: App.currentPlaylist
+            // a number, not the items: editing one item must not rebuild the sections or lose the place
+            function load() {
+                const at = playlist === App.currentPlaylist ? indexAt(1, contentY + 1) : -1
+                playlist = App.currentPlaylist
+                if (model !== root.items.length) { model = root.items.length; if (at > 0) positionViewAtIndex(Math.min(at, count - 1), ListView.Beginning) }
+                else if (at < 0) positionViewAtBeginning()
+            }
+            function go() { if (root.feeding && App.selectedItem >= 0) positionViewAtIndex(App.selectedItem, ListView.Beginning) }
+            Component.onCompleted: { playlist = App.currentPlaylist; load(); Qt.callLater(go) }
+            Connections { target: root; function onItemsChanged() { if (root.feeding) list.load() } }
+            Connections { target: App; function onSelectionChanged() { if (!root.quiet) Qt.callLater(list.go) } }
+            delegate: SlideSection {
+                required property int index
+                width: list.width
+                view: root; feed: list; itemIndex: index
+                item: root.items[index] || ({ kind: "", name: "" })
+            }
+        }
+    }
+
     Menu {
         id: ctx
         property int cue: -1
         MenuItem { text: qsTr("Edit Slide"); onTriggered: root.editSlide(ctx.cue) }
+        MenuItem { text: qsTr("Quick Edit…"); onTriggered: quickEdit.edit(root.path, ctx.cue) }
         MenuSeparator {}
         MenuItem { text: qsTr("Cut"); onTriggered: root.command("cut") }
         MenuItem { text: qsTr("Copy"); onTriggered: root.command("copy") }
@@ -330,7 +214,7 @@ Rectangle {
                 MenuItem {
                     text: modelData.name.replace(/&/g, "&&")
                     swatch: modelData.color
-                    onTriggered: root.slideOp(() => { SlideOps.assignGroup(root.path, ctx.cue, modelData); return -1 })
+                    onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.assignGroup(root.path, c, modelData)) })
                 }
             }
             MenuSeparator {}
@@ -338,8 +222,8 @@ Rectangle {
         }
         Menu {
             title: qsTr("Label")
-            MenuItem { text: qsTr("None"); onTriggered: root.slideOp(() => { SlideOps.setLabel(root.path, ctx.cue, "", "transparent"); return -1 }) }
-            Repeater { model: Prefs.labels; MenuItem { text: modelData.name.replace(/&/g, "&&"); swatch: modelData.color; onTriggered: root.slideOp(() => { SlideOps.setLabel(root.path, ctx.cue, modelData.name, modelData.color); return -1 }) } }
+            MenuItem { text: qsTr("None"); onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setLabel(root.path, c, "", "transparent")) }) }
+            Repeater { model: Prefs.labels; MenuItem { text: modelData.name.replace(/&/g, "&&"); swatch: modelData.color; onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setLabel(root.path, c, modelData.name, modelData.color)) }) } }
             MenuSeparator {}
             MenuItem { text: qsTr("Edit Labels…"); onTriggered: settingsWindow.openTab("labels") }
         }
@@ -358,17 +242,17 @@ Rectangle {
                     Repeater {
                         model: oneTheme.modelData.slides
                         MenuItem { required property var modelData; required property int index; text: modelData || qsTr("Slide %1").arg(index + 1)
-                                   onTriggered: root.slideOp(() => { Themes.apply(root.path, ctx.cue, oneTheme.modelData.path, index, false); return -1 }) }
+                                   onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => Themes.apply(root.path, c, oneTheme.modelData.path, index, false)) }) }
                     }
                 }
             }
         }
-        MenuItem { text: qsTr("Hot Key…"); onTriggered: hotKeys.ask(qsTr("Slide %1").arg(slides.rowOfCue(ctx.cue) + 1), slides.ownHotKey(ctx.cue), (k) => root.slideOp(() => { SlideOps.setHotKey(root.path, ctx.cue, k); return -1 })) }
+        MenuItem { text: qsTr("Hot Key…"); onTriggered: hotKeys.ask(qsTr("Slide %1").arg(slides.rowOfCue(ctx.cue) + 1), slides.ownHotKey(ctx.cue), (k) => root.slideOp(() => { SlideOps.setHotKey(root.path, ctx.cue, k) })) }
         MenuItem { text: qsTr("Actions && Go to Next Timer…"); onTriggered: root.openActions(ctx.cue) }
         MenuItem { text: qsTr("Transition…"); onTriggered: Screens.openWindow("transitions:cue:" + ctx.cue) }
         MenuItem { text: qsTr("Media Inspector…"); enabled: ctx.cue >= 0 && ctx.opened && MediaPlaylists.slideMedia(root.path, ctx.cue).uuid !== undefined; onTriggered: Screens.openWindow("mediaInspector:" + ctx.cue) }
-        MenuItem { text: qsTr("Enable / Disable Slide"); onTriggered: SlideOps.toggleEnabled(root.path, ctx.cue) }
-        MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, ctx.cue) }
+        MenuItem { text: qsTr("Enable / Disable Slide"); onTriggered: { const on = !slides.get(slides.rowOfCue(ctx.cue)).enabled; root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setEnabled(root.path, c, on)) }) } }
+        MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, root.targets(ctx.cue)) }
     }
 
     Dialog {
@@ -451,4 +335,5 @@ Rectangle {
         onAccepted: if (fontBox.currentIndex >= 0) root.setOpt(view, "font", fontBox.model[fontBox.currentIndex])
     }
     ActionsSlideWindow { id: slideActions; objectName: "slideActions" }
+    QuickEditWindow { id: quickEdit; objectName: "quickEdit" }
 }

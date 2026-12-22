@@ -4,6 +4,7 @@
 #include <QPointer>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QVariantList>
 #include "hotKey.pb.h"
 #include "keymapping.pb.h"
@@ -25,6 +26,7 @@ class KeyMap : public QObject {
     Q_PROPERTY(int revision READ revision NOTIFY changed)
     Q_PROPERTY(bool hotKeysEnabled MEMBER m_hotKeys NOTIFY enabledChanged)     // Show mode, focus not in a text field
     Q_PROPERTY(bool commandsEnabled MEMBER m_commands NOTIFY enabledChanged)   // focus not in a text field
+    Q_PROPERTY(QString number READ number NOTIFY numberChanged)                // slide number being typed: Enter goes to it
     Q_PROPERTY(bool peek MEMBER m_peek NOTIFY peekChanged)                     // ~ held down: Easy view
 public:
     static KeyMap *instance();
@@ -42,6 +44,9 @@ public:
     Q_INVOKABLE static QString normalized(const QString &s) { return QKeySequence(s).toString(QKeySequence::PortableText); }
     Q_INVOKABLE static QString hotKeyOf(int key, int modifiers) { return hotkey::name(hotkey::fromQt(key, Qt::KeyboardModifiers(modifiers))); }
 
+    QString number() const { return m_number; }
+    Q_INVOKABLE int takeNumber();   // on Enter: the number typed (0 = no slide has it), -1 = none
+
     bool handle(int key, Qt::KeyboardModifiers mods);   // true if something was triggered
     bool eventFilter(QObject *o, QEvent *e) override;
 
@@ -49,6 +54,7 @@ signals:
     void changed();
     void enabledChanged();
     void peekChanged();
+    void numberChanged();
 
 private:
     explicit KeyMap(QObject *parent = nullptr);
@@ -58,6 +64,9 @@ private:
     bool trigger(const QString &kind, const QString &id);
     rv::data::KeyMappingDocument m_doc;
     QPointer<QQuickWindow> m_window;
+    void setNumber(const QString &n);
+    QString m_number;
+    QTimer m_numberTimer;
     int m_rev = 0;
     bool m_hotKeys = true, m_commands = true, m_peek = false;
 };

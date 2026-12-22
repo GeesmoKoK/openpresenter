@@ -294,7 +294,7 @@ static QJsonObject presentationJson(const QString &path)
 {
     const auto *doc = DocStore::instance()->get(path);
     if (!doc) return {};
-    const auto rows = pro::slidesInOrder(*doc);
+    const auto rows = pro::slidesInOrder(*doc, AppController::instance()->arrangementOf(path));
     QJsonArray groups, slides;
     for (int i = 0; i < rows.size(); ++i) {
         slides << QJsonObject{{"enabled", doc->cues(rows[i].cueIndex).isenabled()}, {"label", rows[i].label}};
@@ -309,12 +309,17 @@ static QJsonObject presentationJson(const QString &path)
 static Reply trigger(const QString &path, int row)
 {
     const auto *doc = path.isEmpty() ? nullptr : DocStore::instance()->get(path);
-    const auto rows = doc ? pro::slidesInOrder(*doc) : QVector<pro::SlideRef>();
+    auto *app = AppController::instance();
+    const auto rows = doc ? pro::slidesInOrder(*doc, app->arrangementOf(path)) : QVector<pro::SlideRef>();
     if (row < 0 || row >= rows.size()) return fail(404, "no such slide");
     const int cue = rows[row].cueIndex;
-    auto *app = AppController::instance();
-    if (app->selectedPath() != path) app->setSelectedPath(path);
-    app->trigger(path, cue, row);
+    if (app->selectedPath() == path) app->trigger(path, cue, row);
+    else {
+        const bool live = app->livePath() == path;   // stays the same occurrence in the playlist
+        app->setSelectedPath(path);
+        if (live) app->triggerLive(cue, row);
+        else app->trigger(path, cue, row);
+    }
     return kDone;
 }
 

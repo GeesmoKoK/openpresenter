@@ -9,6 +9,8 @@ class SlidesModel : public QAbstractListModel {
     QML_ELEMENT
     Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
     Q_PROPERTY(QString arrangement READ arrangement WRITE setArrangement NOTIFY arrangementChanged)
+    // set for a playlist item: "-" (Master) or an arrangement, shown instead of the document's; "" outside playlists
+    Q_PROPERTY(QString itemArrangement READ itemArrangement WRITE setItemArrangement NOTIFY itemArrangementChanged)
     Q_PROPERTY(QVariantList arrangements READ arrangements NOTIFY contentChanged)
     Q_PROPERTY(QVariantList groups READ groups NOTIFY contentChanged)
     Q_PROPERTY(int count READ count NOTIFY contentChanged)
@@ -22,7 +24,9 @@ public:
 
     QString path() const { return m_path; }
     void setPath(const QString &p);
-    QString arrangement() const { return m_arrangement; }
+    QString arrangement() const { return m_arrangement; }   // "" = Master
+    QString itemArrangement() const { return m_item; }
+    void setItemArrangement(const QString &a);
     void setArrangement(const QString &a);
     QVariantList arrangements() const;
     QVariantList groups() const;
@@ -35,11 +39,12 @@ public:
 signals:
     void pathChanged();
     void arrangementChanged();
+    void itemArrangementChanged();
     void contentChanged();
 
 private:
     void rebuild();
-    QString m_path, m_arrangement;
+    QString m_path, m_arrangement, m_item;
     QVector<pro::SlideRef> m_rows;
     QVector<QString> m_groupIds;
 };

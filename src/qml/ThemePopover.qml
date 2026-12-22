@@ -11,6 +11,7 @@ Popup {
     property bool media: true
     property bool oneSlide: false
     property int cue: -1
+    property var cues: cue >= 0 ? [cue] : []    // the selected slides
     width: 520; height: 520
     padding: 0
     onAboutToShow: { Themes.refresh(); if (cue < 0) oneSlide = false }
@@ -18,9 +19,8 @@ Popup {
 
     function use(theme, slide) {
         if (!App.selectedPath) return
-        EditorOps.beginSlideOp()
-        Themes.apply(App.selectedPath, oneSlide ? cue : -1, theme, slide, media)
-        EditorOps.endSlideOp()
+        EditorOps.beginSlideOp(App.selectedPath)
+        try { (oneSlide ? cues : [-1]).forEach(c => Themes.apply(App.selectedPath, c, theme, slide, media)) } finally { EditorOps.endSlideOp() }
         pop.close()
     }
 
@@ -32,7 +32,7 @@ Popup {
             Text { text: qsTr("Themes"); color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.leftMargin: 4 }
             Item { Layout.fillWidth: true }
             Repeater {
-                model: [qsTr("All Slides"), qsTr("This Slide")]
+                model: [qsTr("All Slides"), pop.cues.length > 1 ? qsTr("Selected Slides") : qsTr("This Slide")]
                 Button {
                     id: scope
                     background: Rectangle { radius: 4; color: scope.checked ? Theme.select : Theme.control }
@@ -66,7 +66,7 @@ Popup {
                 spacing: 4
                 RowLayout {
                     width: parent.width
-                    Text { text: th.modelData.name; color: Theme.text; font.pixelSize: Theme.small; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { text: th.modelData.name; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: Theme.small; Layout.fillWidth: true; elide: Text.ElideRight }
                     ToolButtonPP { iconName: "edit"; showLabel: false; implicitWidth: 24; implicitHeight: 20; ToolTip.text: qsTr("Edit Theme"); onClicked: { pop.close(); pop.editRequested(th.modelData.path) } }
                 }
                 Flow {

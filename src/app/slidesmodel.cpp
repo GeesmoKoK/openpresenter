@@ -15,31 +15,38 @@ void SlidesModel::setPath(const QString &p)
 {
     if (p == m_path) return;
     m_path = p;
-    m_arrangement.clear();
-    if (auto *doc = DocStore::instance()->get(p)) m_arrangement = pro::uuid(doc->selected_arrangement());
     rebuild();
     emit pathChanged();
-    emit arrangementChanged();
 }
 
+void SlidesModel::setItemArrangement(const QString &a)
+{
+    if (a == m_item) return;
+    m_item = a;
+    rebuild();
+    emit itemArrangementChanged();
+}
+
+// The arrangement chosen in the document, saved with it like the original does.
 void SlidesModel::setArrangement(const QString &a)
 {
-    if (a == m_arrangement) return;
-    m_arrangement = a;
-    if (auto *doc = DocStore::instance()->get(m_path)) {
-        if (a.isEmpty()) doc->clear_selected_arrangement();
-        else doc->mutable_selected_arrangement()->set_string(a.toStdString());
-    }
-    rebuild();
-    emit arrangementChanged();
+    auto *doc = DocStore::instance()->get(m_path);
+    if (!doc || a == pro::uuid(doc->selected_arrangement())) return;
+    if (a.isEmpty()) doc->clear_selected_arrangement();
+    else doc->mutable_selected_arrangement()->set_string(a.toStdString());
+    DocStore::instance()->touch(m_path);
+    DocStore::instance()->save(m_path);
 }
 
 void SlidesModel::rebuild()
 {
+    const QString before = m_arrangement;
     beginResetModel();
     m_rows.clear();
     m_groupIds.clear();
+    m_arrangement.clear();
     if (auto *doc = DocStore::instance()->get(m_path)) {
+        m_arrangement = m_item == "-" ? QString() : !m_item.isEmpty() ? m_item : pro::uuid(doc->selected_arrangement());
         // an empty arrangement id means "no arrangement": plain group order
         m_rows = pro::slidesInOrder(*doc, m_arrangement.isEmpty() ? QStringLiteral("-") : m_arrangement);
         QHash<QString, QString> groupOfCue;
@@ -49,6 +56,7 @@ void SlidesModel::rebuild()
     }
     endResetModel();
     emit contentChanged();
+    if (m_arrangement != before) emit arrangementChanged();
 }
 
 int SlidesModel::rowOfCue(int cue) const

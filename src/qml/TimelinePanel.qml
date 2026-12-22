@@ -29,7 +29,7 @@ Rectangle {
     }
     function seconds(text) { return text.trim().split(":").reduce((a, p) => a * 60 + (parseFloat(p) || 0), 0) }
     // edits go through the undo stack of the document
-    function edit(f) { EditorOps.beginSlideOp(); f(); EditorOps.endSlideOp() }
+    function edit(f) { EditorOps.beginSlideOp(path); try { f() } finally { EditorOps.endSlideOp() } }
 
     ColumnLayout {
         anchors.fill: parent
@@ -123,7 +123,7 @@ Rectangle {
                             color: modelData.track === 0 ? modelData.color : Theme.control
                             border.color: root.tints[modelData.track]; border.width: 1
                             Rectangle { width: 2; height: parent.height; color: root.tints[chip.modelData.track] }
-                            Text { id: chipText; x: 6; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 108); elide: Text.ElideRight; text: chip.modelData.name; color: "white"; font.pixelSize: Theme.tiny }
+                            Text { id: chipText; x: 6; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, 108); elide: Text.ElideRight; text: chip.modelData.name; textFormat: Text.PlainText; color: "white"; font.pixelSize: Theme.tiny }
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton

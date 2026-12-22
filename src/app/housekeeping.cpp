@@ -21,7 +21,7 @@
 bool LibraryOps::writePdf(const QString &path, const QString &dest, int perPage)
 {
     const auto *doc = DocStore::instance()->get(path);
-    const auto rows = doc ? pro::slidesInOrder(*doc) : QVector<pro::SlideRef>();
+    const auto rows = doc ? pro::slidesInOrder(*doc, AppController::instance()->arrangementOf(path)) : QVector<pro::SlideRef>();
     if (rows.isEmpty()) return false;
     QSaveFile file(AppController::toLocalFile(dest));
     if (!file.open(QIODevice::WriteOnly)) return false;

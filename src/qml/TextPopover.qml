@@ -10,6 +10,7 @@ Popup {
     id: pop
     objectName: "textPopover"
     property int cue: -1
+    property var cues: cue >= 0 ? [cue] : []    // the selected slides
     property var start: ({})    // style of the first text element, to fill the controls
     property var style: ({})    // what the user changed
     width: 340
@@ -21,7 +22,7 @@ Popup {
     function set(k, v) { const s = Object.assign({}, style); s[k] = v; style = s }
     function apply() {
         if (!App.selectedPath || Object.keys(style).length === 0) return 0
-        const n = EditorOps.formatSlides(App.selectedPath, cue >= 0 ? [cue] : [], style)
+        const n = EditorOps.formatSlides(App.selectedPath, cues, style)
         style = {}
         return n
     }
@@ -66,7 +67,7 @@ Popup {
         anchors.fill: parent
         spacing: 6
         Text {
-            text: pop.cue >= 0 ? qsTr("Text — selected slide") : qsTr("Text — all slides of the presentation")
+            text: pop.cues.length > 1 ? qsTr("Text — %1 selected slides").arg(pop.cues.length) : pop.cues.length ? qsTr("Text — selected slide") : qsTr("Text — all slides of the presentation")
             color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold
         }
         RowLayout {

@@ -847,12 +847,14 @@ void Screens::setDestination(const QString &path, bool ann)
     DocStore::instance()->save(path);
 }
 
-void Screens::triggerAnnouncement(const QString &path, int cue)
+void Screens::triggerAnnouncement(const QString &path, int cue, const QString &itemUuid, const QString &arrangement)
 {
     auto *d = DocStore::instance()->get(path);
     if (!d || cue < 0 || cue >= d->cues_size()) return;
     m_annPath = path;
     m_annCue = cue;
+    m_annItem = itemUuid;
+    m_annArrangement = arrangement;
     emit announcementsChanged();
     // Go To Next timer drives the typical announcement loop (SPEC §4.6).
     const double secs = Actions::autoAdvanceSeconds(d->cues(cue), d->slide_show_duration());
@@ -864,7 +866,7 @@ void Screens::advanceAnnouncement()
     auto *d = DocStore::instance()->get(m_annPath);
     if (!d || m_annCue < 0 || m_annCue >= d->cues_size()) return;
     QVector<int> order; QVector<bool> on;
-    for (const auto &r : pro::slidesInOrder(*d)) { order << r.cueIndex; on << d->cues(r.cueIndex).isenabled(); }
+    for (const auto &r : pro::slidesInOrder(*d, m_annArrangement)) { order << r.cueIndex; on << d->cues(r.cueIndex).isenabled(); }
     const auto &c = d->cues(m_annCue);
     int target = -1;
     for (int i = 0; i < d->cues_size(); ++i) if (pro::uuid(d->cues(i).uuid()) == pro::uuid(c.completion_target_uuid())) target = i;
@@ -876,8 +878,8 @@ void Screens::advanceAnnouncement()
 void Screens::fireAnnouncement(int cue)
 {
     if (cue < 0) return;
-    if (isAnnouncement(m_annPath)) AppController::instance()->trigger(m_annPath, cue);
-    else triggerAnnouncement(m_annPath, cue);
+    if (isAnnouncement(m_annPath)) AppController::instance()->triggerAs(m_annPath, cue, -1, m_annItem, m_annArrangement);
+    else triggerAnnouncement(m_annPath, cue, m_annItem, m_annArrangement);
 }
 
 void Screens::stepAnnouncement(int delta)
@@ -886,7 +888,7 @@ void Screens::stepAnnouncement(int delta)
     if (!d) return;
     if (m_annCue >= 0 && (delta > 0 ? Builds::instance()->next(m_annPath, m_annCue) : Builds::instance()->previous(m_annPath, m_annCue))) return;
     QVector<int> order;
-    for (const auto &r : pro::slidesInOrder(*d)) order << r.cueIndex;
+    for (const auto &r : pro::slidesInOrder(*d, m_annArrangement)) order << r.cueIndex;
     const int i = m_annCue < 0 ? (delta > 0 ? 0 : -1) : order.indexOf(m_annCue) + delta;
     if (i >= 0 && i < order.size()) fireAnnouncement(order[i]);
 }

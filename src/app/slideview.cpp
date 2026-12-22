@@ -166,9 +166,14 @@ void SlideView::paint(QPainter *p)
         if (ctx.anim) ctx.anim = &moved;
         slide = &shown;
     }
+    if (m_hideText) {
+        if (slide != &shown) shown = *slide;
+        for (auto &e : *shown.mutable_elements()) if (!e.element().hidden()) e.mutable_element()->clear_text();
+        slide = &shown;
+    }
     const bool moving = m_live && render::scrolls(*slide), linked = StageLayouts::linked(*slide);
     if (linked) {
-        if (!look) shown = *slide;
+        if (slide != &shown) shown = *slide;
         StageLayouts::resolve(&shown);
         slide = &shown;
     }

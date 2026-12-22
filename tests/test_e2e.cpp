@@ -69,7 +69,7 @@ class TestE2E : public QObject {
     QQuickItem *tile(int row)
     {
         QQuickItem *t = nullptr, *g = item("slideGrid");
-        if (g) { QMetaObject::invokeMethod(g, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 4)); QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, row)); }
+        if (g) { js(QString("grid.showRow(%1)").arg(row)); QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, row)); }
         return t;
     }
     void select(const QString &name)
@@ -78,6 +78,33 @@ class TestE2E : public QObject {
         QTRY_VERIFY(tile(0));
     }
     void focusSlides() { win->contentItem()->forceActiveFocus(); }
+
+    void clickWith(QQuickItem *i, Qt::KeyboardModifiers m, Qt::MouseButton b = Qt::LeftButton)
+    {
+        QVERIFY(i);
+        QTest::mouseClick(win, b, m, i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint());
+    }
+    void useMaster(const QString &f) { SlidesModel m; m.setPath(f); m.setArrangement({}); }   // earlier tests leave their arrangements
+    QVariantList rows() { return js("grid.rows.slice().sort((a, b) => a - b)").toList(); }
+    int cuesOnDisk(const QString &f) { rv::data::Presentation p; return pro::loadPresentation(f, p) ? p.cues_size() : -1; }
+    // calls the item of the slide menu that is reached through these texts
+    bool slideMenu(int cue, const QStringList &path)
+    {
+        QString want = "'" + path.join("','") + "'";
+        return js(QString(R"((function(cue, path) {
+            for (const o of grid.resources) if (o.hasOwnProperty("cue") && o.popup) {
+                o.cue = cue
+                let menu = o
+                for (let step = 0; step < path.length; ++step) {
+                    let hit = null
+                    for (let i = 0; i < menu.count; ++i) { const it = menu.itemAt(i); if (it && it.text === path[step]) hit = it }
+                    if (!hit) return false
+                    if (step === path.length - 1) { hit.triggered(); return true }
+                    menu = hit.subMenu
+                }
+            }
+            return false })(%1, [%2]))").arg(cue).arg(want)).toBool();
+    }
 
     void drop(QQuickItem *on, QMimeData *mime)
     {
@@ -950,10 +977,494 @@ private slots:
             expect << r;
         }
         QVERIFY(expect.contains(-1));
-        QTRY_COMPARE(js("grid.cells").toList(), expect);   // the grid model follows the document once it is saved
+        QTRY_COMPARE(item("slideGrid")->property("cells").toList(), expect);   // the grid model follows the document once it is saved
         QTRY_COMPARE(item("slideGrid")->property("count").toInt(), expect.size());
         js("grid.setOpt('grid', 'byGroup', false); grid.setOpt('table', 'bg', ''); grid.setOpt('table', 'truncate', 'end')");
         QTRY_COMPARE(item("slideGrid")->property("count").toInt(), m.count());
+    }
+
+    // audit round 2, F1: several slides, and none of the ways to select them goes on air
+    void severalSlidesCanBeSelected()
+    {
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        select("Amazing Grace");
+        const int n = DocStore::instance()->get(f)->cues_size();
+        QTRY_VERIFY(tile(n - 1));
+        click(tile(0));
+        QCOMPARE(app->liveRow(), 0);
+        QCOMPARE(rows(), QVariantList({0}));
+        clickWith(tile(2), Qt::ControlModifier);
+        QCOMPARE(rows(), QVariantList({0, 2}));
+        QVERIFY(tile(0)->property("selected").toBool() && tile(2)->property("selected").toBool() && !tile(1)->property("selected").toBool());
+        clickWith(tile(4), Qt::ShiftModifier);
+        QCOMPARE(rows(), QVariantList({2, 3, 4}));
+        clickWith(tile(3), Qt::ControlModifier);
+        QCOMPARE(rows(), QVariantList({2, 4}));
+        QCOMPARE(js("toolbar.cues.length").toInt(), 2);
+        // the right button keeps the selection on one of its slides, and moves it elsewhere
+        clickWith(tile(2), {}, Qt::RightButton);
+        QCOMPARE(rows(), QVariantList({2, 4}));
+        key(Qt::Key_Escape);
+        clickWith(tile(1), {}, Qt::RightButton);
+        QCOMPARE(rows(), QVariantList({1}));
+        key(Qt::Key_Escape);
+        focusSlides();
+        key(Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(rows().size(), n);
+        shot(win, "selectall");
+        key(Qt::Key_D, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(rows().size(), 0);
+        QCOMPARE(app->liveRow(), 0);   // still the first click
+
+        // one undo step each, on the whole selection
+        js("EditorOps.path = ''; EditorOps.path = App.selectedPath");
+        auto choose = [&] { js("grid.select([1, 3, 4], 1)"); };
+        auto uuids = [&] { QStringList out; const auto *p = DocStore::instance()->get(f); for (const auto &r : pro::slidesInOrder(*p)) out << pro::uuid(p->cues(r.cueIndex).uuid()); return out; };
+        const QStringList order = uuids();
+        choose();
+        key(Qt::Key_Delete);
+        QCOMPARE(cuesOnDisk(f), n - 3);
+        QStringList left = order; left.removeAt(4); left.removeAt(3); left.removeAt(1);
+        QCOMPARE(uuids(), left);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(cuesOnDisk(f), n);
+        QCOMPARE(uuids(), order);
+        choose();
+        key(Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(cuesOnDisk(f), n - 3);
+        js("grid.select([0], 0)");
+        key(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(cuesOnDisk(f), n);
+        QCOMPARE(rows(), QVariantList({1, 2, 3}));   // what was pasted is selected, after slide 1
+        key(Qt::Key_Z, Qt::ControlModifier); key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(uuids(), order);
+        choose();
+        key(Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(cuesOnDisk(f), n + 3);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(uuids(), order);
+        choose();
+        QVERIFY(slideMenu(DocStore::instance()->get(f) ? js("grid.selectedCues[0]").toInt() : 0, {"Enable / Disable Slide"}));
+        auto disabled = [&] { int k = 0; for (const auto &c : DocStore::instance()->get(f)->cues()) k += !c.isenabled(); return k; };
+        QCOMPARE(disabled(), 3);
+        js("EditorOps.undo()");
+        QCOMPARE(disabled(), 0);
+        choose();
+        js("grid.assignOtherGroup(grid.selectedCues[0], 'Bunch')");
+        auto inGroup = [&] { for (const auto &g : DocStore::instance()->get(f)->cue_groups()) if (g.group().name() == "Bunch") return g.cue_identifiers_size(); return 0; };
+        QCOMPARE(inGroup(), 3);
+        QCOMPARE(js("grid.selectedCues.length").toInt(), 3);   // the same slides, at their new places
+        js("EditorOps.undo()");
+        QCOMPARE(inGroup(), 0);
+        QCOMPARE(uuids(), order);
+        choose();
+        QVERIFY(slideMenu(js("grid.selectedCues[0]").toInt(), {"Label", "None"}));
+        js("EditorOps.undo()");
+        // toolbar Text: the selection and nothing else
+        choose();
+        const QVariantList cues = js("grid.selectedCues").toList();
+        js("toolbar.textPopover.open(); toolbar.textPopover.set('font.size', 47); toolbar.textPopover.apply(); toolbar.textPopover.close()");
+        int styled = 0;
+        for (int c = 0; c < n; ++c) if (js(QString("EditorOps.slideTextStyle(App.selectedPath, %1)['font.size']").arg(c)).toInt() == 47) { QVERIFY(cues.contains(c)); ++styled; }
+        QCOMPARE(styled, 3);
+        js("EditorOps.undo()");
+        QCOMPARE(app->liveRow(), 0);
+
+        // Easy and Table
+        js("grid.selectedRow = -1; grid.viewMode = 'easy'");
+        clickWith(tile(1), Qt::ControlModifier);
+        clickWith(tile(3), Qt::ShiftModifier);
+        QCOMPARE(rows(), QVariantList({1, 2, 3}));
+        js("grid.selectedRow = -1; grid.viewMode = 'table'");
+        auto trow = [&](int r) { js(QString("grid.showRow(%1)").arg(r)); QQuickItem *t = nullptr; QMetaObject::invokeMethod(item("slideTable"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, r)); return t; };
+        QTRY_VERIFY(trow(0));
+        clickWith(trow(0), Qt::ControlModifier);
+        clickWith(trow(2), Qt::ControlModifier);
+        QCOMPARE(rows(), QVariantList({0, 2}));
+        clickWith(trow(3), Qt::ShiftModifier);
+        QCOMPARE(rows(), QVariantList({2, 3}));
+        QVERIFY(trow(3)->property("picked").toBool());
+        shot(win, "tableselection");
+        QCOMPARE(app->liveRow(), 0);
+        click(trow(3));
+        QCOMPARE(app->liveRow(), 3);
+        QCOMPARE(rows(), QVariantList({3}));
+        js("grid.viewMode = 'grid'; grid.selectedRow = -1");
+    }
+
+    // F3: digits, then Enter
+    void slideNumberAndEnter()
+    {
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        select("Amazing Grace");
+        const int n = pro::slidesInOrder(*DocStore::instance()->get(f)).size();
+        QVERIFY(n >= 6);
+        QTRY_VERIFY(tile(5));
+        click(tile(1));
+        key(Qt::Key_5);
+        QCOMPARE(app->liveRow(), 1);
+        QVERIFY(item("typedNumber")->isVisible());
+        shot(win, "typednumber");
+        key(Qt::Key_Return);
+        QCOMPARE(app->liveRow(), 4);
+        QVERIFY(!item("typedNumber")->isVisible());
+        QTest::keyClick(win, Qt::Key_3, Qt::KeypadModifier);
+        QTest::keyClick(win, Qt::Key_Enter, Qt::KeypadModifier);
+        QCOMPARE(app->liveRow(), 2);
+        // no such slide: nothing, not even the selected one again
+        app->clearSlide();
+        for (const auto &no : {QList<Qt::Key>{Qt::Key_9, Qt::Key_9}, {Qt::Key_0}}) {
+            for (auto k : no) key(k);
+            key(Qt::Key_Return);
+            QVERIFY(!app->slideLayer());
+        }
+        key(Qt::Key_Return);   // without a number Enter is the selected slide, as before
+        QCOMPARE(app->liveRow(), 2);
+        // Esc, another key, or 2 s drop the number
+        key(Qt::Key_6); key(Qt::Key_Escape);
+        QCOMPARE(js("KeyMap.number").toString(), QString());
+        key(Qt::Key_6); key(Qt::Key_Right);
+        QCOMPARE(js("KeyMap.number").toString(), QString());
+        QCOMPARE(app->liveRow(), 3);
+        key(Qt::Key_6); key(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(js("KeyMap.number").toString(), QString());
+        key(Qt::Key_6);
+        QCOMPARE(js("KeyMap.number").toString(), QString("6"));
+        QTest::qWait(1000);
+        QCOMPARE(js("KeyMap.number").toString(), QString("6"));
+        QTRY_COMPARE_WITH_TIMEOUT(js("KeyMap.number").toString(), QString(), 2500);
+        // a digit that is a hot key stays one
+        const int cue = pro::slidesInOrder(*DocStore::instance()->get(f))[5].cueIndex;
+        js(QString("SlideOps.setHotKey('%1', %2, '2')").arg(f).arg(cue));
+        key(Qt::Key_2);
+        QCOMPARE(app->liveRow(), 5);
+        QCOMPARE(js("KeyMap.number").toString(), QString());
+        js(QString("SlideOps.setHotKey('%1', %2, '')").arg(f).arg(cue));
+        // in the order of the arrangement
+        const auto *doc = DocStore::instance()->get(f);
+        const QString g0 = pro::uuid(doc->cue_groups(0).group().uuid()), g1 = pro::uuid(doc->cue_groups(1).group().uuid());
+        const int second = doc->cue_groups(1).cue_identifiers_size();
+        const QString a = js("LibraryOps.newArrangement('" + f + "', 'Swapped', false)").toString();
+        js(QString("LibraryOps.setArrangementGroups('%1','%2',['%3','%4'])").arg(f, a, g1, g0));
+        key(Qt::Key(Qt::Key_0 + second + 1)); key(Qt::Key_Return);
+        QCOMPARE(app->liveRow(), second);
+        QCOMPARE(pro::uuid(doc->cues(app->liveCue()).uuid()), pro::uuid(doc->cue_groups(0).cue_identifiers(0)));
+        js("LibraryOps.deleteArrangement('" + f + "', '" + a + "')");
+        // not while typing in a text field, and not in other modes
+        js("quickSearch.open()");
+        QTRY_VERIFY(js("typing || quickSearch.active").toBool());
+        js("quickSearch.close()");
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+        win->setProperty("mode", "edit");
+        focusSlides();
+        key(Qt::Key_3);
+        QCOMPARE(js("KeyMap.number").toString(), QString());
+    }
+
+    // F2: fix a typo without leaving Show mode or going on air
+    void quickEditSavesOnClose()
+    {
+        const QString f = lib("v7 - Come Thou Fount");
+        select("v7 - Come Thou Fount");
+        const auto refs = pro::slidesInOrder(*DocStore::instance()->get(f));
+        const int live = refs[0].cueIndex, cue = refs[1].cueIndex;
+        click(tile(0));
+        auto first = [&](int c) -> const rv::data::Graphics::Element * { for (const auto &e : pro::slideOf(DocStore::instance()->get(f)->cues(c))->base_slide().elements()) if (e.element().has_text()) return &e.element(); return nullptr; };
+        QVERIFY(first(cue));
+        const std::string before = first(cue)->text().SerializeAsString();
+        const QVariantMap style = js(QString("EditorOps.slideTextStyle(App.selectedPath, %1)").arg(cue)).toMap();
+        js("EditorOps.path = ''; EditorOps.path = App.selectedPath");
+        // open and close: nothing is written, there is nothing to undo
+        QVERIFY(slideMenu(cue, {"Quick Edit…"}));
+        auto *w = win->findChild<QQuickWindow *>("quickEdit");
+        QVERIFY(w && QTest::qWaitForWindowActive(w));
+        QCOMPARE(w->modality(), Qt::NonModal);
+        shot(w, "quickedit");
+        w->close();
+        QCOMPARE(first(cue)->text().SerializeAsString(), before);
+        QVERIFY(!js("EditorOps.canUndo").toBool());
+        // type; digits, letters, Space and Enter stay in the window
+        js(QString("SlideOps.setHotKey('%1', %2, 'K')").arg(f).arg(refs[2].cueIndex));
+        QVERIFY(slideMenu(cue, {"Quick Edit…"}));
+        QVERIFY(QTest::qWaitForWindowActive(w));
+        auto *text = item("quickEditText", w->contentItem());
+        QVERIFY(text);
+        QTRY_VERIFY(text->hasActiveFocus());
+        for (char c : QByteArray(" k 2")) QTest::keyClick(w, c);
+        QTest::keyClick(w, Qt::Key_Return);
+        for (char c : QByteArray("Fixed")) QTest::keyClick(w, c);
+        QCOMPARE(app->liveCue(), live);
+        QCOMPARE(win->property("mode").toString(), QString("show"));
+        QCOMPARE(js("KeyMap.number").toString(), QString());
+        QCOMPARE(first(cue)->text().SerializeAsString(), before);   // not before it is closed
+        shot(w, "quickedit2");
+        // the slide is found again although another one before it went away meanwhile
+        js(QString("grid.slideOp(() => { SlideOps.deleteSlide('%1', %2) })").arg(f).arg(live));
+        const int now = cue > live ? cue - 1 : cue;
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTRY_VERIFY(!w->isVisible());
+        QVERIFY(js(QString("EditorOps.slideTextStyle(App.selectedPath, %1).hasText").arg(now)).toBool());
+        rv::data::Presentation disk;
+        QVERIFY(pro::loadPresentation(f, disk));
+        const QString saved = pro::slideText(pro::slideOf(disk.cues(now))->base_slide());
+        QVERIFY2(saved.contains(" k 2") && saved.contains("Fixed"), qPrintable(saved));
+        const QVariantMap after = js(QString("EditorOps.slideTextStyle(App.selectedPath, %1)").arg(now)).toMap();
+        for (const char *k : {"font.family", "font.size", "bold", "italic", "color", "align"}) QCOMPARE(after[k], style[k]);
+        js("EditorOps.undo()");
+        QCOMPARE(first(now)->text().SerializeAsString(), before);
+        js("EditorOps.undo()");
+        js(QString("SlideOps.setHotKey('%1', %2, '')").arg(f).arg(refs[2].cueIndex));
+        // a live slide: what is on air changes when the window is closed
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+        click(tile(1));
+        QVERIFY(slideMenu(app->liveCue(), {"Quick Edit…"}));
+        QVERIFY(QTest::qWaitForWindowActive(w));
+        for (char c : QByteArray("LiveFix")) QTest::keyClick(w, c);
+        QVERIFY(!app->liveText().contains("LiveFix"));
+        QMetaObject::invokeMethod(item("quickEditDone", w->contentItem()), "clicked");
+        QTRY_VERIFY(app->liveText().contains("LiveFix"));
+        js("EditorOps.undo()");
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    // U2: colour, name and timer of a header are changed in place; what the file had stays
+    void headerSettingsKeepItsActions()
+    {
+        const QString pl = app->createPlaylist("Headers");
+        app->setCurrentPlaylist(pl);
+        app->addHeader("Welcome", QColor("#204060"));
+        app->addPlaceholder("Song of the day");
+        app->addToPlaylist(lib("It Is Well"));
+        auto *items = app->playlistNode(pl)->mutable_items();
+        // as another program might have left it: an action this app knows, and one from the future
+        rv::data::Action clear = Actions::fromMap(Actions::newAction("clear")), future;
+        pro::newUuid(future.mutable_uuid());
+        future.set_isenabled(true);
+        future.GetReflection()->MutableUnknownFields(&future)->AddLengthDelimited(900, "from the future");
+        *items->mutable_items(0)->mutable_header()->add_actions() = future;
+        *items->mutable_items(0)->mutable_header()->add_actions() = clear;
+        app->commitPlaylists();
+        const std::string uuid = items->items(0).uuid().string(), placeholder = items->items(1).uuid().string();
+        const QString timer = js("Timers.add('Service')").toString();
+
+        app->setSelectedItem(0);
+        QQuickItem *bar = nullptr;
+        QTRY_VERIFY((bar = item("itemBar")) && bar->isVisible() && bar->property("isHeader").toBool());
+        QCOMPARE(bar->property("color").value<QColor>(), QColor("#204060"));
+        QCOMPARE(app->selectedPath(), QString());   // its slides are not some other presentation's
+        click(item("headerGear", bar));
+        auto *pop = bar->findChild<QObject *>("headerSettings");
+        QTRY_VERIFY(pop && pop->property("opened").toBool());
+        auto field = [&](const char *n) { return item(n, pop->property("contentItem").value<QQuickItem *>()); };
+        QQuickItem *name = field("headerName");
+        QVERIFY(name);
+        name->forceActiveFocus();
+        QTest::keyClick(win, Qt::Key_A, Qt::ControlModifier);
+        for (char c : QByteArray("Doors 9")) QTest::keyClick(win, c);
+        QTest::keyClick(win, Qt::Key_Return);
+        QCOMPARE(js("App.playlistItems[0].name").toString(), QString("Doors 9"));
+        // choose the timer, Start, and a configuration
+        const int at = js("Timers.list.findIndex(t => t.name === 'Service')").toInt() + 1;
+        QMetaObject::invokeMethod(field("headerTimer"), "activated", Q_ARG(int, at));
+        QMetaObject::invokeMethod(field("headerTimerOp"), "activated", Q_ARG(int, 3));
+        js(QString("App.setHeaderTimer(0, Object.assign({}, App.playlistItems[0].actions.find(a => a.type === 'timer'), {setConfig: true, duration: '00:02:00'}))"));
+        js("App.setHeaderColor(0, '#aa3300')");
+        shot(win, "header");
+        QMetaObject::invokeMethod(pop, "close");
+        app->renamePlaylistItem(1, "Offering");
+
+        rv::data::PlaylistDocument disk;
+        QVERIFY(pro::loadPlaylist(tmp->filePath("root/Playlists/Library"), disk));
+        const rv::data::Playlist *saved = nullptr;
+        for (const auto &p : disk.root_node().playlists().playlists()) if (p.name() == "Headers") saved = &p;
+        QVERIFY(saved);
+        const auto &h = saved->items().items(0);
+        QCOMPARE(h.uuid().string(), uuid);
+        QCOMPARE(QString::fromStdString(h.name()), QString("Doors 9"));
+        QCOMPARE(pro::color(h.header().color(), true).name(), QString("#aa3300"));
+        QCOMPARE(h.header().actions_size(), 3);
+        QCOMPARE(h.header().actions(0).SerializeAsString(), future.SerializeAsString());
+        QCOMPARE(h.header().actions(1).SerializeAsString(), clear.SerializeAsString());
+        QCOMPARE(int(h.header().actions(2).timer().action_type()), 3);
+        QCOMPARE(h.header().actions(2).timer().timer_configuration().countdown().duration(), 120.0);
+        QCOMPARE(saved->items().items(1).uuid().string(), placeholder);
+        QVERIFY(saved->items().items(1).has_placeholder());
+        // Trigger runs all of them
+        app->trigger(lib("It Is Well"), 0, -1, 2);
+        QVERIFY(app->slideLayer());
+        app->setSelectedItem(0);
+        QTRY_VERIFY(item("itemBar") && item("headerTrigger", item("itemBar"))->isVisible());
+        QTest::qWait(50);
+        click(item("headerTrigger", item("itemBar")));
+        QTRY_VERIFY(!app->slideLayer());
+        QTRY_VERIFY(js("Timers.seconds('" + timer + "')").toDouble() > 100);
+        QVERIFY(js("Timers.seconds('" + timer + "')").toDouble() <= 120);
+        js("App.setHeaderTimer(0, {})");
+        QCOMPARE(js("App.playlistItems[0].actions.length").toInt(), 2);
+        js("Timers.remove('" + timer + "')");
+        app->deletePlaylist(pl);
+    }
+
+    // the sidebar's item menu: headers can be renamed and coloured, library presentations have their Arrangement submenu
+    void sidebarItemMenu()
+    {
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        const QString arr = js("LibraryOps.newArrangement('" + f + "', 'Short', false)").toString();
+        useMaster(f);
+        const char *run = R"((function(set, code) {
+            for (const o of library.resources) if (o.hasOwnProperty("arrange") || o.arrange) {
+                Object.assign(o, set)
+                const by = {}
+                for (let i = 0; i < o.count; ++i) { const it = o.itemAt(i); if (it && it.text) by[it.text] = it }
+                return code(o, by)
+            } return "no menu" })(%1, (menu, by) => %2))";
+        app->setCurrentPlaylist({});
+        QTRY_VERIFY(!js("library.playlistMode").toBool());
+        QVERIFY(js(QString(run).arg("{index: 0, kind: 'presentation', path: '" + f + "'}", "by['Arrangement'].enabled")).toBool());
+        js(QString(run).arg("{index: 0, kind: 'presentation', path: '" + f + "'}", "menu.arrange('" + arr + "')"));
+        rv::data::Presentation disk;
+        QVERIFY(pro::loadPresentation(f, disk));
+        QCOMPARE(pro::uuid(disk.selected_arrangement()), arr);
+        useMaster(f);
+        js("LibraryOps.deleteArrangement('" + f + "', '" + arr + "')");
+        const QString pl = app->createPlaylist("Menu");
+        app->setCurrentPlaylist(pl);
+        app->addHeader("H", Qt::red);
+        const QVariantList on = js(QString(run).arg("{index: 0, kind: 'header', path: ''}", "[by['Rename'].enabled, by['Color…'].enabled, by['Arrangement'].enabled]")).toList();
+        QCOMPARE(on, QVariantList({true, true, false}));
+        app->deletePlaylist(pl);
+        app->setCurrentPlaylist({});
+    }
+
+    // U1: the whole playlist in one list
+    void continuousPlaylist()
+    {
+        const QString f = lib("Amazing Grace"), pl = app->createPlaylist("Everything");
+        const auto *doc = DocStore::instance()->get(f);
+        const QString g0 = pro::uuid(doc->cue_groups(0).group().uuid());
+        const QString arr = js("LibraryOps.newArrangement('" + f + "', 'Twice', false)").toString();
+        js(QString("LibraryOps.setArrangementGroups('%1','%2',['%3','%3'])").arg(f, arr, g0));
+        useMaster(f);
+        const int full = pro::slidesInOrder(*doc, "-").size(), half = doc->cue_groups(0).cue_identifiers_size();
+        app->setCurrentPlaylist(pl);
+        app->addHeader("Worship", Qt::darkGreen);                 // 0
+        app->addToPlaylist(f);                                    // 1
+        app->addToPlaylist(lib("It Is Well"));                    // 2
+        app->addPlaceholder("Later");                             // 3
+        app->addToPlaylist(f);                                    // 4
+        app->addMediaToPlaylist({QUrl::fromLocalFile(tmp->filePath("root/Media/red.png")).toString()});   // 5
+        for (int i = 0; i < 30; ++i) app->addToPlaylist(lib("Holy Holy Holy"));
+        app->setPlaylistItemArrangement(4, arr);
+        // choosing the playlist is enough to see it
+        QQuickItem *feed = nullptr;
+        QTRY_VERIFY((feed = item("playlistFeed")) && feed->isVisible());
+        QCOMPARE(feed->property("count").toInt(), 36);
+        int made = 0;
+        for (auto *c : feed->property("contentItem").value<QQuickItem *>()->childItems()) made += c->property("itemIndex").isValid();
+        QVERIFY2(made > 1 && made < 12, qPrintable(QString::number(made)));   // sections out of sight do not exist
+        shot(win, "continuous");
+        auto section = [&](int i) { QQuickItem *s = nullptr; QMetaObject::invokeMethod(feed, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, s), Q_ARG(int, i)); return s; };
+        // the sidebar scrolls to the item
+        app->setSelectedItem(4);
+        QTRY_VERIFY(section(4) && qAbs(section(4)->mapToItem(feed, QPointF()).y()) < 2);
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), 2 * half);   // its own arrangement
+        click(tile(half));
+        QCOMPARE(app->livePath(), f);
+        QCOMPARE(app->liveRow(), half);
+        QCOMPARE(app->liveItem(), 4);
+        QVERIFY(tile(half)->property("live").toBool());
+        QVERIFY(!tile(0)->property("live").toBool());   // the same slide, first time round
+        QCOMPARE(js("grid.section().live").toBool(), true);
+        app->setSelectedItem(1);
+        QTRY_VERIFY(section(1) && qAbs(section(1)->mapToItem(feed, QPointF()).y()) < 2);
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), full);
+        QVERIFY(!section(1)->property("live").toBool());   // the other occurrence is not on air
+        for (int i = 0; i < full; ++i) QVERIFY(!tile(i)->property("live").toBool());
+        // Next goes on in the arrangement of the live one... or starts the item that was selected meanwhile
+        app->next();
+        QCOMPARE(app->liveItem(), 1);
+        QCOMPARE(app->liveRow(), 0);
+        for (int i = 1; i < full; ++i) app->next();
+        QCOMPARE(app->liveRow(), full - 1);
+        QCOMPARE(app->selectedItem(), 1);
+        app->next();                                        // past the end: the next item, scrolled to
+        QCOMPARE(app->selectedItem(), 2);
+        QCOMPARE(app->liveItem(), 2);
+        QTRY_VERIFY(section(2) && qAbs(section(2)->mapToItem(feed, QPointF()).y()) < 2);
+        // a click in another section selects its item without moving the list
+        js("grid.section(); 0");
+        const double y = feed->property("contentY").toDouble();
+        QQuickItem *other = section(3);
+        QVERIFY(other);
+        click(other);
+        QCOMPARE(app->selectedItem(), 3);
+        QTest::qWait(30);
+        QCOMPARE(feed->property("contentY").toDouble(), y);
+        QCOMPARE(js("grid.command('paste'); grid.path").toString(), QString());   // no slides here, nothing to paste into
+        // the wheel scrolls the list, also over the slides
+        QQuickItem *over = nullptr;
+        QTRY_VERIFY((over = section(2)));
+        const QPointF at = over->mapToScene(QPointF(60, 100));
+        QTest::wheelEvent(win, at, QPoint(0, -240));   // twice: QTest's clicks run ahead of its wheel clock, Flickable drops a step from the past
+        QTest::qWait(20);
+        QTest::wheelEvent(win, at, QPoint(0, -240));
+        QTRY_VERIFY(feed->property("contentY").toDouble() > y);
+        js("grid.section(); 0");
+        // Up/Down
+        focusSlides();
+        key(Qt::Key_Down);
+        QCOMPARE(app->selectedItem(), 4);
+        QTRY_VERIFY(section(4) && qAbs(section(4)->mapToItem(feed, QPointF()).y()) < 2);
+        // a click on media plays it
+        app->setSelectedItem(5);
+        QTRY_VERIFY(item("itemBar") && item("itemBar")->property("isMedia").toBool());
+        QTest::qWait(30);
+        click(item("itemBar"));
+        QTRY_VERIFY(app->mediaSource().endsWith("red.png"));
+        // far down: the grid of a section shows its last tiles too
+        app->setSelectedItem(30);
+        QTRY_VERIFY(section(30));
+        QTRY_VERIFY(tile(3));
+        QCOMPARE(app->selectedPath(), lib("Holy Holy Holy"));
+        click(tile(3));
+        QCOMPARE(app->liveItem(), 30);
+        QCOMPARE(app->liveRow(), 3);
+        // the selection stays with its item when others move
+        app->removePlaylistItem(6);
+        QCOMPARE(app->selectedItem(), 29);
+        QCOMPARE(app->liveItem(), 29);
+        // Easy and Table
+        app->setSelectedItem(1);
+        for (const char *mode : {"easy", "table"}) {
+            js(QString("grid.viewMode = '%1'").arg(mode));
+            QTRY_VERIFY(item("playlistFeed") && section(1) && section(2));
+            QTest::qWait(50);
+            QVERIFY(section(2)->y() >= section(1)->y() + section(1)->height() - 1);
+            shot(win, QString("continuous-") + mode);
+        }
+        js("grid.viewMode = 'grid'");
+        // the menu command: off shows the selected item only; it is saved and can be mapped to a key
+        QVERIFY(js("menuBar.commands.some(c => c.id === 'View/Continuous Playlist')").toBool() || js("(menuBar.applyKeys(), menuBar.commands.some(c => c.id === 'View/Continuous Playlist'))").toBool());
+        js("menuBar.continuousRequested(false)");
+        QCOMPARE(Prefs::instance()->value("show/continuousPlaylist", true).toBool(), false);
+        QTRY_VERIFY(!item("playlistFeed"));
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), full);
+        app->setSelectedItem(4);
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), 2 * half);
+        js("menuBar.continuousRequested(true)");
+        QTRY_VERIFY(item("playlistFeed"));
+        // a library presentation is alone
+        app->setSelectedPath(f);
+        QTRY_VERIFY(!item("playlistFeed"));
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), full);
+        js("LibraryOps.deleteArrangement('" + f + "', '" + arr + "')");
+        app->deletePlaylist(pl);
     }
 
     // toolbar Content and Notifications

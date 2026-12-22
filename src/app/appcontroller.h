@@ -25,6 +25,8 @@ class AppController : public QObject {
     // selection (what the slide grid shows)
     Q_PROPERTY(QString selectedPath READ selectedPath WRITE setSelectedPath NOTIFY selectionChanged)
     Q_PROPERTY(int selectedItem READ selectedItem WRITE setSelectedItem NOTIFY selectionChanged)
+    Q_PROPERTY(bool playlistView READ playlistView NOTIFY selectionChanged)   // the selection is in a playlist: an item, or nothing yet
+    Q_PROPERTY(int liveItem READ liveItem NOTIFY liveItemChanged)   // item of the current playlist that is live, or -1
     // live state
     Q_PROPERTY(QString livePath READ livePath NOTIFY liveChanged)
     Q_PROPERTY(int liveCue READ liveCue NOTIFY liveChanged)
@@ -71,7 +73,10 @@ public:
     Q_INVOKABLE void deletePlaylist(const QString &uuid);
     Q_INVOKABLE void addToPlaylist(const QString &docPath, int index = -1, const QString &playlistUuid = {});
     Q_INVOKABLE void addMediaToPlaylist(const QVariantList &files, int index = -1, const QString &playlistUuid = {});
-    Q_INVOKABLE void triggerItem(int index);         // media item: shows or plays it
+    Q_INVOKABLE void triggerItem(int index);         // media item: shows or plays it; header: runs its actions
+    Q_INVOKABLE void renamePlaylistItem(int index, const QString &name);
+    Q_INVOKABLE void setHeaderColor(int index, const QColor &color);
+    Q_INVOKABLE void setHeaderTimer(int index, const QVariantMap &action);   // the header's (first) timer action; {} removes it, the other actions stay
     Q_INVOKABLE void addHeader(const QString &name, const QColor &color, int index = -1);
     Q_INVOKABLE void addPlaceholder(const QString &name, int index = -1);
     Q_INVOKABLE void removePlaylistItem(int index);
@@ -88,6 +93,11 @@ public:
     void setSelectedPath(const QString &p);
     int selectedItem() const { return m_selectedItem; }
     void setSelectedItem(int i);
+    bool playlistView() const { return !m_playlist.isEmpty() && (m_selectedItem >= 0 || m_selectedPath.isEmpty()); }
+    int liveItem() const { return m_liveItem; }
+    // An item has its own arrangement (none = Master, "-"); a presentation outside a playlist uses the one chosen in the document ("").
+    QString itemArrangement(int index) const;
+    QString arrangementOf(const QString &path) const;   // of the selected or live occurrence, for pro::slidesInOrder
 
     QString livePath() const { return m_livePath; }
     int liveCue() const { return m_liveCue; }
@@ -105,7 +115,12 @@ public:
     bool outputsEnabled() const { return m_outputsEnabled; }
     void setOutputsEnabled(bool e) { m_outputsEnabled = e; emit layersChanged(); }
 
-    Q_INVOKABLE void trigger(const QString &path, int cue, int row = -1);
+    // row: position in play order; item: occurrence in the current playlist (-1: the selected one, if it is this presentation)
+    Q_INVOKABLE void trigger(const QString &path, int cue, int row = -1, int item = -1);
+    void triggerAs(const QString &path, int cue, int row, const QString &itemUuid, const QString &arrangement);
+    void triggerLive(int cue, int row = -1) { triggerAs(m_livePath, cue, row, m_liveUuid, m_liveArrangement); }   // another slide of what is live
+    void startSelected();        // first slide of the selection
+    QString liveArrangement() const { return m_liveArrangement; }
     Q_INVOKABLE void next();
     void restart() { m_liveRow = -1; emit liveChanged(); }   // the next slide is the first one again
     Q_INVOKABLE void previous();
@@ -126,6 +141,7 @@ signals:
     void documentsChanged();
     void playlistsChanged();
     void selectionChanged();
+    void liveItemChanged();
     void liveChanged();
     void layersChanged();
     // other modules (props, messages, announcements, timers...) hook their clear here
@@ -144,6 +160,8 @@ private:
     QVector<int> liveOrder() const;
     int step(int dir) const;   // next enabled row in play order, or -1
     void playlistEdited();
+    void followItems();          // items moved or went away: keep the selection and the live mark on theirs
+    const rv::data::PlaylistItem *itemAt(int index) const;
 
     QString m_root, m_library;
     QFileSystemWatcher m_watcher;
@@ -154,7 +172,8 @@ private:
     QVariantList m_documents;
     rv::data::PlaylistDocument m_playlists;
     QString m_playlist, m_selectedPath;
-    int m_selectedItem = -1;
+    int m_selectedItem = -1, m_liveItem = -1;
+    QString m_selectedUuid, m_liveUuid, m_liveArrangement;   // playlist item uuids; empty outside a playlist
     QString m_livePath;
     int m_liveCue = -1, m_liveRow = -1;
     QString m_mediaSource, m_audioSource, m_stageMessage;

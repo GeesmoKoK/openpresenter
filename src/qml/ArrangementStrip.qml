@@ -10,7 +10,13 @@ Rectangle {
     id: root
     property var slides            // SlidesModel of the slide view
     property string path
+    property int itemIndex: -1     // playlist item: the arrangement is the item's own, not the document's
     property int rev: 0
+    function choose(a) {
+        if (itemIndex >= 0) { App.setPlaylistItemArrangement(itemIndex, a); return }
+        EditorOps.beginSlideOp(path)
+        try { slides.arrangement = a } finally { EditorOps.endSlideOp() }
+    }
     readonly property string arrangement: slides ? slides.arrangement : ""
     readonly property string arrangementName: {
         const a = slides ? slides.arrangements.find(x => x.uuid === arrangement) : null
@@ -46,7 +52,7 @@ Rectangle {
         signal tapped(var mouse)
         height: 24; width: tl.implicitWidth + 16; radius: 4
         color: group.color
-        Text { id: tl; anchors.centerIn: parent; text: tok.group.name; font.pixelSize: Theme.small; font.bold: true
+        Text { id: tl; anchors.centerIn: parent; text: tok.group.name; textFormat: Text.PlainText; font.pixelSize: Theme.small; font.bold: true
                color: (tok.color.r * 0.299 + tok.color.g * 0.587 + tok.color.b * 0.114) > 0.6 ? "black" : "white" }
         Rectangle { visible: tdrop.containsDrag; x: -3; width: 2; height: parent.height; color: "white" }
         MouseArea {
@@ -121,10 +127,10 @@ Rectangle {
         id: arrMenu
         MenuItem { text: qsTr("New Arrangement…"); enabled: !!root.path; onTriggered: { nameDlg.mode = "new"; nameField.text = qsTr("New Arrangement"); nameDlg.open() } }
         MenuSeparator {}
-        MenuItem { text: qsTr("Master"); checkable: true; checked: root.arrangement === ""; onTriggered: root.slides.arrangement = "" }
+        MenuItem { text: qsTr("Master"); checkable: true; checked: root.arrangement === ""; onTriggered: root.choose("") }
         Repeater {
             model: root.slides ? root.slides.arrangements : []
-            MenuItem { text: modelData.name; checkable: true; checked: root.arrangement === modelData.uuid; onTriggered: root.slides.arrangement = modelData.uuid }
+            MenuItem { text: modelData.name; checkable: true; checked: root.arrangement === modelData.uuid; onTriggered: root.choose(modelData.uuid) }
         }
         MenuSeparator {}
         MenuItem { text: qsTr("Arrangement Manager…"); enabled: !!root.path; onTriggered: manager.open() }
@@ -145,7 +151,7 @@ Rectangle {
         onOpened: { nameField.selectAll(); nameField.forceActiveFocus() }
         onAccepted: {
             if (!nameField.text.trim()) return
-            if (mode === "new") root.slides.arrangement = LibraryOps.newArrangement(root.path, nameField.text.trim(), true)
+            if (mode === "new") root.choose(LibraryOps.newArrangement(root.path, nameField.text.trim(), true))
             else LibraryOps.renameArrangement(root.path, target, nameField.text.trim())
             root.rev++
         }
@@ -161,10 +167,10 @@ Rectangle {
             Repeater {
                 model: root.slides ? root.slides.arrangements : []
                 RowLayout {
-                    Label { text: modelData.name; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Label { text: modelData.name; textFormat: Text.PlainText; color: Theme.text; Layout.fillWidth: true; elide: Text.ElideRight }
                     ToolButton { text: qsTr("Rename"); onClicked: { nameDlg.mode = "rename"; nameDlg.target = modelData.uuid; nameField.text = modelData.name; nameDlg.open() } }
                     ToolButton { text: qsTr("Duplicate"); onClicked: { LibraryOps.duplicateArrangement(root.path, modelData.uuid); root.rev++ } }
-                    ToolButton { text: qsTr("Delete"); onClicked: { if (root.arrangement === modelData.uuid) root.slides.arrangement = ""; LibraryOps.deleteArrangement(root.path, modelData.uuid); root.rev++ } }
+                    ToolButton { text: qsTr("Delete"); onClicked: { if (root.arrangement === modelData.uuid) root.choose(""); LibraryOps.deleteArrangement(root.path, modelData.uuid); root.rev++ } }
                 }
             }
             Label { visible: !root.slides || root.slides.arrangements.length === 0; text: qsTr("No arrangements yet."); color: Theme.textDim }

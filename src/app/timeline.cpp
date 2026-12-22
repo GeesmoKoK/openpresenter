@@ -163,7 +163,7 @@ QVariantList Timeline::cues(const QString &path) const
     auto *doc = DocStore::instance()->get(path);
     if (!doc) return out;
     const auto &list = cuesOf(doc->timeline());
-    const auto refs = pro::slidesInOrder(*doc);
+    const auto refs = pro::slidesInOrder(*doc, AppController::instance()->arrangementOf(path));
     for (int i : due(doc->timeline(), -1, 1e12)) {
         const auto &c = list[i];
         QVariantMap m{{"index", i}, {"time", c.trigger_time()}, {"name", QString::fromStdString(c.name())}, {"cue", cueIndex(*doc, c)}, {"color", QColor(Qt::gray)}};

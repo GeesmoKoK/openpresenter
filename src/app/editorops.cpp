@@ -477,11 +477,20 @@ void EditorOps::flush()
     m_own = false;
 }
 
-void EditorOps::beginSlideOp()
+void EditorOps::beginSlideOp(const QString &path)
 {
     endText(true);
+    const QString keep = std::exchange(m_path, path.isEmpty() ? m_path : path);
     snap();
+    m_path = keep;
     m_own = true;
+    DocStore::instance()->hold();
+}
+
+void EditorOps::endSlideOp()
+{
+    DocStore::instance()->release();
+    m_own = false;
 }
 
 QString EditorOps::env(const QString &name) const
@@ -548,9 +557,12 @@ void EditorOps::undo()
     emit undoChanged();
     if (s.path == m_path && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
     m_pending.insert(s.path);
-    m_saveTimer.start();
     refresh();
     emit slideEdited(s.path);
+    m_own = true;
+    DocStore::instance()->touch(s.path);   // the slide view follows at once: its next command must not work on the old order
+    m_own = false;
+    m_saveTimer.start();
 }
 
 void EditorOps::redo()
@@ -568,9 +580,12 @@ void EditorOps::redo()
     emit undoChanged();
     if (s.path == m_path && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
     m_pending.insert(s.path);
-    m_saveTimer.start();
     refresh();
     emit slideEdited(s.path);
+    m_own = true;
+    DocStore::instance()->touch(s.path);   // the slide view follows at once: its next command must not work on the old order
+    m_own = false;
+    m_saveTimer.start();
 }
 
 // ------------------------------------------------------------------ reading
@@ -1526,15 +1541,11 @@ void EditorOps::removeGuide(int i)
 
 // ------------------------------------------------------------------ on-canvas text editing
 
-void EditorOps::beginText(QQuickTextDocument *qd, int index)
+// copied block by block: a fragment insert drops the first block's format and keeps the 72 dpi device out
+static void fillText(const Graphics::Text &text, QTextDocument *d)
 {
-    auto *s = slide();
-    if (!qd || !s || index < 0 || index >= s->elements_size()) return;
-    if (m_editIndex >= 0) endText(true);
     QTextDocument src;
-    rtf::load(s->elements(index).element().text(), &src);
-    // copied block by block: a fragment insert drops the first block's format and keeps the 72 dpi device out
-    QTextDocument *d = qd->textDocument();
+    rtf::load(text, &src);
     d->clear();
     d->setDocumentMargin(0);
     QTextCursor c(d);
@@ -1553,13 +1564,97 @@ void EditorOps::beginText(QQuickTextDocument *qd, int index)
         bf.setAlignment(Qt::AlignHCenter);
         c.setBlockFormat(bf);
     }
+}
+
+static Graphics::Text storedText(QTextDocument *d, Graphics::Text t)
+{
+    rtf::store(d, &t);
+    return t;
+}
+
+// typed text always gets a font and a size
+static void completeFormats(QTextDocument *d)
+{
+    eachFragment(d, 0, d->characterCount(), [](QTextCharFormat &f) {
+        if (f.fontPointSize() <= 0) f.setFontPointSize(72);
+        if (f.fontFamilies().toStringList().isEmpty()) f.setFontFamilies(QStringList{"Arial"});
+    });
+}
+
+void EditorOps::beginText(QQuickTextDocument *qd, int index)
+{
+    auto *s = slide();
+    if (!qd || !s || index < 0 || index >= s->elements_size()) return;
+    if (m_editIndex >= 0) endText(true);
+    fillText(s->elements(index).element().text(), qd->textDocument());
     m_editDoc = qd;
     m_editIndex = index;
     m_selStart = m_selEnd = 0;
-    Graphics::Text t = s->elements(index).element().text();
-    rtf::store(d, &t);
-    m_editBaseline = t.SerializeAsString();
+    m_editBaseline = storedText(qd->textDocument(), s->elements(index).element().text()).SerializeAsString();
     emit editingChanged();
+}
+
+// ------------------------------------------------------------------ Quick Edit
+
+// the element a quickTexts() map stands for; by uuid, the slide may have moved while the window was open
+static GE *quickTarget(Presentation *p, const QVariantMap &text)
+{
+    if (!p) return nullptr;
+    for (auto &c : *p->mutable_cues())
+        if (auto *ps = pro::uuid(c.uuid()) == text["cueUuid"].toString() ? pro::mutableSlideOf(&c) : nullptr)
+            for (auto &se : *ps->mutable_base_slide()->mutable_elements())
+                if (pro::uuid(se.element().uuid()) == text["uuid"].toString()) return se.mutable_element();
+    return nullptr;
+}
+
+QVariantList EditorOps::quickTexts(const QString &path, int cue) const
+{
+    QVariantList out;
+    auto *p = DocStore::instance()->get(path);
+    if (!p || cue < 0 || cue >= p->cues_size()) return out;
+    if (const auto *ps = pro::mutableSlideOf(p->mutable_cues(cue)))
+        for (const auto &se : ps->base_slide().elements()) {
+            if (!se.element().has_text() || se.element().hidden()) continue;
+            QVariantMap m = elementProps(se);
+            m["uuid"] = pro::uuid(se.element().uuid());
+            m["cueUuid"] = pro::uuid(p->cues(cue).uuid());
+            m["slideW"] = render::slideSize(ps->base_slide()).width();
+            m["slideH"] = render::slideSize(ps->base_slide()).height();
+            out << m;
+        }
+    return out;
+}
+
+QString EditorOps::quickLoad(QQuickTextDocument *qd, const QString &path, const QVariantMap &text) const
+{
+    const auto *e = quickTarget(DocStore::instance()->get(path), text);
+    if (!qd || !e) return {};
+    fillText(e->text(), qd->textDocument());
+    return QString::fromLatin1(QByteArray::fromStdString(storedText(qd->textDocument(), e->text()).SerializeAsString()).toBase64());
+}
+
+bool EditorOps::quickSave(const QString &path, const QVariantList &texts)
+{
+    auto *p = DocStore::instance()->get(path);
+    QList<std::pair<GE *, Graphics::Text>> changed;
+    for (const QVariant &v : texts) {
+        const QVariantMap m = v.toMap();
+        auto *qd = m["doc"].value<QQuickTextDocument *>();
+        auto *e = quickTarget(p, m);
+        if (!qd || !e) continue;
+        completeFormats(qd->textDocument());
+        Graphics::Text before;
+        before.ParseFromString(QByteArray::fromBase64(m["baseline"].toString().toLatin1()).toStdString());
+        if (storedText(qd->textDocument(), before).SerializeAsString() != before.SerializeAsString()) changed.push_back({e, storedText(qd->textDocument(), e->text())});
+    }
+    if (changed.isEmpty()) return false;
+    m_lastMerge.clear();
+    beginSlideOp(path);
+    for (auto &[e, t] : changed) *e->mutable_text() = t;
+    DocStore::instance()->touch(path);
+    DocStore::instance()->save(path);
+    endSlideOp();
+    return true;
 }
 
 void EditorOps::setTextSelection(int start, int end)
@@ -1585,13 +1680,9 @@ void EditorOps::endText(bool commit)
     auto *s = slide();
     if (commit && m_editDoc && s && index < s->elements_size()) {
         QTextDocument *d = m_editDoc->textDocument();
-        eachFragment(d, 0, d->characterCount(), [](QTextCharFormat &f) {
-            if (f.fontPointSize() <= 0) f.setFontPointSize(72);
-            if (f.fontFamilies().toStringList().isEmpty()) f.setFontFamilies(QStringList{"Arial"});
-        });
+        completeFormats(d);
         GE *e = s->mutable_elements(index)->mutable_element();
-        Graphics::Text t = e->text();
-        rtf::store(d, &t);
+        const Graphics::Text t = storedText(d, e->text());
         if (t.SerializeAsString() != m_editBaseline) {
             snap();
             const bool hadText = e->has_text();

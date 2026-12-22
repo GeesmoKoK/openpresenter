@@ -178,7 +178,7 @@ Rectangle {
                                 }
                                 Text {
                                     anchors.left: oic.right; anchors.leftMargin: 6; anchors.right: cnt.left; anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.name; elide: Text.ElideRight
+                                    text: modelData.name; textFormat: Text.PlainText; elide: Text.ElideRight
                                     color: orow.sel ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.body
                                 }
                                 Text {
@@ -293,11 +293,11 @@ Rectangle {
                         height: Theme.rowHeight
                         readonly property var doc: modelData
                         readonly property bool isHeader: modelData.kind === "header"
-                        readonly property bool live: !!modelData.path && App.livePath === modelData.path
+                        readonly property bool live: root.playlistMode ? App.liveItem === index : App.livePath === modelData.path
                         readonly property bool sel: root.playlistMode ? App.selectedItem === index : App.selectedPath === modelData.path
                         color: isHeader ? modelData.color : sel ? Theme.select : dma.containsMouse ? Theme.panelAlt : "transparent"
-                        border.width: modelData.kind === "placeholder" ? 1 : 0
-                        border.color: Theme.textDim
+                        border.width: isHeader && sel ? 2 : modelData.kind === "placeholder" ? 1 : 0
+                        border.color: isHeader ? Theme.select : Theme.textDim
                         Rectangle { visible: rowDrop.containsDrag; width: parent.width; height: 2; color: Theme.select; z: 2 }
                         Icon {
                             id: liveIc
@@ -317,6 +317,7 @@ Rectangle {
                             spacing: 6
                             Text {
                                 width: parent.width - (root.playlistMode ? (badge.visible ? 20 : 0) : root.columns.filter(k => k !== "name").length * 84) - 4
+                                textFormat: Text.PlainText
                                 text: modelData.name + (modelData.arrangementName ? "  ·  " + modelData.arrangementName : "")
                                 color: drow.isHeader || drow.sel ? "white" : Theme.text
                                 font.family: Theme.font; font.pixelSize: Theme.body; font.bold: drow.isHeader
@@ -343,11 +344,12 @@ Rectangle {
                                 if (m.button !== Qt.RightButton) return
                                 itemMenu.index = index; itemMenu.path = modelData.path || ""; itemMenu.name = modelData.name
                                 itemMenu.kind = modelData.kind || "presentation"; itemMenu.announcements = !!modelData.announcements
-                                itemMenu.arrangement = modelData.arrangement || ""
+                                if (root.playlistMode) itemMenu.arrangement = modelData.arrangement || ""
+                                else { chosen.path = modelData.path; itemMenu.arrangement = chosen.arrangement }
                                 itemMenu.popup()
                             }
                             onDoubleClicked: if (modelData.kind === "cue") App.triggerItem(index)
-                                             else if (drow.isHeader || modelData.kind === "placeholder") root.rename(qsTr("Rename"), modelData.name, t => { App.removePlaylistItem(index); drow.isHeader ? App.addHeader(t, modelData.color, index) : App.addPlaceholder(t, index) })
+                                             else if (drow.isHeader || modelData.kind === "placeholder") root.rename(qsTr("Rename"), modelData.name, t => App.renamePlaylistItem(index, t))
                         }
                         DropArea {
                             id: rowDrop
@@ -462,6 +464,8 @@ Rectangle {
         property bool announcements
         readonly property bool isPres: path.length > 0
         onAboutToShow: arrangementsRep.model = isPres ? LibraryOps.arrangements(path) : []
+        // a playlist item has its own arrangement; in a library it is the one the presentation opens with
+        function arrange(a) { if (root.playlistMode) App.setPlaylistItemArrangement(index, a); else { chosen.path = path; chosen.arrangement = a } }
         Menu {
             title: qsTr("Add to")
             enabled: itemMenu.isPres
@@ -472,12 +476,12 @@ Rectangle {
         }
         Menu {
             title: qsTr("Arrangement")
-            enabled: itemMenu.isPres && root.playlistMode
-            MenuItem { text: qsTr("Master"); checkable: true; checked: !itemMenu.arrangement; onTriggered: App.setPlaylistItemArrangement(itemMenu.index, "") }
+            enabled: itemMenu.isPres
+            MenuItem { text: qsTr("Master"); checkable: true; checked: !itemMenu.arrangement; onTriggered: itemMenu.arrange("") }
             Repeater {
                 id: arrangementsRep
                 MenuItem { text: modelData.name; checkable: true; checked: itemMenu.arrangement === modelData.uuid
-                           onTriggered: App.setPlaylistItemArrangement(itemMenu.index, modelData.uuid) }
+                           onTriggered: itemMenu.arrange(modelData.uuid) }
             }
         }
         Menu {
@@ -488,8 +492,11 @@ Rectangle {
         }
         MenuSeparator {}
         MenuItem { text: qsTr("Play"); visible: itemMenu.kind === "cue"; height: visible ? implicitHeight : 0; onTriggered: App.triggerItem(itemMenu.index) }
-        MenuItem { text: qsTr("Rename"); enabled: itemMenu.isPres
-                   onTriggered: root.rename(qsTr("Rename Presentation"), itemMenu.name, t => App.renamePresentation(itemMenu.path, t)) }
+        MenuItem { text: qsTr("Rename"); enabled: itemMenu.isPres || root.playlistMode
+                   onTriggered: itemMenu.isPres ? root.rename(qsTr("Rename Presentation"), itemMenu.name, t => App.renamePresentation(itemMenu.path, t))
+                                                : root.rename(qsTr("Rename"), itemMenu.name, t => App.renamePlaylistItem(itemMenu.index, t)) }
+        MenuItem { text: qsTr("Color…"); visible: itemMenu.kind === "header"; height: visible ? implicitHeight : 0
+                   onTriggered: { headerColor.index = itemMenu.index; headerColor.selectedColor = App.playlistItems[itemMenu.index].color; headerColor.open() } }
         MenuItem { text: qsTr("Duplicate"); enabled: itemMenu.isPres; onTriggered: App.duplicatePresentation(itemMenu.path) }
         MenuItem { text: qsTr("Reveal in Library"); enabled: itemMenu.isPres && root.playlistMode
                    onTriggered: root.reveal(itemMenu.path) }
@@ -508,6 +515,8 @@ Rectangle {
             MenuItem { text: qsTr("Text…"); onTriggered: porter.exportText(itemMenu.path) }
         }
     }
+    SlidesModel { id: chosen }
+    ColorDialog { id: headerColor; property int index: -1; onAccepted: App.setHeaderColor(index, selectedColor) }
     Menu {
         id: columnMenu
         Repeater {
@@ -526,8 +535,8 @@ Rectangle {
         onAccepted: {
             const p = App.newPresentation(presName.text)
             if (!p) return
-            if (root.playlistMode) App.addToPlaylist(p)
-            App.selectedPath = p
+            if (root.playlistMode && App.currentPlaylist) { App.addToPlaylist(p); App.selectedItem = App.playlistItems.length - 1 }
+            else App.selectedPath = p
         }
     }
     Dialog {

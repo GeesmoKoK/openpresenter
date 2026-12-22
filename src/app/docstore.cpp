@@ -36,11 +36,21 @@ void DocStore::touch(const QString &path)
 {
     m_dirty.insert(path);
     m_rev[path]++;
-    emit documentChanged(path);
+    if (m_held) m_heldTouch.insert(path);
+    else emit documentChanged(path);
+}
+
+void DocStore::release()
+{
+    m_held = false;
+    const auto touched = std::exchange(m_heldTouch, {}), saved = std::exchange(m_heldSave, {});
+    for (const QString &p : touched) emit documentChanged(p);
+    for (const QString &p : saved) save(p);
 }
 
 bool DocStore::save(const QString &path)
 {
+    if (m_held) { m_heldSave.insert(path); return true; }
     auto *p = get(path);
     if (!p) return false;
     p->mutable_last_modified_date()->set_seconds(QDateTime::currentSecsSinceEpoch());

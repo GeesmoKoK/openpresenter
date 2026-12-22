@@ -37,6 +37,7 @@ class SlideView : public QQuickPaintedItem {
     Q_PROPERTY(QString path READ path WRITE setPath NOTIFY changed)
     Q_PROPERTY(int cue READ cue WRITE setCue NOTIFY changed)
     Q_PROPERTY(bool textOnly MEMBER m_textOnly NOTIFY changed)
+    Q_PROPERTY(bool hideText MEMBER m_hideText NOTIFY changed)             // Quick Edit draws the text itself
     Q_PROPERTY(bool transparent MEMBER m_transparent NOTIFY changed)       // no black fill (output overlay)
     Q_PROPERTY(bool showBackground MEMBER m_showBackground NOTIFY changed) // presentation/slide background colours
     Q_PROPERTY(bool live MEMBER m_live NOTIFY changed)                     // on air: builds play instead of showing the finished slide
@@ -57,7 +58,7 @@ signals:
 private:
     QString m_path, m_theme;
     int m_cue = -1;
-    bool m_textOnly = false, m_transparent = false, m_showBackground = true, m_live = false;
+    bool m_textOnly = false, m_hideText = false, m_transparent = false, m_showBackground = true, m_live = false;
     QColor m_textColor;
     QElapsedTimer m_air;   // since the slide came on, for moving text
     QTimer m_links;   // linked text (clock, timers...) has to be looked up again

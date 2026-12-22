@@ -351,14 +351,14 @@ void Actions::advance()
     auto *doc = DocStore::instance()->get(m_advancePath);
     if (!doc || app->livePath() != m_advancePath || app->liveCue() != m_advanceCue) { cancelAutoAdvance(); return; }
     QVector<int> order; QVector<bool> enabled;
-    for (const auto &r : pro::slidesInOrder(*doc)) { order << r.cueIndex; enabled << doc->cues(r.cueIndex).isenabled(); }
+    for (const auto &r : pro::slidesInOrder(*doc, app->liveArrangement())) { order << r.cueIndex; enabled << doc->cues(r.cueIndex).isenabled(); }
     const auto &cue = doc->cues(m_advanceCue);
     auto type = cue.completion_target_type() == rv::data::Cue::COMPLETION_TARGET_TYPE_NONE ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : cue.completion_target_type();
     int explicitCue = -1;
     for (int i = 0; i < doc->cues_size(); ++i) if (pro::uuid(doc->cues(i).uuid()) == pro::uuid(cue.completion_target_uuid())) explicitCue = i;
     int target = autoAdvanceTarget(order, enabled, m_advanceCue, type, explicitCue);
     cancelAutoAdvance();
-    if (target >= 0) app->trigger(m_advancePath, target);
+    if (target >= 0) app->triggerLive(target);
 }
 
 // Cues that go on "after action": the end of the slide's own video or audio, whichever the cue names (or the first one).
@@ -536,16 +536,14 @@ void Actions::runNow(const Action &a)
             const QVariantMap it = items[i].toMap();
             if (it["uuid"].toString() != m["item"].toString()) continue;
             app->setSelectedItem(i);
-            if (auto *doc = DocStore::instance()->get(it["path"].toString()); doc && !pro::slidesInOrder(*doc).isEmpty())
-                app->trigger(it["path"].toString(), pro::slidesInOrder(*doc).first().cueIndex);
+            app->startSelected();
         }
     } else if (t == "presentation" && !m["announcements"].toBool()) {
         for (const auto &d : app->documents()) {
             const QVariantMap dm = d.toMap();
             if (dm["name"] != m["targetName"]) continue;
             app->setSelectedPath(dm["path"].toString());
-            if (auto *doc = DocStore::instance()->get(dm["path"].toString()); doc && !pro::slidesInOrder(*doc).isEmpty())
-                app->trigger(dm["path"].toString(), pro::slidesInOrder(*doc).first().cueIndex);
+            app->startSelected();
             break;
         }
     } else if (t == "transport") {
