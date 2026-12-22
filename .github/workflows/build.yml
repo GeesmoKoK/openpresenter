@@ -62,6 +62,8 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$ver" "/DTree=$PWD\build\tree" "/DOut=$PWD\dist" packaging\windows\openpresenter.iss
           if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*, if-no-files-found: error }
       - name: Install it and start it
         run: |
           $dir = "$env:RUNNER_TEMP\installed"; $env:OPENPRESENTER_ROOT = "$env:RUNNER_TEMP\library"
@@ -80,8 +82,9 @@ jobs:
           if (Test-Path "$dir\bin\openpresenter.exe") { throw "not uninstalled" }
       - uses: actions/upload-artifact@v4
         with: { name: windows-picture, path: shot }
-      - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/*, if-no-files-found: error }
+      - if: failure()   # to repair the packaging without compiling again
+        uses: actions/upload-artifact@v4
+        with: { name: failed-windows-tree, path: build/tree }
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -91,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: dist, merge-multiple: true }
+        with: { path: dist, pattern: '{linux,windows}', merge-multiple: true }
       - run: |
           grep -q "^project(OpenPresenter VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
           (cd dist && sha256sum * > SHA256SUMS)
