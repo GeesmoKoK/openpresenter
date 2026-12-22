@@ -110,6 +110,7 @@ public:
     Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue, const QString &itemUuid = {}, const QString &arrangement = {});
     Q_INVOKABLE void nextAnnouncement() { stepAnnouncement(1); }
     Q_INVOKABLE void previousAnnouncement() { stepAnnouncement(-1); }
+    void advanceAnnouncement();   // Go To Next of the live announcement is due
     Q_INVOKABLE void clearAnnouncements();
 
     // ---- misc
@@ -147,7 +148,6 @@ private:
     rv::data::ProAudienceLook *findLook(const QString &uuid);
     const rv::data::ProAudienceLook *findLook(const QString &uuid) const;
     void syncAudience();
-    void advanceAnnouncement();
     void stepAnnouncement(int delta);
     void fireAnnouncement(int cue);
     void runExternal(const QString &type, const QVariantMap &params); // Actions::externalAction

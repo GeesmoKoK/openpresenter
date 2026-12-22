@@ -48,9 +48,10 @@ Rectangle {
     }
     component LiveSlide: SlideView {
         property var content
+        property var media: MediaEngine.current   // what is under it
         transparent: true
         live: true
-        showBackground: !root.ignoreColors && !MediaEngine.current.foreground   // foreground media covers the background colours (SPEC §4.2)
+        showBackground: !root.ignoreColors && !media.foreground   // foreground media covers the background colours (SPEC §4.2)
         path: content ? content.path : ""
         cue: content ? content.cue : -1
     }
@@ -102,11 +103,18 @@ Rectangle {
         Layer {
             id: announcementsLayer
             on: root.layers.announcements
+            TransitionHost {   // media of the announcement slides, apart from the Media layer
+                anchors.fill: parent
+                content: MediaEngine.announcement.id ? MediaEngine.announcement : null
+                identity: (c) => c ? c.id : 0
+                resolver: (c) => MediaEngine.transitionFor(c || ({}), true)
+                delegate: MediaView {}
+            }
             TransitionHost {
                 anchors.fill: parent
                 content: Screens.announcementCue >= 0 ? { path: Screens.announcementPath, cue: Screens.announcementCue } : null
                 resolver: root.slideTransition
-                delegate: LiveSlide {}
+                delegate: LiveSlide { media: MediaEngine.announcement }
             }
             Hook { layerName: "announcements" }
         }

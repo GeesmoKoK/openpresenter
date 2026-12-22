@@ -3,6 +3,7 @@
 #include "appcontroller.h"
 #include "docstore.h"
 #include "ctlconfig.h"
+#include "mediaengine.h"
 #include "themedoc.h"
 #include "stage.h"
 #include "renderer.h"
@@ -879,7 +880,10 @@ void Screens::fireAnnouncement(int cue)
 {
     if (cue < 0) return;
     if (isAnnouncement(m_annPath)) AppController::instance()->triggerAs(m_annPath, cue, -1, m_annItem, m_annArrangement);
-    else triggerAnnouncement(m_annPath, cue, m_annItem, m_annArrangement);
+    else {   // a normal presentation that an action put here
+        triggerAnnouncement(m_annPath, cue, m_annItem, m_annArrangement);
+        Actions::instance()->runCue(m_annPath, cue, true);
+    }
 }
 
 void Screens::stepAnnouncement(int delta)
@@ -924,6 +928,7 @@ void Screens::runExternal(const QString &type, const QVariantMap &m)
 void Screens::clearAnnouncements()
 {
     m_annTimer.stop();
+    MediaEngine::instance()->clearAnnouncement();
     if (m_annCue < 0) return;
     m_annCue = -1;
     emit announcementsChanged();

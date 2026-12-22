@@ -28,7 +28,8 @@ ScreensToolWindow {
     readonly property var info: { if (MediaThumbs.revision < 0 || !m.file) return ({}); return audio ? ({ duration: m.length }) : MediaThumbs.info(m.file) }
     readonly property real length: info.duration || 0
     readonly property real outPoint: m.out > 0 && m.out > m.in ? m.out : length
-    readonly property bool onAir: !!m.uuid && (audio ? AudioPlaylists.playingTrack : MediaEngine.current.uuid) === m.uuid
+    readonly property bool announced: !!m.uuid && MediaEngine.announcement.uuid === m.uuid
+    readonly property bool onAir: announced || (!!m.uuid && (audio ? AudioPlaylists.playingTrack : MediaEngine.current.uuid) === m.uuid)
     function set(k, v) { if (path) MediaPlaylists.setSlideMedia(path, cue, k, v); else if (m.index >= 0) (audio ? AudioPlaylists.setTrack : MediaPlaylists.setItem)(m.index, k, v) }
     function clock(s) { s = Math.max(0, s || 0); const f = Math.floor(s % 1 * 100); return Math.floor(s / 60) + ":" + ("0" + Math.floor(s % 60)).slice(-2) + "." + ("0" + f).slice(-2) }
     function open(slidePath, slideCue) { path = slidePath; cue = slideCue; show(); raise() }
@@ -218,7 +219,7 @@ ScreensToolWindow {
                                 TextField { Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small; color: Theme.text; text: mk.k.name || ""; onEditingFinished: if (text !== mk.k.name) mk.put("name", text) }
                                 ScreensNumber { Layout.fillWidth: false; decimals: 2; from: 0; suffix: "s"; value: mk.k.time || 0; onCommitted: (v) => mk.put("time", v) }
                                 Button { text: (mk.k.actions || []).length ? qsTr("Actions (%1)").arg(mk.k.actions.length) : qsTr("Actions…"); implicitHeight: 24; font.pixelSize: Theme.small; onClicked: { markActions.at = mk.index; markActions.open() } }
-                                ToolButtonPP { iconName: "play"; showLabel: false; implicitWidth: 22; implicitHeight: 20; enabled: win.onAir; ToolTip.text: qsTr("Jump there on air"); onClicked: MediaEngine.seek("media", mk.k.time * 1000) }
+                                ToolButtonPP { iconName: "play"; showLabel: false; implicitWidth: 22; implicitHeight: 20; enabled: win.onAir; ToolTip.text: qsTr("Jump there on air"); onClicked: MediaEngine.seek(win.announced ? "announcements" : "media", mk.k.time * 1000) }
                                 ToolButtonPP { iconName: "x"; showLabel: false; implicitWidth: 22; implicitHeight: 20; onClicked: { const l = win.m.markers.slice(); l.splice(mk.index, 1); win.set("markers", l) } }
                             }
                         }

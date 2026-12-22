@@ -2986,6 +2986,50 @@ private slots:
         QCOMPARE(app->liveRow(), 2);
     }
 
+    // The room sees the song over its own background, the lobby the loop: also where the Look has no Media layer.
+    void announcementMediaHasItsOwnLayer()
+    {
+        const QString song = lib("Amazing Grace"), ann = lib("Blank Slides"), media = tmp->filePath("root/Media/");
+        auto *s = Screens::instance();
+        auto *act = Actions::instance();
+        app->setCurrentPlaylist({});
+        auto picture = [&](const char *name) { QVariantMap m = Actions::newAction("media"); m["file"] = media + name; return m; };
+        const int at = cueOf(song, 0), first = cueOf(ann, 0);
+        act->addToSlide(song, at, picture("blue.png"));
+        act->addToSlide(ann, first, picture("red.png"));
+        s->setDestination(ann, true);
+        const QString screen = s->firstScreen("audience");
+        const auto restore = qScopeGuard([&] {
+            for (const char *l : {"media", "announcements"}) s->setLookLayer("live", screen, l, true);
+            s->setDestination(ann, false);
+            act->setSlideActions(song, at, {});
+            act->setSlideActions(ann, first, {});
+        });
+        QQuickItem *p = item("preview");
+        QVERIFY(p);
+        auto corner = [&] { const QColor c = grabOf(p).pixelColor(3, 3); return QString(c.red() > 200 && c.blue() < 60 ? "red" : c.blue() > 200 && c.red() < 60 ? "blue" : c.name()); };
+        select("Amazing Grace");
+        click(tile(0));
+        QTRY_COMPARE(corner(), QString("blue"));
+        select("Blank Slides");
+        click(tile(0));
+        QCOMPARE(app->livePath(), song);
+        QVERIFY(js("MediaEngine.current.source").toString().endsWith("blue.png"));
+        QVERIFY(js("MediaEngine.announcement.source").toString().endsWith("red.png"));
+        QTRY_COMPARE(corner(), QString("red"));
+        s->setLookLayer("live", screen, "announcements", false);     // the room
+        QTRY_COMPARE(corner(), QString("blue"));
+        s->setLookLayer("live", screen, "announcements", true);      // the lobby
+        s->setLookLayer("live", screen, "media", false);
+        QTRY_COMPARE(corner(), QString("red"));
+        s->setLookLayer("live", screen, "media", true);
+        key(Qt::Key_F3);
+        QVERIFY(app->mediaSource().isEmpty());
+        QCOMPARE(corner(), QString("red"));
+        key(Qt::Key_F7);
+        QTRY_COMPARE(corner(), QString("#000000"));
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");

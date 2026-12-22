@@ -281,7 +281,7 @@ void Timeline::fire(Run &r, double from, double to)
     for (const auto &c : std::as_const(list)) {
         doc = DocStore::instance()->get(path);
         if (!doc || r.path != path || !r.playing) break;
-        if (c.has_action()) { if (c.action().isenabled()) Actions::instance()->run(c.action()); }
+        if (c.has_action()) { if (c.action().isenabled()) Actions::instance()->run(c.action(), &r == &m_run[1]); }
         else if (const int i = cueIndex(*doc, c); i >= 0) AppController::instance()->trigger(path, i);
     }
     m_firing = false;

@@ -36,7 +36,7 @@ public:
     Q_INVOKABLE static QVariantMap newAction(const QString &type);
 
     Q_INVOKABLE void runMap(const QVariantMap &m) { run(fromMap(m)); }
-    Q_INVOKABLE void runMaps(const QVariantList &list);
+    Q_INVOKABLE void runMaps(const QVariantList &list, bool announcement = false);
     Q_INVOKABLE void clearTarget(int target, bool announcements = false);
     Q_INVOKABLE void cancelAutoAdvance();
     bool busy() const { return m_busy > 0; }   // inside an action: what it triggers is not the operator (timeline recording)
@@ -49,10 +49,11 @@ public:
     Q_INVOKABLE QVariantMap goToNext(const QString &path, int cue) const;   // {seconds, loop, random}
     Q_INVOKABLE void setGoToNext(const QString &path, int cue, double seconds, const QString &target, bool afterMedia = false); // next | first | random; 0 s = off; afterMedia: when the slide's video or audio ends
 
-    void run(const rv::data::Action &a);                     // honours delay_time
-    void runNow(const rv::data::Action &a);
-    void runList(const google::protobuf::RepeatedPtrField<rv::data::Action> &list, bool skipSlides = false);
-    void runCue(const QString &path, int cue);
+    // `announcement`: of a slide on the announcements layer. Its media, transport and clear actions stay on that layer.
+    void run(const rv::data::Action &a, bool announcement = false);   // honours delay_time
+    void runNow(const rv::data::Action &a, bool announcement = false);
+    void runList(const google::protobuf::RepeatedPtrField<rv::data::Action> &list, bool skipSlides = false, bool announcement = false);
+    void runCue(const QString &path, int cue, bool announcement = false);
 
     // Go To Next: seconds until auto-advance for a cue (0 = none), and the cue index it targets.
     static double autoAdvanceSeconds(const rv::data::Cue &cue, double slideShowDuration);
@@ -73,7 +74,8 @@ signals:
 private:
     explicit Actions(QObject *parent = nullptr);
     void advance();            // Go To Next is due
-    void onMediaEnded(bool audio);
+    static bool waitsFor(const QString &path, int cue, const QString &file, bool audio);
+    void onMediaEnded(const QString &file, bool audio);
     void scheduleAdvance(const QString &path, int cue);
     int m_busy = 0;
     int m_depth = 0;   // guard: macros, playlists and presentations that start themselves

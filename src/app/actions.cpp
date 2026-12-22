@@ -363,12 +363,20 @@ Actions *Actions::instance()
 Actions::Actions(QObject *parent) : QObject(parent)
 {
     auto *app = AppController::instance();
-    connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue); scheduleAdvance(path, cue); });
+    connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue, Screens::instance()->isAnnouncement(path)); scheduleAdvance(path, cue); });
     connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "all" || l == "slide") cancelAutoAdvance(); });
     m_advance.setSingleShot(true);
     connect(&m_advance, &QTimer::timeout, this, &Actions::advance);
-    connect(MediaEngine::instance(), &MediaEngine::mediaEnded, this, [this] { onMediaEnded(false); });
-    connect(MediaEngine::instance(), &MediaEngine::audioEnded, this, [this] { onMediaEnded(true); });
+    connect(MediaEngine::instance(), &MediaEngine::mediaEnded, this, [this](const QString &file) { onMediaEnded(file, false); });
+    auto announcement = [](const QString &file, bool audio) {
+        if (auto *s = Screens::instance(); waitsFor(s->announcementPath(), s->announcementCue(), file, audio)) s->advanceAnnouncement();
+    };
+    connect(MediaEngine::instance(), &MediaEngine::announcementEnded, this, [announcement](const QString &file) { announcement(file, false); });
+    connect(MediaEngine::instance(), &MediaEngine::audioEnded, this, [this, app, announcement] {
+        const QString file = AppController::toLocalFile(app->audioSource());
+        onMediaEnded(file, true);
+        announcement(file, true);
+    });
     m_advanceTick.setInterval(100);
     connect(&m_advanceTick, &QTimer::timeout, this, &Actions::autoAdvanceChanged);
     // make sure every show-controls module is alive (they listen to clears, startup macros, calendar)
@@ -392,24 +400,30 @@ void Actions::advance()
 }
 
 // Cues that go on "after action": the end of the slide's own video or audio, whichever the cue names (or the first one).
-void Actions::onMediaEnded(bool audio)
+bool Actions::waitsFor(const QString &path, int at, const QString &file, bool audio)
 {
-    auto *app = AppController::instance();
-    auto *doc = DocStore::instance()->get(app->livePath());
-    if (!doc || app->liveCue() < 0 || app->liveCue() >= doc->cues_size()) return;
-    const auto &cue = doc->cues(app->liveCue());
+    auto *doc = DocStore::instance()->get(path);
+    if (!doc || at < 0 || at >= doc->cues_size()) return false;
+    const auto &cue = doc->cues(at);
     using C = rv::data::Cue;
-    if (cue.completion_target_type() == C::COMPLETION_TARGET_TYPE_NONE || cue.completion_action_type() != C::COMPLETION_ACTION_TYPE_AFTER_ACTION) return;
-    const QString playing = QFileInfo(audio ? QUrl(app->audioSource()).toLocalFile() : QUrl(app->mediaSource()).toLocalFile()).fileName();
+    if (cue.completion_target_type() == C::COMPLETION_TARGET_TYPE_NONE || cue.completion_action_type() != C::COMPLETION_ACTION_TYPE_AFTER_ACTION) return false;
+    const QString playing = QFileInfo(file).fileName();
     for (const auto &a : cue.actions()) {
         if (!a.has_media() || !a.isenabled() || a.media().has_audio() != audio) continue;
         if (cue.has_completion_action_uuid() && !cue.completion_action_uuid().string().empty() && pro::uuid(a.uuid()) != pro::uuid(cue.completion_action_uuid())) continue;
         if (QFileInfo(pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs())).fileName() != playing) continue; // something else was playing
-        m_advancePath = app->livePath();
-        m_advanceCue = app->liveCue();
-        advance();
-        return;
+        return true;
     }
+    return false;
+}
+
+void Actions::onMediaEnded(const QString &file, bool audio)
+{
+    auto *app = AppController::instance();
+    if (!waitsFor(app->livePath(), app->liveCue(), file, audio)) return;
+    m_advancePath = app->livePath();
+    m_advanceCue = app->liveCue();
+    advance();
 }
 
 double Actions::autoAdvanceSeconds(const rv::data::Cue &cue, double slideShowDuration)
@@ -472,29 +486,29 @@ double Actions::autoAdvanceRemaining() const
     return m_advance.isActive() ? std::max(0.0, m_advanceTotal - m_advanceClock.elapsed() / 1000.0) : -1;
 }
 
-void Actions::runCue(const QString &path, int cue)
+void Actions::runCue(const QString &path, int cue, bool ann)
 {
     auto *doc = DocStore::instance()->get(path);
-    if (doc && cue >= 0 && cue < doc->cues_size()) runList(doc->cues(cue).actions(), true);
+    if (doc && cue >= 0 && cue < doc->cues_size()) runList(doc->cues(cue).actions(), true, ann);
 }
 
-void Actions::runList(const google::protobuf::RepeatedPtrField<Action> &list, bool skipSlides)
+void Actions::runList(const google::protobuf::RepeatedPtrField<Action> &list, bool skipSlides, bool ann)
 {
     for (const auto &a : list) {
         if (skipSlides && a.has_slide()) continue;
-        if (a.isenabled()) run(a);
+        if (a.isenabled()) run(a, ann);
     }
 }
 
-void Actions::runMaps(const QVariantList &list)
+void Actions::runMaps(const QVariantList &list, bool ann)
 {
-    for (const auto &v : list) if (v.toMap().value("enabled", true).toBool()) runMap(v.toMap());
+    for (const auto &v : list) if (v.toMap().value("enabled", true).toBool()) run(fromMap(v.toMap()), ann);
 }
 
-void Actions::run(const Action &a)
+void Actions::run(const Action &a, bool ann)
 {
-    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a] { runNow(a); });
-    else runNow(a);
+    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann] { runNow(a, ann); });
+    else runNow(a, ann);
 }
 
 void Actions::clearTarget(int target, bool ann)
@@ -503,7 +517,7 @@ void Actions::clearTarget(int target, bool ann)
     switch (target) {
     case AT::ClearType::CLEAR_TARGET_LAYER_ALL: if (ann) emit app->clearRequested("announcements"); else app->clearAll(); break;
     case AT::ClearType::CLEAR_TARGET_LAYER_AUDIO: app->clearAudio(); break;
-    case AT::ClearType::CLEAR_TARGET_LAYER_BACKGROUND: app->clearMedia(); break;
+    case AT::ClearType::CLEAR_TARGET_LAYER_BACKGROUND: if (ann) MediaEngine::instance()->clearAnnouncement(); else app->clearMedia(); break;
     case AT::ClearType::CLEAR_TARGET_LAYER_LIVE_VIDEO: emit app->clearRequested("livevideo"); break;
     case AT::ClearType::CLEAR_TARGET_LAYER_PROP: Props::instance()->clearAll(); break;
     case AT::ClearType::CLEAR_TARGET_LAYER_SLIDE: if (ann) emit app->clearRequested("announcements"); else app->clearSlide(); break;
@@ -513,7 +527,7 @@ void Actions::clearTarget(int target, bool ann)
     }
 }
 
-void Actions::runNow(const Action &a)
+void Actions::runNow(const Action &a, bool ann)
 {
     QVariantMap m = toMap(a);
     const QString t = m["type"].toString();
@@ -527,7 +541,7 @@ void Actions::runNow(const Action &a)
     auto *app = AppController::instance();
     if (t == "audio") AudioPlaylists::instance()->playAction(a);
     else if (t == "media") {
-        if (QFileInfo::exists(m["file"].toString())) MediaEngine::instance()->playCue(a);
+        if (QFileInfo::exists(m["file"].toString())) MediaEngine::instance()->playCue(a, ann);
     } else if (t == "timer") {
         auto *timers = Timers::instance();
         const QString id = timers->resolve(a.timer().timer_identification());
@@ -541,7 +555,7 @@ void Actions::runNow(const Action &a)
         case AT::TimerType::ACTION_INCREMENT: timers->increment(id, a.timer().increment_amount()); break;
         default: break;
         }
-    } else if (t == "clear") clearTarget(a.clear().target_layer(), m["announcements"].toBool());
+    } else if (t == "clear") clearTarget(a.clear().target_layer(), ann || m["announcements"].toBool());
     else if (t == "clearGroup") ClearGroups::instance()->trigger(ClearGroups::instance()->resolve(a.clear_group().identification()));
     else if (t == "prop") {
         auto *props = Props::instance();
@@ -575,14 +589,19 @@ void Actions::runNow(const Action &a)
         app->startSelected();
     } else if (t == "transport") {
         auto *me = MediaEngine::instance();
-        if (m["command"] == "play") { if (!me->playing()) me->togglePlay("media"); }
-        else if (m["command"] == "pause") { if (me->playing()) me->togglePlay("media"); }
-        else me->seek("media", qint64(m["time"].toDouble() * 1000));
+        const QString layer = ann ? "announcements" : "media";
+        const bool playing = ann ? me->announcementPlaying() : me->playing();
+        if (m["command"] == "play") { if (!playing) me->togglePlay(layer); }
+        else if (m["command"] == "pause") { if (playing) me->togglePlay(layer); }
+        else me->seek(layer, qint64(m["time"].toDouble() * 1000));
     } else if (t == "communication") {
         midi::send(m["targetName"].toString(), midi::note(m["noteOn"].toBool(), m["channel"].toInt(), m["note"].toInt(), m["velocity"].toInt()));
     } else if (t == "slide" || t == "propSlide") {
         // the slide itself is shown by AppController
-    } else emit externalAction(t, m);
+    } else {
+        if (ann) m["onAnnouncements"] = true;   // Media Bin Playlist
+        emit externalAction(t, m);
+    }
 }
 
 static rv::data::Cue *cueAt(const QString &path, int cue)

@@ -262,6 +262,60 @@ private slots:
         QCOMPARE(s->announcementCue(), -1);   // clearing stops the loop
     }
 
+    // Media, clear and transport actions of an announcement slide stay on the announcements layer.
+    void announcementMedia()
+    {
+        auto *app = AppController::instance();
+        auto *me = MediaEngine::instance();
+        auto *act = Actions::instance();
+        auto *s = Screens::instance();
+        const QString song = g_tmp->filePath("annsong.pro"), ann = g_tmp->filePath("annloop.pro"), blue = g_tmp->filePath("worship.png"), red = g_tmp->filePath("announce.png");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", song) && QFile::copy(FIXTURES "/pro7/Plain Song.pro", ann));
+        for (const auto &[f, c] : {std::pair{blue, Qt::blue}, {red, Qt::red}}) { QImage i(16, 9, QImage::Format_RGB32); i.fill(QColor(c)); QVERIFY(i.save(f)); }
+        auto clear = [](int layer) { QVariantMap m = Actions::newAction("clear"); m["layer"] = layer; return m; };
+        act->setSlideActions(song, 0, {Actions::toMap(mediacue::make(blue))});
+        act->setSlideActions(ann, 0, {Actions::toMap(mediacue::make(red, true))});
+        act->setSlideActions(ann, 1, {clear(rv::data::Action::ClearType::CLEAR_TARGET_LAYER_BACKGROUND)});
+        s->setDestination(ann, true);
+        auto shown = [&] { return QFileInfo(me->current()["file"].toString()).fileName(); };
+        auto announced = [&] { return QFileInfo(me->announcement()["file"].toString()).fileName(); };
+        QSignalSpy media(me, &MediaEngine::currentChanged);
+        app->trigger(song, 0);
+        QCOMPARE(shown(), QString("worship.png"));
+        QVERIFY(announced().isEmpty());
+        const auto changes = media.size();
+        app->trigger(ann, 0);
+        QCOMPARE(announced(), QString("announce.png"));
+        QVERIFY(me->announcement()["foreground"].toBool());
+        QVERIFY(me->announcement()["channel"].toInt() >= 2);
+        app->clearMedia();                       // Clear Media: not the announcement's
+        QVERIFY(shown().isEmpty());
+        QCOMPARE(announced(), QString("announce.png"));
+        app->trigger(song, 0);
+        const auto now = media.size();
+        app->trigger(ann, 1);                    // its own clear action
+        QVERIFY(announced().isEmpty());
+        QCOMPARE(shown(), QString("worship.png"));
+        app->trigger(ann, 0);
+        emit app->clearRequested("announcements");
+        QVERIFY(announced().isEmpty());
+        QCOMPARE(shown(), QString("worship.png"));
+        QCOMPARE(app->livePath(), song);
+        QCOMPARE(media.size(), now);             // nobody was told that the Media layer changed
+        QVERIFY(now > changes);
+        app->trigger(ann, 0);
+        app->clearAll();
+        QVERIFY(announced().isEmpty() && shown().isEmpty());
+        // a normal presentation that an action puts on the layer
+        s->setDestination(ann, false);
+        QTest::qWait(10);
+        emit act->externalAction("announcementsPresentation", {{"path", ann}});
+        QCOMPARE(s->announcementCue(), pro::slidesInOrder(*DocStore::instance()->get(ann))[0].cueIndex);
+        QCOMPARE(announced(), QString("announce.png"));
+        QVERIFY(shown().isEmpty());
+        app->clearAll();
+    }
+
     void cueActions()
     {
         auto *s = Screens::instance();
@@ -403,6 +457,57 @@ private slots:
         QCOMPARE(me->current()["channel"].toInt(), 1 - ch);
         QTRY_VERIFY_WITH_TIMEOUT(me->current().isEmpty(), 4000);
         QVERIFY(AppController::instance()->mediaSource().isEmpty());
+    }
+
+    // A loop of videos with Go To Next after each, and a timed slide, while a song with its own video is live.
+    void announcementVideoLoop()
+    {
+        const QString back = clip("back.mp4", 2), f = clip("lobby.mp4", 1);
+        if (back.isEmpty() || f.isEmpty()) QSKIP("ffmpeg is not installed");
+        auto *app = AppController::instance();
+        auto *me = MediaEngine::instance();
+        auto *act = Actions::instance();
+        auto *s = Screens::instance();
+        me->setVolume(0);
+        const QString song = g_tmp->filePath("vsong.pro"), ann = g_tmp->filePath("vloop.pro");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", song) && QFile::copy(FIXTURES "/pro7/Plain Song.pro", ann));
+        const auto order = pro::slidesInOrder(*DocStore::instance()->get(ann));
+        const int a = order[0].cueIndex, b = order[1].cueIndex;
+        act->setSlideActions(song, 0, {Actions::toMap(mediacue::make(back))});     // a background: loops
+        auto video = mediacue::make(f, true);
+        mediacue::set(&video, "end", 2);          // stop on clear: gone when it ends, and the loop still goes on
+        act->setSlideActions(ann, a, {Actions::toMap(video)});
+        act->setGoToNext(ann, a, 0, "next", true);
+        act->setGoToNext(ann, b, 0.3, "first");
+        s->setDestination(ann, true);
+        app->trigger(song, 0);
+        QTRY_VERIFY(me->playing());
+        const int id = me->current()["id"].toInt();
+        app->trigger(ann, a);
+        QTRY_VERIFY(me->announcementPlaying());
+        QVERIFY(me->announcementDuration() > 900);
+        QTRY_VERIFY(me->announcementPosition() > 200);
+        // its own transport
+        me->togglePlay("announcements");
+        QVERIFY(!me->announcementPlaying() && me->playing());
+        const qint64 at = me->announcementPosition();
+        QTest::qWait(300);
+        QCOMPARE(me->announcementPosition(), at);
+        QCOMPARE(s->announcementCue(), a);
+        me->togglePlay("announcements");
+        QTRY_COMPARE_WITH_TIMEOUT(s->announcementCue(), b, 5000);     // the video ended
+        QTRY_COMPARE_WITH_TIMEOUT(s->announcementCue(), a, 3000);     // the time was over
+        QTRY_VERIFY(me->announcementPlaying());
+        QCOMPARE(app->livePath(), song);
+        QCOMPARE(app->liveCue(), 0);
+        QCOMPARE(me->current()["id"].toInt(), id);
+        QVERIFY(me->playing());
+        s->clearAnnouncements();
+        QVERIFY(me->announcement().isEmpty() && !me->announcementPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(me->audioSources()[3].first->playbackState(), QMediaPlayer::StoppedState, 3000);   // nothing is decoded for it any more
+        QTRY_COMPARE_WITH_TIMEOUT(me->audioSources()[4].first->playbackState(), QMediaPlayer::StoppedState, 3000);
+        QVERIFY(me->playing());
+        app->clearAll();
     }
 
     static QString wav(const QString &name, double seconds, float left = 0)   // stereo, silent unless `left`

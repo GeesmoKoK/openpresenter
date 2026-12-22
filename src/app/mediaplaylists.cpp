@@ -83,7 +83,7 @@ MediaPlaylists::MediaPlaylists(QObject *parent) : QObject(parent)
             if (!find(pl))
                 for (const auto &p : playlists()) if (p.toMap()["name"] == m["playlistName"]) pl = p.toMap()["uuid"].toString();
             if (m["selectPlaylist"].toBool()) setCurrent(pl);
-            playPlaylist(pl, m["item"].toString());
+            playPlaylist(pl, m["item"].toString(), m["onAnnouncements"].toBool());
         });
     });
 }
@@ -471,13 +471,13 @@ void MediaPlaylists::trigger(int index)
     Actions::instance()->run(copy);
 }
 
-void MediaPlaylists::playPlaylist(const QString &playlist, const QString &uuid)
+void MediaPlaylists::playPlaylist(const QString &playlist, const QString &uuid, bool announcement)
 {
     auto *pl = find(playlist);
     if (!pl) return;
     for (auto &it : *pl->mutable_items()->mutable_items())
         if (uuid.isEmpty() || pro::uuid(it.uuid()) == uuid.toUpper())
-            if (const auto *a = mediaAction(&it)) { const rv::data::Action copy = *a; Actions::instance()->run(copy); return; }
+            if (const auto *a = mediaAction(&it)) { const rv::data::Action copy = *a; Actions::instance()->run(copy, announcement); return; }
 }
 
 void MediaPlaylists::step(int delta)
