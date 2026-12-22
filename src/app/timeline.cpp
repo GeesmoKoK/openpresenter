@@ -29,6 +29,8 @@ Timeline::Timeline(QObject *parent) : QObject(parent)
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &Timeline::advance);
 
+    connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) { for (Run &r : m_run) if (r.path == from) r.path = to; });
+
     // recording: what the operator triggers, not what slides, macros or this timeline trigger in turn
     auto *app = AppController::instance();
     auto onAir = [this](const QVariantMap &m) { if (!Actions::instance()->busy()) record(Actions::fromMap(m)); };

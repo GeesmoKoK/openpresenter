@@ -1842,6 +1842,7 @@ private slots:
         };
         auto verse = [&]() -> QQuickItem * { auto *g = item("bibleGrid"); QQuickItem *t = nullptr; if (g) QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, 0)); return t; };
         type("Psalm 23:1");
+        QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));   // failed once on a busy machine: were the keys lost, or the tile?
         QTRY_VERIFY(verse());
         QTest::qWait(50);
         click(verse());
@@ -2823,7 +2824,11 @@ private slots:
         QTest::keyClick(w, Qt::Key_Delete);
         QVERIFY(QByteArray::fromStdString(DocStore::instance()->get(f)->SerializeAsString()) == before);
         QCOMPARE(rows(), selected);
-        w->close();
+        QSignalSpy quit(qmlEngine(win), &QQmlEngine::quit);
+        QTest::keyClick(w, Qt::Key_W, Qt::ControlModifier);   // Close Window: this one, not the program
+        QTRY_VERIFY(!w->isVisible());
+        QCOMPARE(quit.count(), 0);
+        QVERIFY(win->isVisible());
         win->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(win));
         focusSlides();
@@ -3561,6 +3566,11 @@ private slots:
         QCOMPARE(s->liveLook(), look);
         QTest::keyClick(out, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
         QCOMPARE(StageLayouts::instance()->layoutFor(screen), layout);
+        QSignalSpy quit(qmlEngine(win), &QQmlEngine::quit);
+        QTest::keyClick(out, Qt::Key_W, Qt::ControlModifier);   // Close Window neither ends the show nor takes the output away
+        QCoreApplication::processEvents();
+        QCOMPARE(quit.count(), 0);
+        QVERIFY(out->isVisible());
         s->toggleWindowedOutput(audience);
         win->requestActivate();
         QTRY_COMPARE(QGuiApplication::focusWindow(), win);
@@ -3660,6 +3670,128 @@ private slots:
         QMetaObject::invokeMethod(dialog, "accept");
         QVERIFY(!has(folder) && !has(pl));
         QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+
+    void renamedPresentationStaysInItsPlaylists()
+    {
+        const QString f = lib("It Is Well"), before = app->currentPlaylist(), g = QFileInfo(f).dir().filePath("It Is Well (new).pro");
+        app->clearAll();
+        const QString a = app->createPlaylist("Rename A"), folder = app->createPlaylist("Rename folder", true), b = app->createPlaylist("Rename B", false, folder);
+        app->addToPlaylist(lib("Holy Holy Holy"), -1, a);
+        app->addToPlaylist(f, -1, a);
+        app->addToPlaylist(f, -1, b);
+        app->setCurrentPlaylist(b);
+        app->renamePlaylistItem(0, "Closing song");   // a name of its own stays
+        app->setCurrentPlaylist(a);
+        app->setPlaylistItemArrangement(1, "-");
+        QVERIFY(js("LibraryOps.saveAsPlaylistTemplate('" + a + "')").toBool());
+        const QVariantMap was = app->itemsOf(a)[1].toMap();
+
+        app->setSelectedItem(1);
+        const auto order = pro::slidesInOrder(*DocStore::instance()->get(f), app->itemArrangement(1));
+        app->trigger(f, order[1].cueIndex, 1, 1);
+        const int slide = app->liveSlide();
+        const QString text = app->liveText();
+        // the slide layers, by what they have done so far: a new name must not play a transition
+        auto fronts = [&] { return js("(function walk(i) { let r = ''; if (i.hasOwnProperty('shaderMode')) r += i.front + (i.progress < 1 ? '~' : '') + ' '; for (const c of i.children) r += walk(c); return r })(win.contentItem)").toString(); };
+        QTRY_VERIFY(!fronts().isEmpty() && !fronts().contains('~'));
+        const QString front = fronts();
+
+        QVERIFY(app->renamePresentation(f, "It Is Well (new)"));
+        QVERIFY(QFile::exists(g) && !QFile::exists(f));
+        const QVariantMap now = app->itemsOf(a)[1].toMap();
+        QCOMPARE(now["path"].toString(), g);
+        QCOMPARE(now["name"].toString(), QString("It Is Well (new)"));
+        for (const char *k : {"uuid", "arrangement", "missing"}) QCOMPARE(now[k], was[k]);
+        QCOMPARE(app->itemsOf(b)[0].toMap()["path"].toString(), g);
+        QCOMPARE(app->itemsOf(b)[0].toMap()["name"].toString(), QString("Closing song"));
+        // still on air, the same slide, and the show goes on from it
+        QCOMPARE(app->livePath(), g);
+        QCOMPARE(Screens::instance()->audiencePath(), g);
+        QCOMPARE(app->liveSlide(), slide);
+        QCOMPARE(app->liveText(), text);
+        QCOMPARE(app->liveItem(), 1);
+        QCOMPARE(app->selectedPath(), g);
+        QTest::qWait(50);
+        QCOMPARE(fronts(), front);
+        app->next();
+        QCOMPARE(app->liveRow(), 2);
+        // on disk, and in the template
+        rv::data::PlaylistDocument d;
+        QVERIFY(pro::loadPlaylist(tmp->filePath("root/Playlists/Library"), d));
+        const std::string all = d.SerializeAsString(), in = QFileInfo(f).dir().dirName().toStdString();
+        QVERIFY(all.find(in + "/It Is Well (new).pro") != std::string::npos);
+        QVERIFY(all.find(in + "/It Is Well.pro") == std::string::npos);   // the song of the same name in another library stays
+        const QString c = js("LibraryOps.newPlaylistFromTemplate('Rename A')").toString();
+        QCOMPARE(app->itemsOf(c)[1].toMap()["path"].toString(), g);
+
+        // the same name is not "… 2", and nothing comes back under the old one
+        QVERIFY(app->renamePresentation(g, "It Is Well (new)"));
+        QVERIFY(QFile::exists(g));
+        QVERIFY(app->renamePresentation(g, "It Is Well"));
+        QVERIFY(QFile::exists(f) && !QFile::exists(g));
+        QCOMPARE(app->itemsOf(a)[1].toMap()["path"].toString(), f);
+        app->clearAll();
+        for (const QString &p : {a, folder, c}) app->deletePlaylist(p);
+        app->setCurrentPlaylist(before);
+    }
+
+    void filterHidesPlaylistItems()
+    {
+        const QString before = app->currentPlaylist(), pl = app->createPlaylist("Filtered");
+        app->setCurrentPlaylist(pl);
+        for (const char *n : {"Holy Holy Holy", "It Is Well", "Amazing Grace"}) app->addToPlaylist(lib(n));
+        js("library.selectPlaylist('" + pl + "')");
+        QQuickItem *list = item("detailList"), *field = item("libraryFilter");
+        QVERIFY(list && field);
+        QTRY_COMPARE(list->property("count").toInt(), 3);
+        auto row = [&](int i) { QQuickItem *r = nullptr; QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, i)); return r; };
+        field->setProperty("text", "WELL");
+        QTRY_VERIFY(row(0) && !row(0)->isVisible() && row(1) && row(1)->isVisible() && row(2) && !row(2)->isVisible());
+        QTRY_COMPARE(row(1)->y(), 0.0);
+        click(row(1));
+        QCOMPARE(app->selectedItem(), 1);   // its place in the playlist
+        shot(win, "playlist-filter");
+        field->setProperty("text", "");
+        QTRY_VERIFY(row(0) && row(0)->isVisible() && row(2) && row(2)->isVisible());
+        app->deletePlaylist(pl);
+        app->setCurrentPlaylist(before);
+    }
+
+    void missingMediaIsMarkedAndRelinked()
+    {
+        const QString f = lib("Holy Holy Holy"), gone = tmp->filePath("gone.png"), found = tmp->filePath("found here.png"), song = tmp->filePath("gone.mp3");
+        QImage i(64, 36, QImage::Format_RGB32);
+        i.fill(Qt::red);
+        QVERIFY(i.save(gone));
+        QFile(song).open(QIODevice::WriteOnly);
+        select("Holy Holy Holy");
+        useMaster(f);
+        const int c0 = cueOf(f, 0), c1 = cueOf(f, 1), c2 = cueOf(f, 2);
+        const auto restore = qScopeGuard([&] { for (int c : {c0, c1, c2}) Actions::instance()->setSlideActions(f, c, {}); });
+        QVariantMap picture = Actions::newAction("media"), audio = Actions::newAction("audio");
+        picture["file"] = gone;
+        audio["file"] = song;
+        Actions::instance()->addToSlide(f, c0, picture);
+        Actions::instance()->addToSlide(f, c1, picture);
+        Actions::instance()->addToSlide(f, c2, audio);
+        auto badge = [&](int row) { auto *b = item("missingBadge", tile(row)); return b && b->isVisible(); };
+        QVERIFY(!badge(0) && !badge(2));
+        QVERIFY(QFile::rename(gone, found) && QFile::rename(song, song + ".away"));
+        DocStore::instance()->touch(f);
+        QTRY_VERIFY(badge(0) && badge(1) && badge(2));
+        shot(win, "missing-media");
+        auto *m = MediaPlaylists::instance();
+        QCOMPARE(m->missingMedia(f, c0), (QVariantList{QVariantMap{{"name", "gone.png"}, {"kind", "image"}}}));
+        QCOMPARE(m->missingMedia(f, c2)[0].toMap()["kind"].toString(), QString("audio"));
+        QVERIFY(!m->relinkMedia(f, c2, found));        // a picture is no audio
+        QVERIFY(!m->relinkMedia(f, c0, tmp->filePath("nothing.png")));
+        QVERIFY(m->relinkMedia(f, c0, QUrl::fromLocalFile(found).toString()));
+        QTRY_VERIFY(!badge(0) && !badge(1) && badge(2));   // every slide that used it
+        rv::data::Presentation p;
+        QVERIFY(pro::loadPresentation(f, p));
+        QCOMPARE(pro::resolveUrl(pro::mediaActions(p.cues(c1))[0]->media().element().url()), found);
+        QVERIFY(!m->relinkMedia(f, c0, found));        // nothing missing any more
     }
 
     void realBinaryStartsAndPaints()

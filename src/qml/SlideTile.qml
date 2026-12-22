@@ -17,6 +17,7 @@ Item {
     property bool enabled: true
     property var actions: []        // icons on the label bar: {type}, and for a macro its own {color, kind}
     property var media: ({})        // picture or video of the slide, see SlideThumb
+    property var missing: []        // files that are not there, see MissingBadge
     property real advance: 0        // Go To Next seconds
     property bool easy: false       // Easy view: the text large instead of the rendered slide
     property string text
@@ -112,6 +113,7 @@ Item {
             }
         }
         Rectangle { visible: tile.selected && tile.live; anchors.fill: view; color: "transparent"; border.width: 2; border.color: Theme.select }   // selected and on air
+        MissingBadge { missing: tile.missing; anchors { left: parent.left; top: parent.top; margins: 4 } }
         Rectangle {
             visible: tile.hotKey.length > 0
             anchors { right: parent.right; top: parent.top; margins: 4 }

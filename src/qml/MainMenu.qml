@@ -87,7 +87,7 @@ MenuBar {
         }
         MenuSeparator {}
         Action { text: qsTr("Print…"); shortcut: "Ctrl+P"; enabled: App.selectedPath.length > 0; onTriggered: mb.printRequested() }
-        Action { text: qsTr("Close Window"); shortcut: "Ctrl+W"; onTriggered: Qt.quit() }
+        Action { text: qsTr("Close Window"); shortcut: "Ctrl+W"; onTriggered: if (!KeyMap.closeFocused()) Qt.quit() }
         MenuSeparator {}
         Action { text: qsTr("Quit"); shortcut: "Ctrl+Q"; onTriggered: Qt.quit() }
     }

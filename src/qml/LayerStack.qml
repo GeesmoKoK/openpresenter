@@ -85,6 +85,7 @@ Rectangle {
             on: root.layers.slide
             TransitionHost {
                 anchors.fill: parent
+                identity: (c) => c ? c.cue : 0       // a new file name is not a new slide
                 content: Screens.audienceSlide >= 0 ? { path: Screens.audiencePath, cue: Screens.audienceSlide } : null
                 resolver: root.slideTransition
                 delegate: LiveSlide { theme: root.layers.theme }
@@ -112,6 +113,7 @@ Rectangle {
             }
             TransitionHost {
                 anchors.fill: parent
+                identity: (c) => c ? c.cue : 0
                 content: Screens.announcementSlide >= 0 ? { path: Screens.announcementPath, cue: Screens.announcementSlide } : null
                 resolver: root.slideTransition
                 delegate: LiveSlide { media: MediaEngine.announcement }

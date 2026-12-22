@@ -212,6 +212,7 @@ Item {
             actions: m.actions ?? []
             advance: m.advance ?? 0
             media: m.media ?? ({})
+            missing: m.missing ?? []
             text: m.text ?? ""
             easy: sec.view.viewMode === "easy" || KeyMap.peek
             easySize: sec.view.easySize
@@ -280,6 +281,7 @@ Item {
                 width: (height - 4) * 16 / 9 + 4
                 color: sec.view.thumbBg.a > 0 ? sec.view.thumbBg : "transparent"
                 SlideThumb { anchors.fill: parent; anchors.margins: 2; path: sec.path; cue: trow.model.cue; media: trow.model.media }
+                MissingBadge { missing: trow.model.missing; x: 6; y: 6 }
             }
             Text {
                 anchors { left: thumbBox.right; leftMargin: 12; right: notesText.left; top: parent.top; topMargin: 8; bottom: parent.bottom; bottomMargin: 8 }

@@ -70,6 +70,13 @@ bool KeyMap::mainFocused() const
     return !w || w == m_window;
 }
 
+bool KeyMap::closeFocused()
+{
+    if (mainFocused()) return false;
+    if (!outputFocused()) QGuiApplication::focusWindow()->close();
+    return true;
+}
+
 bool KeyMap::outputFocused() const
 {
     const QWindow *w = QGuiApplication::focusWindow();

@@ -586,6 +586,59 @@ QVariantMap MediaPlaylists::slideMedia(const QString &path, int cue) const
     return a ? mediacue::toMap(*a) : QVariantMap();
 }
 
+static bool isMissing(const rv::data::Action &a)
+{
+    if (!a.has_media() || a.media().has_live_video() || !a.media().has_element()) return false;
+    const auto &u = a.media().element().url();
+    return !(u.absolute_string().empty() && u.local().path().empty()) && pro::resolveUrl(u, DocStore::instance()->mediaDirs()).isEmpty();
+}
+
+static QString kindOf(const rv::data::Action &a)
+{
+    return a.media().has_audio() ? "audio" : a.media().has_video() || a.media().element().has_video() ? "video" : "image";
+}
+
+QVariantList MediaPlaylists::missingMedia(const QString &path, int cue)
+{
+    QVariantList out;
+    const auto *c = DocStore::instance()->cue(path, cue);
+    for (int i = 0; c && i < c->actions_size(); ++i) {
+        const auto &a = c->actions(i);
+        if (!isMissing(a)) continue;
+        const auto &u = a.media().element().url();
+        const QString file = u.absolute_string().empty() ? QString::fromStdString(u.local().path()) : QUrl(QString::fromStdString(u.absolute_string())).path(QUrl::FullyDecoded);
+        out << QVariantMap{{"name", file.section('/', -1)}, {"kind", kindOf(a)}};
+    }
+    return out;
+}
+
+bool MediaPlaylists::relinkMedia(const QString &path, int cue, const QString &fileOrUrl)
+{
+    auto *doc = DocStore::instance()->get(path);
+    const QString file = AppController::toLocalFile(fileOrUrl);
+    if (!doc || cue < 0 || cue >= doc->cues_size() || !QFileInfo(file).isFile()) return false;
+    const auto &acts = doc->cues(cue).actions();
+    const auto first = std::find_if(acts.begin(), acts.end(), isMissing);
+    if (first == acts.end()) return false;
+    const QString kind = kindOf(*first);
+    if (kind != (AppController::isAudioFile(file) ? "audio" : AppController::isVideoFile(file) ? "video" : AppController::isImageFile(file) ? "image" : "")) return false;
+    const std::string lost = first->media().element().url().SerializeAsString();
+    for (auto &c : *doc->mutable_cues())
+        for (auto &a : *c.mutable_actions()) {
+            if (!isMissing(a) || kindOf(a) != kind || a.media().element().url().SerializeAsString() != lost) continue;
+            auto *el = a.mutable_media()->mutable_element();
+            pro::setFileUrl(el->mutable_url(), file);
+            if (el->has_audio()) *el->mutable_audio()->mutable_file()->mutable_local_url() = el->url();
+            else if (el->has_video()) *el->mutable_video()->mutable_file()->mutable_local_url() = el->url();
+            else if (el->has_image()) *el->mutable_image()->mutable_file()->mutable_local_url() = el->url();
+            if (kind != "audio") mediacue::setNaturalSize(&a, 0, 0);
+            MediaEngine::instance()->refreshCue(a);
+        }
+    DocStore::instance()->touch(path);
+    DocStore::instance()->save(path);
+    return true;
+}
+
 void MediaPlaylists::setSlideMedia(const QString &path, int cue, const QString &key, const QVariant &value)
 {
     auto *a = slideMediaAction(path, cue);

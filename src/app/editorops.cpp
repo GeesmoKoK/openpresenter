@@ -361,6 +361,11 @@ EditorOps::EditorOps(QObject *parent) : QObject(parent)
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, &EditorOps::flush);
+    connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) {
+        if (m_pending.remove(from)) m_pending.insert(to);
+        for (auto *l : {&m_undo, &m_redo}) for (Snap &s : *l) if (s.path == from) s.path = to;   // documentChanged drops them: they have the old name
+        if (m_path == from) { m_path = to; emit targetChanged(); }
+    });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) {
         // edited by another view: our whole-document snapshots would silently revert that edit
         if (!m_own) {

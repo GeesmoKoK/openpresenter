@@ -27,6 +27,7 @@ Builds::Builds(QObject *parent) : QObject(parent)
         paths.removeDuplicates();
         for (const QString &p : paths) emit changed(p);
     });
+    connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) { for (Play &p : m_plays) if (p.path == from) p.path = to; });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &path) {
         for (Play &p : m_plays)
             if (p.path == path) {

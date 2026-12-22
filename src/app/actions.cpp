@@ -365,6 +365,7 @@ Actions::Actions(QObject *parent) : QObject(parent)
     auto *app = AppController::instance();
     connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue, Screens::instance()->isAnnouncement(path)); scheduleAdvance(path, cue); });
     connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "all" || l == "slide") cancelAutoAdvance(); });
+    connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) { if (m_advancePath == from) m_advancePath = to; });
     m_advance.setSingleShot(true);
     connect(&m_advance, &QTimer::timeout, this, &Actions::advance);
     connect(MediaEngine::instance(), &MediaEngine::mediaEnded, this, [this](const QString &file) { onMediaEnded(file, false); });

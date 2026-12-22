@@ -53,6 +53,8 @@ public:
     QString number() const { return m_number; }
     Q_INVOKABLE int takeNumber();   // on Enter: the number typed (0 = no slide has it), -1 = none
 
+    Q_INVOKABLE bool closeFocused();   // Close Window on another window than the main one: closes a tool window, leaves an output alone
+
     bool mainFocused() const;
     bool outputFocused() const;
     bool handle(int key, Qt::KeyboardModifiers mods);   // true if something was triggered

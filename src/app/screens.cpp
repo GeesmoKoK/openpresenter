@@ -204,6 +204,10 @@ Screens::Screens(QObject *parent) : QObject(parent)
     auto follow = [this](const QString &p) { if (p == m_ann.path && m_ann.follow()) emit announcementsChanged(); };
     connect(DocStore::instance(), &DocStore::documentChanged, this, follow);
     connect(EditorOps::instance(), &EditorOps::slideEdited, this, follow);
+    connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) {
+        if (m_audPath == from) { m_audPath = to; emit audienceChanged(); }
+        if (m_ann.path == from) { m_ann.path = to; emit announcementsChanged(); }
+    });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { // free-form mask editor
         if (m_editMask.isEmpty() || p != ctl::scratchPath("mask")) return;
         const auto *s = DocStore::instance()->slide(p, 0);

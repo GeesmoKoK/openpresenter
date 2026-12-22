@@ -221,6 +221,7 @@ Rectangle {
         id: ctx
         property int cue: -1
         readonly property var actions: { if (slides.count < 0 || cue < 0) return []; return Actions.slideActions(root.path, cue) }
+        readonly property var missing: { if (slides.count < 0 || cue < 0 || !opened) return []; return MediaPlaylists.missingMedia(root.path, cue) }
         MenuItem { text: qsTr("Edit Slide"); onTriggered: root.editSlide(ctx.cue) }
         MenuItem { text: qsTr("Quick Edit…"); onTriggered: quickEdit.edit(root.path, ctx.cue) }
         MenuSeparator {}
@@ -294,8 +295,20 @@ Rectangle {
         MenuItem { text: qsTr("Actions && Go to Next Timer…"); onTriggered: root.openActions(ctx.cue) }
         MenuItem { text: qsTr("Transition…"); onTriggered: Screens.openWindow("transitions:cue:" + ctx.cue) }
         MenuItem { text: qsTr("Media Inspector…"); enabled: ctx.cue >= 0 && ctx.opened && MediaPlaylists.slideMedia(root.path, ctx.cue).uuid !== undefined; onTriggered: Screens.openWindow("mediaInspector:" + ctx.cue) }
+        MenuItem { text: qsTr("Locate File…"); visible: ctx.missing.length > 0; height: visible ? implicitHeight : 0; onTriggered: { locate.cue = ctx.cue; locate.kind = ctx.missing[0].kind; locate.open() } }
         MenuItem { text: qsTr("Enable / Disable Slide"); onTriggered: { const on = !slides.get(slides.rowOfCue(ctx.cue)).enabled; root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setEnabled(root.path, c, on)) }) } }
         MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, root.targets(ctx.cue)) }
+    }
+
+    FileDialog {
+        id: locate
+        property int cue: -1
+        property string kind
+        title: qsTr("Locate File")
+        nameFilters: [kind === "audio" ? qsTr("Audio files (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.opus *.aif *.aiff *.wma)")
+                    : kind === "video" ? qsTr("Video files (*.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg *.wmv *.mts *.m2ts)")
+                                       : qsTr("Pictures (*.jpg *.jpeg *.png *.gif *.bmp *.webp *.tif *.tiff *.svg)")]
+        onAccepted: root.slideOp(() => { MediaPlaylists.relinkMedia(root.path, cue, selectedFile.toString()) })
     }
 
     Dialog {

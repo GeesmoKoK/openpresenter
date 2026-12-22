@@ -4,6 +4,7 @@
 #include "keymap.h"
 #include "macros.h"
 #include "mediacue.h"
+#include "mediaplaylists.h"
 #include "settings.h"
 #include "rtf.h"
 
@@ -128,6 +129,7 @@ QVariant SlidesModel::data(const QModelIndex &index, int role) const
             return QVariantMap{{"file", m["file"]}, {"foreground", m["foreground"]}, {"scaling", m["scaling"]}};
         }
         return QVariantMap();
+    case MissingRole: return MediaPlaylists::missingMedia(m_path, r.cueIndex);
     case AdvanceRole: return Actions::autoAdvanceSeconds(cue, doc->slide_show_duration());
     }
     return {};
@@ -137,7 +139,7 @@ QHash<int, QByteArray> SlidesModel::roleNames() const
 {
     return {{CueRole, "cue"}, {NumberRole, "number"}, {GroupRole, "group"}, {GroupColorRole, "groupColor"},
             {LabelRole, "label"}, {LabelColorRole, "labelColor"}, {HotKeyRole, "hotKey"}, {TextRole, "text"},
-            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}, {ActionsRole, "actions"}, {AdvanceRole, "advance"}, {MediaRole, "media"}};
+            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}, {ActionsRole, "actions"}, {AdvanceRole, "advance"}, {MediaRole, "media"}, {MissingRole, "missing"}};
 }
 
 QVariantList SlidesModel::arrangements() const

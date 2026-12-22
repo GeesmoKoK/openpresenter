@@ -11,6 +11,7 @@
 #include "slideview.h"
 #include "themes.h"
 #include <QDir>
+#include <QSaveFile>
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
@@ -151,10 +152,11 @@ void AppController::refreshLibrary()
     emit documentsChanged();
 }
 
+static QString safeName(QString name) { return name.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-"); }
+
 static QString uniquePath(const QString &dir, const QString &base)
 {
-    QString safe = base;
-    safe.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-");
+    const QString safe = safeName(base);
     QString p = QDir(dir).filePath(safe + ".pro");
     for (int i = 2; QFileInfo::exists(p); ++i) p = QDir(dir).filePath(QString("%1 %2.pro").arg(safe).arg(i));
     return p;
@@ -183,19 +185,52 @@ QString AppController::importFile(const QString &fileOrUrl)
     return dst;
 }
 
-bool AppController::renamePresentation(const QString &path, const QString &name)
+// Playlists and their templates point to the file by its path: they go along.
+bool AppController::renamePresentation(const QString &path, const QString &newName)
 {
-    auto *p = DocStore::instance()->get(path);
-    if (!p || name.trimmed().isEmpty()) return false;
+    auto *store = DocStore::instance();
+    auto *p = store->get(path);
+    const QString name = newName.trimmed();
+    if (!p || name.isEmpty()) return false;
+    const QString old = store->name(path), oldFile = QFileInfo(path).completeBaseName();
+
+    QVector<rv::data::PlaylistItem *> items;
+    std::function<bool(rv::data::Playlist &)> collect = [&](rv::data::Playlist &n) {
+        const auto before = items.size();
+        if (n.has_items())
+            for (auto &it : *n.mutable_items()->mutable_items())
+                if (it.has_presentation() && pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")}) == path) items << &it;
+        if (n.has_playlists()) for (auto &c : *n.mutable_playlists()->mutable_playlists()) collect(c);
+        return items.size() > before;
+    };
+    const bool listed = collect(*m_playlists.mutable_root_node());
+    std::vector<std::pair<QString, std::unique_ptr<rv::data::Playlist>>> templates;
+    for (const QFileInfo &fi : QDir(QDir(m_root).filePath("Templates/Playlists")).entryInfoList({"*.plt"}, QDir::Files)) {
+        QFile f(fi.filePath());
+        auto pl = std::make_unique<rv::data::Playlist>();
+        if (f.open(QIODevice::ReadOnly) && pl->ParseFromString(f.readAll().toStdString()) && collect(*pl)) templates.emplace_back(fi.filePath(), std::move(pl));
+    }
+
+    const QString same = QDir(QFileInfo(path).absolutePath()).filePath(safeName(name) + ".pro");   // the same name, or only other capitals
+    const QString dst = same.compare(path, Qt::CaseInsensitive) ? uniquePath(QFileInfo(path).absolutePath(), name) : same;
+    if (dst != path && !QFile::rename(path, dst)) return false;
+    for (auto *it : std::as_const(items)) {
+        pro::setFileUrl(it->mutable_presentation()->mutable_document_path(), dst);
+        if (const QString n = QString::fromStdString(it->name()); n == old || n == oldFile) it->set_name(name.toStdString());
+    }
+    for (const auto &[file, pl] : templates) {
+        QSaveFile f(file);
+        if (f.open(QIODevice::WriteOnly)) { f.write(QByteArray::fromStdString(pl->SerializeAsString())); f.commit(); }
+    }
     p->set_name(name.toStdString());
-    DocStore::instance()->save(path);
-    QString dst = uniquePath(QFileInfo(path).absolutePath(), name);
-    if (!QFile::rename(path, dst)) return false;
-    DocStore::instance()->forget(path);
     if (m_selectedPath == path) m_selectedPath = dst;
+    if (m_live.path == path) m_live.path = dst;
+    store->renamed(path, dst);
+    const bool saved = store->save(dst);
     refreshLibrary();
+    if (listed) playlistEdited();
     emit selectionChanged();
-    return true;
+    return saved;
 }
 
 bool AppController::deletePresentation(const QString &path)

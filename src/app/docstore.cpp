@@ -83,6 +83,19 @@ void DocStore::forget(const QString &path)
     m_dirty.remove(path);
 }
 
+void DocStore::renamed(const QString &from, const QString &to)
+{
+    if (from != to) {
+        if (auto it = m_docs.find(from); it != m_docs.end()) { const auto doc = *it; m_docs.erase(it); m_docs.insert(to, doc); }
+        for (QSet<QString> *s : {&m_dirty, &m_heldTouch, &m_heldSave}) if (s->remove(from)) s->insert(to);
+        m_time[to] = m_time.take(from);
+        for (const auto &w : std::as_const(m_pins)) if (const PinRef pin = w.lock(); pin && pin->path == from) pin->path = to;
+        emit documentRenamed(from, to);
+    }
+    m_rev[to] = std::max(m_rev[to], m_rev[from]) + 1;
+    changed(to);
+}
+
 QString DocStore::name(const QString &path)
 {
     auto *p = get(path);

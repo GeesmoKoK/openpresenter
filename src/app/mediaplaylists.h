@@ -61,6 +61,10 @@ public:
     // the (first) media action of a slide, for the Media Inspector: {} = none
     Q_INVOKABLE QVariantMap slideMedia(const QString &path, int cue) const;
     Q_INVOKABLE void setSlideMedia(const QString &path, int cue, const QString &key, const QVariant &value);
+    // pictures, videos and audio of a slide whose file is not there: [{name, kind: image | video | audio}]
+    Q_INVOKABLE static QVariantList missingMedia(const QString &path, int cue);
+    // the first of them is this file now, on every slide of the presentation that uses it; false = nothing missing or another kind of file
+    Q_INVOKABLE bool relinkMedia(const QString &path, int cue, const QString &file);
 
     const rv::data::Action *action(int index) { return mediaAction(item(index)); }
     const rv::data::PlaylistDocument &document() const { return m_doc; }

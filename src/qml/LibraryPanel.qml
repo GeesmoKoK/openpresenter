@@ -311,7 +311,9 @@ Rectangle {
                     delegate: Rectangle {
                         id: drow
                         width: detail.width
-                        height: Theme.rowHeight
+                        objectName: "detailRow"
+                        visible: !root.playlistMode || !root.filter || modelData.name.toLowerCase().indexOf(root.filter.toLowerCase()) >= 0   // hidden, not removed: the index is the place in the playlist
+                        height: visible ? Theme.rowHeight : 0
                         readonly property var doc: modelData
                         readonly property bool isHeader: modelData.kind === "header"
                         readonly property bool live: root.playlistMode ? App.liveItem === index : App.livePath === modelData.path
@@ -405,6 +407,7 @@ Rectangle {
                         anchors.fill: parent; anchors.margins: 3
                         ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 26; implicitHeight: 24; onClicked: root.playlistMode ? playlistPlus.popup() : newPresDialog.open() }
                         TextField {
+                            objectName: "libraryFilter"
                             Layout.fillWidth: true; implicitHeight: 22
                             placeholderText: qsTr("Filter")
                             font.pixelSize: Theme.small
