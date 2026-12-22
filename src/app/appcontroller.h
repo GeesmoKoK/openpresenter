@@ -99,6 +99,7 @@ public:
     // Name of the playlist item that was started last (offset 0) or of the one after it (1), in its own playlist, which may not be
     // the open one. The selected item as long as nothing was started.
     QString itemName(int offset) const;
+    QString headerName(bool next) const;   // the header above that item, or the first one below it
     // An item has its own arrangement (none = Master, "-"); a presentation outside a playlist uses the one chosen in the document ("").
     QString itemArrangement(int index) const;
     QString arrangementOf(const QString &path) const;   // of the selected or live occurrence, for pro::slidesInOrder
@@ -165,6 +166,7 @@ private:
     void foldersChanged();       // files added, changed or removed by another program
     rv::data::Playlist *findPlaylist(const QString &uuid, rv::data::Playlist *node = nullptr);
     void playlistEdited();
+    std::pair<const rv::data::Playlist *, int> startedItem() const;   // index -1: none
     void followItems();          // items moved or went away: keep the selection and the live mark on theirs
     const rv::data::PlaylistItem *itemAt(int index) const;
 

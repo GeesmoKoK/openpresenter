@@ -3474,6 +3474,9 @@ private slots:
         QCOMPARE(text(0), QString("2"));
         QCOMPARE(text(4), QString("Welcome"));
         QCOMPARE(text(5), QString("Sermon"));
+        app->setCurrentPlaylist({});   // the live playlist counts, not the one that is open
+        QCOMPARE(text(4), QString("Welcome"));
+        QCOMPARE(text(5), QString("Sermon"));
         js("StageLayouts.removeLayout('" + l + "')");
         w->close();
         win->requestActivate();

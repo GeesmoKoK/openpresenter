@@ -822,6 +822,7 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             text = path.isEmpty() ? QString() : DocStore::instance()->name(path);
         }
         else if (kind == "playlistItem" || kind == "nextPlaylistItem") text = app->itemName(kind == "nextPlaylistItem");
+        else if (kind == "playlistHeader" || kind == "nextPlaylistHeader") text = app->headerName(kind == "nextPlaylistHeader");
         else if (kind == "ccli" && li.doc) {
             const auto &c = li.doc->ccli();
             text = QStringList{QString::fromStdString(c.song_title()), QString::fromStdString(c.author()),

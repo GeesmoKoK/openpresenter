@@ -513,7 +513,7 @@ Reply NetworkApi::route(const QByteArray &method, const QStringList &p, const QB
     if (a == "status" && n == 2) {
         if (get && b == "slide") return json(QJsonObject{{"current", QJsonObject{{"text", app->liveText()}, {"notes", app->liveNotes()}}}, {"next", QJsonObject{{"text", app->nextText()}, {"notes", ""}}}});
         if (get && b == "layers")
-            return json(QJsonObject{{"video_input", !LiveVideo::instance()->property("live").toString().isEmpty()}, {"media", !app->mediaSource().isEmpty()}, {"slide", app->slideLayer()}, {"announcements", scr->announcementCue() >= 0},
+            return json(QJsonObject{{"video_input", !LiveVideo::instance()->property("live").toString().isEmpty()}, {"media", !app->mediaSource().isEmpty()}, {"slide", app->slideLayer()}, {"announcements", scr->announcementSlide() >= 0},
                                     {"props", Props::instance()->anyActive()}, {"messages", Messages::instance()->anyActive()}, {"audio", !app->audioSource().isEmpty()}});
         if (get && b == "screens") return json(each(scr->screens(), [](const QVariantMap &m, int i) { return QJsonObject{{"id", idOf(m, i)}, {"screen_type", m["type"].toString()}}; }));
         if (b != "audience_screens" && b != "stage_screens") return missing;

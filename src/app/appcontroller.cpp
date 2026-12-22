@@ -562,7 +562,7 @@ QString AppController::arrangementOf(const QString &path) const
     return path == m_selectedPath ? itemArrangement(m_selectedItem) : path == m_live.path ? m_live.arrangement : QString();
 }
 
-QString AppController::itemName(int offset) const
+std::pair<const rv::data::Playlist *, int> AppController::startedItem() const
 {
     const auto *pl = m_playlist.isEmpty() ? nullptr : const_cast<AppController *>(this)->findPlaylist(m_playlist);
     int at = m_live.path.isEmpty() ? m_selectedItem : m_liveItem;   // m_liveItem: what was started from the library, if it is in this playlist
@@ -574,10 +574,23 @@ QString AppController::itemName(int offset) const
             return false;
         };
         // the open playlist first: an imported copy has the same ids
-        if ((!pl || !look(*pl)) && !look(m_playlists.root_node()) && m_startedUuid != m_liveUuid) return {};
+        if ((!pl || !look(*pl)) && !look(m_playlists.root_node()) && m_startedUuid != m_liveUuid) return {nullptr, -1};
     }
-    at = at < 0 ? -1 : at + offset;
-    return pl && at >= 0 && at < pl->items().items_size() ? QString::fromStdString(pl->items().items(at).name()) : QString();
+    return {pl, at < 0 || !pl || at >= pl->items().items_size() ? -1 : at};
+}
+
+QString AppController::itemName(int offset) const
+{
+    const auto [pl, at] = startedItem();
+    return at >= 0 && at + offset < pl->items().items_size() ? QString::fromStdString(pl->items().items(at + offset).name()) : QString();
+}
+
+QString AppController::headerName(bool next) const
+{
+    const auto [pl, at] = startedItem();
+    for (int i = next ? at + 1 : at; at >= 0 && i >= 0 && i < pl->items().items_size(); i += next ? 1 : -1)
+        if (pl->items().items(i).has_header()) return QString::fromStdString(pl->items().items(i).name());
+    return {};
 }
 
 void AppController::followItems()

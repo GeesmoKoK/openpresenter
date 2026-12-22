@@ -141,3 +141,10 @@ key). **Test.** e2e: map a key to a second look, press it, assert `Screens.liveL
 - The stage has no "current / next header" linked object, which the stage article lists.
 - Playlist > Delete (`LibraryPanel.qml`, `playlistMenu`) removes the service order at once, with no question and no
   undo. No source was found for what ProPresenter does.
+
+## Repairs
+All five are repaired, with tests in test_e2e, test_outputs, test_core and test_library. The live slide is now followed by its identity (`OnAir`, `Pin`
+in `docstore.h`); if it is deleted its picture stays until the next one. The Bible looks up into a second hidden file while the first is
+live. Slide Count "current" shows the number alone, as the format says (it was "3 / 7"). Also: the network API controls the video of
+the announcements, stage objects for the current and next header, and deleting a playlist that is not empty asks first.
+Left: renaming a presentation while it is live loses its place; tool windows opened for one slide still use its index.
