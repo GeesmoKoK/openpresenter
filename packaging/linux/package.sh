@@ -8,7 +8,7 @@ work=$(mktemp -d); tree=$work/tree
 cmake --install "$build" --prefix "$tree" --strip
 # Libraries that Qt needs and that many systems lack or have in another version
 for l in libxcb-cursor.so.0 libxcb-icccm.so.4 libxcb-image.so.0 libxcb-keysyms.so.1 libxcb-render-util.so.0 libxcb-util.so.1 \
-         libxkbcommon-x11.so.0 libssl.so.3 libcrypto.so.3 libOpenGL.so.0 libbrotlidec.so.1 libbrotlicommon.so.1 \
+         libxkbcommon-x11.so.0 libssl.so.3 libcrypto.so.3 libxkbcommon.so.0 libbrotlidec.so.1 libbrotlicommon.so.1 \
          libxcb-xkb.so.1 libxcb-shape.so.0 libxcb-render.so.0; do
     cp -L "$(ldconfig -p | awk -v l="$l" '$1 == l && /x86-64/ {print $NF; exit}')" "$tree/lib/"
 done
