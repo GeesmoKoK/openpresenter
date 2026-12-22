@@ -3127,6 +3127,90 @@ private slots:
         QTRY_COMPARE(QGuiApplication::focusWindow(), win);
     }
 
+    // U1: results of Quick Search go into a playlist with the mouse; the search and the main window stay in use
+    void searchResultsDragIntoAPlaylist()
+    {
+        const QString other = app->createPlaylist("Evening"), open = app->createPlaylist("Morning");
+        app->setCurrentPlaylist(open);
+        app->addToPlaylist(lib("It Is Well"));
+        app->addToPlaylist(lib("Amazing Grace"));
+        app->setSelectedItem(0);
+        QQuickItem *detail = item("detailList");
+        QTRY_COMPARE(detail->property("count").toInt(), 2);
+        js("App.trigger('" + lib("It Is Well") + "', 0)");
+        QCOMPARE(app->liveRow(), 0);
+        auto names = [&] { QStringList l; for (const auto &i : app->playlistItems()) l << i.toMap()["name"].toString(); return l; };
+
+        key(Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(js("quickSearch.opened").toBool());
+        QTRY_VERIFY(js("typing").toBool());
+        for (QChar c : QString("toplady")) QTest::keyClick(win, c.toLatin1());
+        QQuickItem *list = item("quickSearchList");
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        key(Qt::Key_Space);
+        key(Qt::Key_Tab);
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveRow(), 0);   // typing does not run the show
+        const int cues = cuesOnDisk(lib("It Is Well"));
+        key(Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(DocStore::instance()->get(lib("It Is Well"))->cues_size(), cues);   // nor edit the slides behind
+        QCOMPARE(item("quickSearchField")->property("text").toString(), QString("toplady "));
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+
+        auto row = [](QQuickItem *view, int i) { QQuickItem *r = nullptr; QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, i)); return r; };
+        auto center = [](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint(); };
+        auto drag = [&](QPoint to) {
+            const QPoint from = center(row(list, 0));
+            QTest::mousePress(win, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 10; ++i) { QTest::mouseMove(win, from + (to - from) * i / 10); QTest::qWait(10); }   // the drag follows in posted events
+            QTest::mouseRelease(win, Qt::LeftButton, {}, to);
+        };
+        QTRY_VERIFY(row(detail, 1) && row(list, 0));
+        const QStringList was = names();
+        drag(center(row(detail, 1)));   // a position in the open playlist
+        QTRY_COMPARE(names().size(), 3);
+        const QStringList want{was[0], DocStore::instance()->name(lib("Rock Of Ages (Toplady)")), was[1]};
+        QTRY_COMPARE(names(), want);
+        QVERIFY(js("quickSearch.opened").toBool());
+        QQuickItem *outline = item("outlineList");
+        QVERIFY(QMetaObject::invokeMethod(outline, "positionViewAtEnd"));   // earlier tests leave playlists
+        QTRY_VERIFY(labelled("Evening", outline) && outline->contains(outline->mapFromScene(center(labelled("Evening", outline)))));
+        drag(center(labelled("Evening", outline)));   // the name of another one
+        QTRY_COMPARE(js("App.playlists.find(p => p.uuid === '" + other + "').count").toInt(), 1);
+        drag(center(row(list, 0)) + QPoint(0, 60));   // let go over the search
+        QCOMPARE(names(), want);
+
+        // right click: Add to Playlist
+        QTest::mouseClick(win, Qt::RightButton, {}, center(row(list, 0)));
+        const char *menu = R"((function() { for (const o of quickSearch.contentData) if (o && o.hasOwnProperty("path") && o.popup) return o })())";
+        QTRY_VERIFY(js(QString(menu) + ".opened").toBool());
+        QVERIFY(js(QString(R"((function(m) { const add = m.itemAt(1).subMenu
+            for (let i = 0; i < add.count; ++i) if (add.itemAt(i).text === "Evening") { add.itemAt(i).triggered(); return true }
+            return false })(%1))").arg(menu)).toBool());
+        QCOMPARE(js("App.playlists.find(p => p.uuid === '" + other + "').count").toInt(), 2);
+        key(Qt::Key_Escape);   // closes the menu only
+        QTRY_VERIFY(!js(QString(menu) + ".visible").toBool());
+        QVERIFY(js("quickSearch.opened").toBool());
+        QTRY_VERIFY(js("typing").toBool());
+
+        // the main window is in use: a click there takes the keys, Ctrl+F gives them back
+        click(tile(0));
+        QVERIFY(!js("typing").toBool());
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveRow(), 1);
+        QTest::mouseClick(win, Qt::LeftButton, {}, center(row(list, 0)));
+        key(Qt::Key_Space);
+        QCOMPARE(app->liveRow(), 1);
+        click(tile(1));
+        key(Qt::Key_F, Qt::ControlModifier);
+        QVERIFY(js("typing").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!js("quickSearch.visible").toBool());
+        app->deletePlaylist(open);
+        app->deletePlaylist(other);
+        app->setCurrentPlaylist({});
+    }
+
     // F2: the units of a countdown, chosen in the slide editor, the Stage Editor and a message
     void timerFormats()
     {

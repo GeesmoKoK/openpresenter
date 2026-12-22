@@ -148,6 +148,7 @@ Rectangle {
                 }
                 ListView {
                     id: outline
+                    objectName: "outlineList"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     ScrollBar.vertical: ScrollBar {}
