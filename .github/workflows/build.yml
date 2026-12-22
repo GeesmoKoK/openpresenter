@@ -1,4 +1,4 @@
-# Builds and tests on Linux and Windows. A tag "v1.2.3" also publishes a release with the packages.
+# Builds and tests on Linux, Windows and macOS. A tag "v1.2.3" also publishes a release with the packages.
 name: build
 on:
   push: { branches: [master], tags: ["v*"] }
@@ -88,15 +88,46 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: failed-windows-tree, path: build/tree }
 
+  macos:
+    runs-on: macos-15   # Apple silicon
+    timeout-minutes: 90
+    env: { MACOSX_DEPLOYMENT_TARGET: "13.0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with: { version: "${{ env.QT }}", modules: qtmultimedia qtshadertools qtimageformats, cache: true }
+      - run: which ninja || brew install ninja
+      - run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON -DOPENPRESENTER_PP22=ON
+      - run: cmake --build build -- -k 0
+      - run: ctest --test-dir build --output-on-failure -j3
+      - run: packaging/macos/package.sh build dist
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/*, if-no-files-found: error }
+      - name: Start it from the disk image
+        timeout-minutes: 6
+        run: |
+          sudo mv "$QT_ROOT_DIR" "$QT_ROOT_DIR-away"   # the program must bring its own Qt
+          unset QT_PLUGIN_PATH QML2_IMPORT_PATH QT_ROOT_DIR
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" dist/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/OpenPresenter.app" "$RUNNER_TEMP/"; app="$RUNNER_TEMP/OpenPresenter.app"
+          codesign --verify --deep --strict "$app"
+          mkdir shot; export OPENPRESENTER_ROOT="$RUNNER_TEMP/library"
+          perl -e 'alarm 90; exec @ARGV' "$app/Contents/MacOS/OpenPresenter" --screenshot "$PWD/shot/macos.png" --size 1400x860
+          test -s shot/macos.png
+      - uses: actions/upload-artifact@v4
+        with: { name: macos-picture, path: shot }
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: dist, pattern: '{linux,windows}', merge-multiple: true }
+        with: { path: dist, pattern: '{linux,windows,macos}', merge-multiple: true }
       - run: |
           grep -q "^project(OpenPresenter VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
           (cd dist && sha256sum * > SHA256SUMS)

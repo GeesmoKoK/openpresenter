@@ -111,7 +111,7 @@ xcode-select --install
 brew install cmake ninja qt protobuf
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
 cmake --build build
-open build/openpresenter.app
+open build/OpenPresenter.app
 ```
 
 ### Windows
