@@ -86,7 +86,7 @@ Rectangle {
         }
     }
 
-    readonly property bool keys: active && !typing
+    readonly property bool keys: active && !typing && KeyMap.mainFocused
     Shortcut { sequences: ["Delete", "Backspace"]; enabled: root.keys && root.hasSel; onActivated: EditorOps.removeSelected() }
     Shortcut { sequence: "Left"; enabled: root.keys && root.hasSel; onActivated: EditorOps.nudge(-1, 0) }
     Shortcut { sequence: "Right"; enabled: root.keys && root.hasSel; onActivated: EditorOps.nudge(1, 0) }

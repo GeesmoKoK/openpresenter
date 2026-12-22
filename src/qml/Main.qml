@@ -156,7 +156,7 @@ ApplicationWindow {
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
     readonly property bool typing: !!activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")
-    readonly property bool showKeys: win.mode === "show" && !typing
+    readonly property bool showKeys: win.mode === "show" && !typing && KeyMap.mainFocused   // not from a tool window, whose keys also arrive here
     // Right/Left live in MainMenu (Next/Previous Slide); Space and PgDn/PgUp are what clickers send
     Shortcut { sequences: ["Space", "PgDown"]; enabled: win.showKeys; onActivated: App.next() }
     Shortcut { sequence: "PgUp"; enabled: win.showKeys; onActivated: App.previous() }
