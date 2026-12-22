@@ -14,15 +14,17 @@ class MediaPlaylists : public QObject {
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY changed)   // [{uuid, name, depth, folder, smart, expanded, count}]
+    Q_PROPERTY(QVariantList allPlaylists READ allPlaylists NOTIFY changed)   // same maps, without the folders but with what is in closed ones
     Q_PROPERTY(QString current READ current WRITE setCurrent NOTIFY changed)
-    Q_PROPERTY(QVariantList items READ items NOTIFY changed)           // mediacue maps + index
+    Q_PROPERTY(QVariantList items READ items NOTIFY changed)           // mediacue maps + index + id (of the item: stays when others move)
     Q_PROPERTY(QVariantList effectTypes READ effectTypes CONSTANT)     // see mediaeffects.h
     Q_PROPERTY(int importing READ importing NOTIFY importingChanged)   // files still being copied
 public:
     static MediaPlaylists *instance();
     static MediaPlaylists *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
 
-    QVariantList playlists() const;
+    QVariantList playlists() const { return list(false); }
+    QVariantList allPlaylists() const { return list(true); }
     QString current() const { return m_current; }
     void setCurrent(const QString &uuid);
     QVariantList items() const;
@@ -36,10 +38,12 @@ public:
     Q_INVOKABLE void toggleExpanded(const QString &uuid);
     // Files and folders. Copied to <proRoot>/Media first when "Manage Media Automatically" is on.
     Q_INVOKABLE void addFiles(const QVariantList &urls, int index = -1, bool foreground = false);
-    Q_INVOKABLE void removeItem(int index);
-    Q_INVOKABLE void moveItem(int from, int to);
-    Q_INVOKABLE void duplicateItem(int index);
-    Q_INVOKABLE void moveToPlaylist(int index, const QString &playlist);
+    // For one item or several, in the order of the playlist whatever the order of the list; saved once.
+    Q_INVOKABLE void removeItems(const QList<int> &indexes);
+    Q_INVOKABLE void moveItems(const QList<int> &indexes, int to);    // together, to the place of item `to`
+    Q_INVOKABLE void duplicateItems(const QList<int> &indexes);       // after the last of them
+    Q_INVOKABLE void moveToPlaylist(const QList<int> &indexes, const QString &playlist);
+    Q_INVOKABLE void setItems(const QList<int> &indexes, const QVariantMap &values);
     Q_INVOKABLE void setItem(int index, const QString &key, const QVariant &value);   // see mediacue.h; key "file" relinks
     Q_INVOKABLE void trigger(int index);
     Q_INVOKABLE void playPlaylist(const QString &playlist, const QString &item = {});
@@ -47,7 +51,7 @@ public:
     Q_INVOKABLE void addToSlide(const QString &path, int cue, int index);     // replaces the slide's media action of that layer
     // Drops on the slide view, one undo step each. side -1 / 1: before / after the slide (cue -1: at the end), a new slide per
     // cue or file, as Foreground; side 0: the (first) file becomes the Background of the slide. slidesAdded follows for new slides.
-    Q_INVOKABLE void addSlide(const QString &path, int cue, int side, int index);
+    Q_INVOKABLE void addSlides(const QString &path, int cue, int side, const QList<int> &indexes);
     Q_INVOKABLE void dropFiles(const QString &path, int cue, int side, const QVariantList &urls);   // imported first, like addFiles
     Q_INVOKABLE static QStringList localMedia(const QVariantList &urls);   // the images and videos on this computer among them
     // the (first) media action of a slide, for the Media Inspector: {} = none
@@ -65,6 +69,9 @@ signals:
 
 private:
     explicit MediaPlaylists(QObject *parent = nullptr);
+    QVariantList list(bool all) const;
+    QList<int> valid(QList<int> indexes);   // sorted, each once, those that exist
+    bool setOne(int index, const QString &key, const QVariant &value);
     void load();
     void save();
     rv::data::Playlist *find(const QString &uuid, rv::data::Playlist *node = nullptr);

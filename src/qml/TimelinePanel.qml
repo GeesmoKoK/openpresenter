@@ -107,7 +107,7 @@ Rectangle {
                     DropArea {
                         anchors.fill: parent
                         onDropped: (d) => {
-                            if (d.formats.indexOf("application/x-openpresenter-media") >= 0) root.edit(() => Timeline.addMedia(root.path, Number(d.getDataAsString("application/x-openpresenter-media")), d.x / root.pps))
+                            if (d.formats.indexOf("application/x-openpresenter-media") >= 0) root.edit(() => d.getDataAsString("application/x-openpresenter-media").split(",").forEach((i, n) => Timeline.addMedia(root.path, Number(i), d.x / root.pps + n)))   // several: a second apart
                             else d.accepted = false
                         }
                         Rectangle { visible: parent.containsDrag; x: parent.drag.x; width: 2; height: parent.height; color: Theme.media }

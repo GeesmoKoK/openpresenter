@@ -584,7 +584,7 @@ bool visible(const DL::VisibilityLink &v, const Slide &s)
             ok = plain(other(s, ev.other_element_uuid(), ev.other_element_name())).trimmed().isEmpty() == (ev.visibility_criterion() == DL::VisibilityLink::Condition::ElementVisibility::ELEMENT_VISIBILITY_CRITERION_HAS_NO_TEXT);
         } else if (c.has_video_countdown_visibility()) {
             using C = DL::VisibilityLink::Condition::VideoCountdownVisibility;
-            const bool running = me->playing(), remaining = me->duration() - me->position() > 0;
+            const bool running = me->playing(), remaining = me->remaining("media") > 0;
             switch (c.video_countdown_visibility().visibility_criterion()) {
             case C::VIDEO_COUNTDOWN_VISIBILITY_CRITERION_HAS_TIME_REMAINING: ok = remaining && running; break;
             case C::VIDEO_COUNTDOWN_VISIBILITY_CRITERION_HAS_EXPIRED: ok = !remaining; break;
@@ -673,10 +673,10 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             const auto &m = dl->stage_message();
             if (m.should_flash() && !text.isEmpty() && flash) { e->mutable_fill()->set_enable(true); *e->mutable_fill()->mutable_color() = m.flash_color(); }
         }
-        else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? mmss((me->duration() - me->position()) / 1000.0) : QString();
-        else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? mmss((me->audioDuration() - me->audioPosition()) / 1000.0) : QString();
-        if (kind == "videoCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->video_countdown().color_triggers(), (me->duration() - me->position()) / 1000.0, true);
-        else if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->audioDuration() - me->audioPosition()) / 1000.0, true);
+        else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? mmss((me->remaining("media")) / 1000.0) : QString();
+        else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? mmss((me->remaining("audio")) / 1000.0) : QString();
+        if (kind == "videoCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->video_countdown().color_triggers(), (me->remaining("media")) / 1000.0, true);
+        else if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->remaining("audio")) / 1000.0, true);
         else if (kind == "groupName" && li.pos >= 0) text = li.order[li.pos].groupName;
         else if (kind == "nextGroupName" && li.pos >= 0) {
             const bool nextSlide = dl->group_name().groupsource() == DL::GROUP_SOURCE_TYPE_NEXT_SLIDE;

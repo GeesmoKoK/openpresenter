@@ -1,6 +1,5 @@
 #pragma once
 #include <QAudioBufferInput>
-#include <QAudioBufferOutput>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QImage>
@@ -15,7 +14,6 @@
 #include <QVideoFrameInput>
 #include <functional>
 #include <memory>
-#include <vector>
 #include "recording.pb.h"
 
 // Capture (SPEC §4.20): records one of the app's own screens to a file. Settings and presets are the workspace's
@@ -82,7 +80,6 @@ private:
     QMediaCaptureSession m_session;
     std::unique_ptr<QVideoFrameInput> m_input;
     std::unique_ptr<QAudioBufferInput> m_soundInput;
-    std::vector<std::unique_ptr<QAudioBufferOutput>> m_taps;
     QList<QList<float>> m_queues;      // decoded sound waiting to be mixed, one per player
     QByteArray m_chunk;                // mixed, not accepted by the encoder yet
     qint64 m_soundFrames = 0;

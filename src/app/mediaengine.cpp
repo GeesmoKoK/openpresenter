@@ -3,6 +3,7 @@
 #include "appcontroller.h"
 #include "mediacue.h"
 #include "transitions.h"
+#include <QAudioBuffer>
 #include <QVideoFrame>
 
 using Behavior = rv::data::Action::MediaType;
@@ -28,19 +29,30 @@ MediaEngine::MediaEngine(QObject *parent) : QObject(parent)
         connect(&c.player, &QMediaPlayer::mediaStatusChanged, this, [this, i](QMediaPlayer::MediaStatus st) {
             Channel &c = m_ch[i];
             if (!c.active) return;
-            if (st == QMediaPlayer::LoadedMedia && !c.begun) begin(i);
-            else if (st == QMediaPlayer::EndOfMedia && !c.ended) c.native ? finish(i) : atEnd(i);
+            if (st == QMediaPlayer::LoadedMedia && !c.begun) begin(c);
+            else if (st == QMediaPlayer::EndOfMedia && !c.ended) c.native ? finish(c) : atEnd(c);
             else if (st == QMediaPlayer::InvalidMedia && i == m_pending) reveal(); // shows nothing rather than keeping the old cue
         });
         connect(&c.player, &QMediaPlayer::playbackStateChanged, this, &MediaEngine::stateChanged);
         connect(&c.player, &QMediaPlayer::durationChanged, this, &MediaEngine::stateChanged);
         connect(&c.player, &QMediaPlayer::positionChanged, this, &MediaEngine::positionChanged);
     }
-    m_audio.setAudioOutput(&m_audioOut);
-    connect(&m_audio, &QMediaPlayer::playbackStateChanged, this, &MediaEngine::stateChanged);
-    connect(&m_audio, &QMediaPlayer::durationChanged, this, &MediaEngine::stateChanged);
-    connect(&m_audio, &QMediaPlayer::positionChanged, this, &MediaEngine::positionChanged);
-    connect(&m_audio, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus st) { if (st == QMediaPlayer::EndOfMedia) emit audioEnded(); });
+    for (Channel &c : m_snd) {
+        c.player.setAudioOutput(&c.out);
+        connect(&c.player, &QMediaPlayer::mediaStatusChanged, this, [this, &c](QMediaPlayer::MediaStatus st) {
+            if (!c.active) return;
+            if (st == QMediaPlayer::LoadedMedia && !c.begun) begin(c);
+            else if (st == QMediaPlayer::EndOfMedia && !c.ended) c.native ? finish(c) : atEnd(c);
+        });
+        connect(&c.player, &QMediaPlayer::playbackStateChanged, this, [this, &c](QMediaPlayer::PlaybackState s) { if (s == QMediaPlayer::PlayingState && c.active) m_tick.start(); });
+    }
+    connect(&m_snd[0].player, &QMediaPlayer::playbackStateChanged, this, &MediaEngine::stateChanged);
+    connect(&m_snd[0].player, &QMediaPlayer::playbackStateChanged, this, &MediaEngine::refreshTap);
+    connect(&m_snd[0].player, &QMediaPlayer::durationChanged, this, &MediaEngine::stateChanged);
+    connect(&m_snd[0].player, &QMediaPlayer::positionChanged, this, &MediaEngine::positionChanged);
+    connect(&m_snd[1].player, &QMediaPlayer::playbackStateChanged, this, &MediaEngine::effectChanged);
+    m_meterTimer.setInterval(40);
+    connect(&m_meterTimer, &QTimer::timeout, this, &MediaEngine::meter);
     m_tick.setInterval(15);
     m_tick.setTimerType(Qt::PreciseTimer);
     connect(&m_tick, &QTimer::timeout, this, &MediaEngine::tick);
@@ -59,7 +71,7 @@ void MediaEngine::sync()
         QVariantMap cue = m_next;
         m_next.clear();
         if (src.isEmpty()) {
-            if (m_pending >= 0) { release(m_pending); m_pending = -1; m_revealTimeout.stop(); }
+            if (m_pending >= 0) { release(m_ch[m_pending]); m_pending = -1; m_revealTimeout.stop(); }
             if (!m_current.isEmpty()) {
                 const int gone = m_channel;
                 m_fadeMs = int(transitionFor({}).value("duration").toDouble() * 1000);
@@ -82,16 +94,38 @@ void MediaEngine::sync()
             cue["source"] = src;
             cue["video"] = app->mediaIsVideo();
             const int ch = m_current.isEmpty() ? m_channel : 1 - m_channel; // after a clear the other one may still be fading out
-            if (m_pending >= 0 && m_pending != ch) release(m_pending);
+            if (m_pending >= 0 && m_pending != ch) release(m_ch[m_pending]);
             m_pending = ch;
             load(ch, cue);
         }
     }
-    if (app->audioSource() != m_audioSrc) {
+    if (app->audioSource() != m_audioSrc || !m_nextSound.isEmpty()) {
         m_audioSrc = app->audioSource();
-        m_audio.setSource(QUrl(m_audioSrc));
-        if (!m_audioSrc.isEmpty()) m_audio.play();
+        const QVariantMap cue = std::exchange(m_nextSound, {});
+        if (m_audioSrc.isEmpty()) { release(m_snd[0]); m_snd[0].player.setSource({}); }
+        else loadSound(m_snd[0], cue.isEmpty() ? QVariantMap{{"rate", 1.0}} : cue, QUrl(m_audioSrc));
     }
+}
+
+void MediaEngine::playSound(const rv::data::Action &a, bool effect)
+{
+    const QVariantMap cue = mediacue::toMap(a);
+    const QString file = cue["file"].toString();
+    if (file.isEmpty()) return;
+    if (effect) { loadSound(m_snd[1], cue, QUrl::fromLocalFile(file)); return; }
+    m_nextSound = cue;
+    AppController::instance()->triggerAudio(file);
+}
+
+void MediaEngine::loadSound(Channel &c, const QVariantMap &cue, const QUrl &src)
+{
+    release(c);
+    c.cue = cue;
+    c.active = true;
+    c.gain = 1;
+    if (c.player.source() != src) c.player.setSource(src);
+    else if (const auto st = c.player.mediaStatus(); st == QMediaPlayer::InvalidMedia) { c.player.setSource({}); c.player.setSource(src); }
+    else if (st != QMediaPlayer::LoadingMedia) begin(c);
 }
 
 void MediaEngine::playCue(const rv::data::Action &a)
@@ -109,7 +143,17 @@ void MediaEngine::playCue(const rv::data::Action &a)
 
 void MediaEngine::refreshCue(const rv::data::Action &a)
 {
-    if (m_current.isEmpty() || m_current["uuid"].toString() != pro::uuid(a.uuid())) return;
+    const QString id = pro::uuid(a.uuid());
+    for (Channel &c : m_snd) {
+        if (!c.active || c.cue["uuid"].toString() != id) continue;
+        c.cue = mediacue::toMap(a);
+        if (!c.begun) continue;
+        c.loopsLeft = c.cue["loopCount"].toInt() - 1 - c.pass;
+        configure(c);
+        mix();
+        m_tick.start();
+    }
+    if (m_current.isEmpty() || m_current["uuid"].toString() != id) return;
     QVariantMap cue = mediacue::toMap(a);
     for (const char *k : {"id", "channel", "source", "video"}) cue[k] = m_current[k];
     m_current = cue;
@@ -130,7 +174,7 @@ QVariantMap MediaEngine::transitionFor(const QVariant &next) const
 void MediaEngine::load(int ch, const QVariantMap &cue)
 {
     Channel &c = m_ch[ch];
-    release(ch);
+    release(c);
     c.cue = cue;
     c.active = true;
     c.level = cue["fadeIn"].toBool() && !m_softRestart ? 0 : 1;
@@ -138,7 +182,7 @@ void MediaEngine::load(int ch, const QVariantMap &cue)
     if (!cue["video"].toBool()) { reveal(); return; }
     m_revealTimeout.start();
     const QUrl url(cue["source"].toString());
-    if (c.player.source() == url && c.player.mediaStatus() != QMediaPlayer::InvalidMedia) begin(ch); // setSource would be a no-op
+    if (c.player.source() == url && c.player.mediaStatus() != QMediaPlayer::InvalidMedia) begin(c); // setSource would be a no-op
     else c.player.setSource(url);
 }
 
@@ -148,23 +192,25 @@ void MediaEngine::configure(Channel &c)
     const QVariantMap &q = c.cue;
     const int beh = q["behavior"].toInt();
     const bool soft = q["softLoop"].toBool() && q["softLoopDuration"].toDouble() > 0;
-    c.native = q["in"].toDouble() <= 0 && q["out"].toDouble() <= 0 && !soft && !q["fadeOut"].toBool();
+    c.native = q["in"].toDouble() <= 0 && q["out"].toDouble() <= 0 && !soft && !q["fadeOut"].toBool() && !q["fadeIn"].toBool()
+            && (!isSound(c) || beh == Behavior::PLAYBACK_BEHAVIOR_LOOP);   // the passes of a sound are counted here
     c.player.setPlaybackRate(q["rate"].toDouble());
     const int loops = !c.native || beh == Behavior::PLAYBACK_BEHAVIOR_STOP ? 1
                     : beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_COUNT ? q["loopCount"].toInt() : int(QMediaPlayer::Infinite);
     if (c.player.loops() != loops) c.player.setLoops(loops);
 }
 
-void MediaEngine::begin(int ch)
+void MediaEngine::begin(Channel &c)
 {
-    Channel &c = m_ch[ch];
+    const bool soft = m_softRestart && !isSound(c);
     c.begun = true;
     c.ended = false;
     c.seen = -1;
-    c.pass = m_softRestart ? 1 : 0;
-    if (!m_softRestart) { c.loopsLeft = c.cue["loopCount"].toInt() - 1; c.clock.start(); }
+    c.pass = soft ? 1 : 0;
+    if (!soft) { c.loopsLeft = c.cue["loopCount"].toInt() - 1; c.clock.start(); }
     configure(c);
-    c.player.setPosition(qint64(c.cue["in"].toDouble() * 1000));
+    if (isSound(c)) { c.level = fadeLevel(c.cue, c.cue["in"].toDouble(), 0, true, false); mix(); }   // no loud first moment
+    c.player.setPosition(c.from >= 0 ? std::exchange(c.from, -1) : qint64(c.cue["in"].toDouble() * 1000));
     c.player.play();
     m_tick.start();
 }
@@ -192,10 +238,10 @@ void MediaEngine::reveal()
     emit positionChanged();
 }
 
-void MediaEngine::release(int ch)
+void MediaEngine::release(Channel &c)
 {
-    Channel &c = m_ch[ch];
-    c.active = c.begun = false;
+    c.active = c.begun = c.ended = false;
+    c.from = -1;
     c.gain = c.gainFrom = c.gainTo = 0;
     c.out.setVolume(0);
     c.player.stop();
@@ -227,6 +273,24 @@ void MediaEngine::mix()
         const float v = float(m_volume * c.cue.value("volume", 1.0).toDouble() * c.gain * c.level);
         if (!qFuzzyCompare(1 + c.out.volume(), 1 + v)) c.out.setVolume(v);
     }
+    for (Channel &c : m_snd) {
+        const float v = float((&c == &m_snd[0] ? m_audioVolume : 1) * c.cue.value("volume", 1.0).toDouble() * c.gain * c.level);
+        if (!qFuzzyCompare(1 + c.out.volume(), 1 + v)) c.out.setVolume(v);
+    }
+}
+
+bool MediaEngine::tickSound(Channel &c)
+{
+    if (!c.active || !c.begun || c.ended) return false;
+    const bool cut = c.cue["out"].toDouble() > 0, fades = c.cue["fadeIn"].toBool() || c.cue["fadeOut"].toBool();
+    if (!cut && !fades && c.level == 1) return false;
+    const double pos = c.player.position() / 1000.0, end = outPoint(c), rate = std::max(0.1, c.cue["rate"].toDouble());
+    const int beh = c.cue["behavior"].toInt();
+    const bool last = beh == Behavior::PLAYBACK_BEHAVIOR_STOP || (beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_COUNT && c.loopsLeft <= 0)
+                   || (beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME && c.clock.elapsed() / 1000.0 + (end - pos) / rate >= c.cue["loopTime"].toDouble());
+    c.level = fadeLevel(c.cue, pos, end, c.pass == 0, last);
+    if (cut && end > 0 && pos >= end - 0.02) atEnd(c);
+    return c.player.playbackState() == QMediaPlayer::PlayingState;
 }
 
 void MediaEngine::tick()
@@ -239,7 +303,7 @@ void MediaEngine::tick()
         const bool isLive = i == m_channel && !m_current.isEmpty();
         if (i != m_pending) c.gain = c.gainFrom + (c.gainTo - c.gainFrom) * t;
         // the outgoing one stops once its transition is over (a little later: the picture may still be on its last frames)
-        if (!isLive && i != m_pending && (m_fadeMs == 0 || m_fadeClock.elapsed() > m_fadeMs + 100)) { release(i); continue; }
+        if (!isLive && i != m_pending && (m_fadeMs == 0 || m_fadeClock.elapsed() > m_fadeMs + 100)) { release(c); continue; }
         busy = true;
         if (!c.cue["video"].toBool() || !c.begun || c.ended) continue;
         const double pos = c.player.position() / 1000.0, end = outPoint(c);
@@ -252,7 +316,7 @@ void MediaEngine::tick()
                                                                             : fadeLevel(c.cue, pos, end, c.pass == 0, !again);
         const bool black = c.cue["end"].toInt() == Behavior::END_BEHAVIOR_FADE_TO_BLACK && !(c.pass == 0 && c.cue["fadeIn"].toBool() && pos - c.cue["in"].toDouble() < c.cue["fadeInDuration"].toDouble());
         if (level != c.level || black != c.black) { c.level = level; c.black = black; levelled = true; }
-        if (beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME && lastFor <= 0) { finish(i); continue; }
+        if (beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME && lastFor <= 0) { finish(c); continue; }
         const double soft = c.cue["softLoop"].toBool() ? std::min(c.cue["softLoopDuration"].toDouble(), (end - c.cue["in"].toDouble()) / 2) : 0;
         if (soft > 0 && again && isLive && m_pending < 0 && end > 0 && pos >= end - soft - 0.1) { // 0.1: time to open the other decoder
             m_softRestart = true;
@@ -264,8 +328,9 @@ void MediaEngine::tick()
             continue;
         }
         if (isLive) markers(c, pos);
-        if (!c.native && end > 0 && pos >= end - 0.02 && !c.ended) atEnd(i);
+        if (!c.native && end > 0 && pos >= end - 0.02 && !c.ended) atEnd(c);
     }
+    for (Channel &c : m_snd) busy |= tickSound(c);
     mix();
     if (levelled) emit levelsChanged();
     if (!busy) m_tick.stop();
@@ -285,25 +350,25 @@ void MediaEngine::markers(Channel &c, double pos)
     if (!run.isEmpty()) QTimer::singleShot(0, this, [run] { Actions::instance()->runMaps(run); });
 }
 
-// end of one pass of a video that tick() loops
-void MediaEngine::atEnd(int ch)
+// end of one pass of a video or sound that the decoder does not loop by itself
+void MediaEngine::atEnd(Channel &c)
 {
-    Channel &c = m_ch[ch];
     const int beh = c.cue["behavior"].toInt();
-    const bool again = beh == Behavior::PLAYBACK_BEHAVIOR_LOOP || beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME
+    // a video ends when the time is over (tick()); a sound plays the pass that is running to its end
+    const bool again = beh == Behavior::PLAYBACK_BEHAVIOR_LOOP || (beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_TIME && (!isSound(c) || c.clock.elapsed() < c.cue["loopTime"].toDouble() * 1000))
                     || (beh == Behavior::PLAYBACK_BEHAVIOR_LOOP_FOR_COUNT && c.loopsLeft-- > 0);
-    if (!again) { finish(ch); return; }
+    if (!again) { finish(c); return; }
     ++c.pass;
     c.player.setPosition(qint64(c.cue["in"].toDouble() * 1000));
     if (c.player.playbackState() != QMediaPlayer::PlayingState) c.player.play();
 }
 
-void MediaEngine::finish(int ch)
+void MediaEngine::finish(Channel &c)
 {
-    Channel &c = m_ch[ch];
     c.ended = true;
     if (c.player.playbackState() == QMediaPlayer::PlayingState) c.player.pause();
-    if (ch != m_channel || m_current.isEmpty()) return;
+    if (isSound(c)) { if (&c == &m_snd[0]) emit audioEnded(); return; }
+    if (&c != &live() || m_current.isEmpty()) return;
     switch (c.cue["end"].toInt()) {
     case Behavior::END_BEHAVIOR_STOP_ON_BLACK:
     case Behavior::END_BEHAVIOR_FADE_TO_BLACK: c.level = 0; c.black = true; emit levelsChanged(); break;
@@ -329,17 +394,20 @@ void MediaEngine::togglePlay(const QString &layer)
 {
     auto *p = player(layer);
     if (p->playbackState() == QMediaPlayer::PlayingState) { p->pause(); return; }
-    if (layer != "audio") {
-        if (!hasVideo()) return;
-        if (live().ended) { seek(layer, qint64(live().cue["in"].toDouble() * 1000)); live().pass = 0; live().loopsLeft = live().cue["loopCount"].toInt() - 1; live().clock.start(); }
-    }
+    Channel &c = channel(layer);
+    if (isSound(c) ? !c.begun : !hasVideo()) return;
+    if (c.ended) { seek(layer, 0); c.pass = 0; c.loopsLeft = c.cue["loopCount"].toInt() - 1; c.clock.start(); }
     p->play();
 }
 
 void MediaEngine::seek(const QString &layer, qint64 ms)
 {
-    if (layer != "audio") { live().ended = false; m_tick.start(); }
-    player(layer)->setPosition(std::max<qint64>(0, ms));
+    Channel &c = channel(layer);
+    ms = std::max(qint64(c.cue["in"].toDouble() * 1000), ms);   // what is before the in point is not part of the cue
+    if (isSound(c) && c.active && !c.begun) { c.from = ms; return; }
+    c.ended = false;
+    m_tick.start();
+    c.player.setPosition(ms);
 }
 
 void MediaEngine::skip(const QString &layer, qint64 d)
@@ -350,5 +418,71 @@ void MediaEngine::skip(const QString &layer, qint64 d)
 
 void MediaEngine::toEnd(const QString &layer, qint64 offsetMs)
 {
-    seek(layer, player(layer)->duration() - offsetMs);
+    seek(layer, qint64(outPoint(channel(layer)) * 1000) - offsetMs);
+}
+
+qint64 MediaEngine::remaining(const QString &layer) const
+{
+    const Channel &c = layer == "audio" ? m_snd[0] : live();
+    return (layer == "audio" || hasVideo()) ? std::max<qint64>(0, qint64(outPoint(c) * 1000) - c.player.position()) : 0;
+}
+
+// ---------------------------------------------------------------- taps and meters
+
+QAudioFormat MediaEngine::tapFormat()
+{
+    QAudioFormat f;
+    f.setSampleRate(48000);
+    f.setChannelConfig(QAudioFormat::ChannelConfigStereo);
+    f.setSampleFormat(QAudioFormat::Float);
+    return f;
+}
+
+QAudioBufferOutput *MediaEngine::tap(int source)
+{
+    if (!m_taps[source]) m_taps[source] = std::make_unique<QAudioBufferOutput>(tapFormat());
+    return m_taps[source].get();
+}
+
+void MediaEngine::hold(int source, Listener who, bool on)
+{
+    const int was = m_held[source];
+    m_held[source] = on ? was | who : was & ~who;
+    if (!was != !m_held[source]) audioSources()[source].first->setAudioBufferOutput(m_held[source] ? tap(source) : nullptr);
+}
+
+void MediaEngine::setMetering(bool on)
+{
+    if (on == m_metering) return;
+    m_metering = on;
+    // `this` as context: the buffers arrive on the audio thread and are looked at on this one
+    if (on) connect(tap(2), &QAudioBufferOutput::audioBufferReceived, this, [this](const QAudioBuffer &b) {
+        if (b.format() != tapFormat()) return;
+        const float *d = b.constData<float>();
+        for (qsizetype i = 0; i + 1 < b.sampleCount(); i += 2) for (int k : {0, 1}) m_heard[k] = std::max(m_heard[k], qreal(std::abs(d[i + k])));
+    });
+    else disconnect(tap(2), nullptr, this, nullptr);
+    refreshTap();
+    emit meteringChanged();
+}
+
+// Metered only while it plays; the timer goes on until the bars have fallen.
+void MediaEngine::refreshTap()
+{
+    const bool on = m_metering && audioPlaying();
+    hold(2, Meter, on);
+    if (on) m_meterTimer.start();
+}
+
+void MediaEngine::meter()
+{
+    const bool on = m_metering && audioPlaying();
+    const qreal v = on ? m_snd[0].out.isMuted() ? 0 : m_snd[0].out.volume() : 0;
+    const qreal before[2] = {m_peak[0], m_peak[1]};
+    for (int k : {0, 1}) {
+        const qreal now = std::min(1.0, std::exchange(m_heard[k], 0) * v), falling = m_peak[k] * 0.8;   // up at once, down in about half a second
+        m_peak[k] = std::max(now, falling < 0.001 ? 0 : falling);
+    }
+    if (before[0] != m_peak[0] || before[1] != m_peak[1]) emit audioPeaksChanged();
+    if (!on && m_peak[0] == 0 && m_peak[1] == 0) m_meterTimer.stop();
 }

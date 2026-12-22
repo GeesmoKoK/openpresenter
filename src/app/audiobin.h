@@ -1,21 +1,23 @@
 #pragma once
-#include <QAudioOutput>
-#include <QMediaPlayer>
-#include <QElapsedTimer>
 #include <QObject>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
+#include "mediaengine.h"
+#include "mediaprobe.h"
 #include "propresenter.pb.h"
 
 // Audio Bin (SPEC §4.13). Audio playlists: <proRoot>/Configuration/Audio (rv.data.PlaylistDocument TYPE_AUDIO).
-// Each track is a PlaylistItem cue holding one audio media action. Tunes play on the Audio layer
-// (App.triggerAudio / MediaEngine), Sound Effects on a separate player (cleared by "Audio Effects").
+// Each track is a PlaylistItem cue holding one audio media action. Tunes play on the Audio layer,
+// Sound Effects on a separate player (cleared by "Audio Effects"); MediaEngine plays both, with the settings of the cue (mediacue.h).
 class AudioPlaylists : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    // [{uuid, name, depth, folder, count, duration (ms, all tracks once), known (false: some files are still being read)}]
     Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
     Q_PROPERTY(QString currentPlaylist READ currentPlaylist WRITE setCurrentPlaylist NOTIFY playlistsChanged)
+    // mediacue maps, with uuid and name of the track, and {index, duration (ms heard), length (s, whole file), artist, playback, amount, playing}
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY playlistsChanged)
     Q_PROPERTY(QString playingTrack READ playingTrack NOTIFY playingChanged)     // item uuid of the tune playing
     Q_PROPERTY(QString playingName READ playingName NOTIFY playingChanged)
@@ -31,7 +33,7 @@ public:
     QVariantList tracks() const;
     QString playingTrack() const { return m_playingItem; }
     QString playingName() const;
-    bool effectPlaying() const { return m_fx.playbackState() == QMediaPlayer::PlayingState; }
+    bool effectPlaying() const { return MediaEngine::instance()->effectPlaying(); }
     QString behavior() const;
     void setBehavior(const QString &b);
 
@@ -42,6 +44,7 @@ public:
     Q_INVOKABLE void removeTrack(int index);
     Q_INVOKABLE void moveTrack(int from, int to);
     Q_INVOKABLE void renameTrack(int index, const QString &name);
+    Q_INVOKABLE void setTrack(int index, const QString &key, const QVariant &value);   // Media Inspector; keys of mediacue.h
     Q_INVOKABLE void setTrackSound(int index, bool soundEffect);
     // playback of one track: stop | loop | count (amount = times) | time (amount = seconds)
     Q_INVOKABLE void setTrackPlayback(int index, const QString &mode, double amount = 0);
@@ -66,13 +69,14 @@ private:
     const rv::data::Action *audioAction(const rv::data::Cue &c) const;
     void changed();
     void onEnded();
+    void setTrack(int index, const QVariantMap &values);
+    void start(const rv::data::Action &a, const QString &playlist, const QString &item);
+    const MediaProbe::Info *probe(const QString &file) const;
+    static qint64 heard(const QVariantMap &cue, qint64 ms);
     void applyOutput();       // Settings > Audio > Output device
     rv::data::PlaylistDocument m_doc;
     QString m_current, m_playingList, m_playingItem, m_playingFile;
-    int m_loopsLeft = 0;
-    double m_loopFor = 0;      // seconds
-    QElapsedTimer m_since;     // since the track started (Loop for Time)
+    int m_wait[2] = {};        // delayed start of a tune / sound effect: counted up to cancel it
+    mutable QTimer m_probed;   // lengths read: tells the lists, not once per file
     bool m_ducked = false;     // paused by foreground media
-    QMediaPlayer m_fx;
-    QAudioOutput m_fxOut;
 };

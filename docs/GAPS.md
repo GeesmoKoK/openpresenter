@@ -19,6 +19,10 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Live video inputs (Qt camera capture): bin list, layer, slide action, Clear Live Video (checked with the built-in test signal, never with a real camera)
 - [x] Live video as a slide element (fill of a shape; runs only while its slide is on air)
 - [x] Media inspector: in/out points, playback behaviour, rate, scaling, flip, effects, volume, end behaviour, cue transition
+- [x] Media inspector on Audio Bin tracks: in/out points, delay, rate, playback behaviour, fades, volume (tunes and sound effects)
+- [ ] Media inspector: waveform of audio tracks (they are scrubbed on a plain bar)
+- [x] Media bin: several cues selected at once (menu, Delete, drag, inspector); drop-down of the lists with the outline closed
+- [x] Audio bin: tracks and total time per playlist, stereo level meters (peaks; checked from the decoded buffers, not by ear)
 - [ ] Media inspector: per-channel audio routing (the backend plays the file's own mix)
 - [x] Media bin: playlists, drag and drop import, foreground/background, video thumbnails
 - [x] Video-to-video crossfade; missing transitions (page curl, ripple, mosaic, blur...), fade colour; UI for per-slide transition

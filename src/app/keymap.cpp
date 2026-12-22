@@ -56,9 +56,16 @@ KeyMap *KeyMap::instance()
 KeyMap::KeyMap(QObject *parent) : QObject(parent)
 {
     ctl::load("KeyMappings", m_doc);
+    connect(qApp, &QGuiApplication::focusWindowChanged, this, &KeyMap::mainFocusedChanged);
     m_numberTimer.setSingleShot(true);
     m_numberTimer.setInterval(2000);
     connect(&m_numberTimer, &QTimer::timeout, this, [this] { setNumber({}); });
+}
+
+bool KeyMap::mainFocused() const
+{
+    const QWindow *w = QGuiApplication::focusWindow();
+    return !w || w == m_window;
 }
 
 // Digits, then Enter: go to that slide (SPEC §5.1).
@@ -218,6 +225,7 @@ void KeyMap::attach(QQuickWindow *w)
 {
     if (m_window) m_window->removeEventFilter(this);
     m_window = w;
+    emit mainFocusedChanged();
     if (w) w->installEventFilter(this);
 }
 
@@ -228,6 +236,7 @@ bool KeyMap::eventFilter(QObject *o, QEvent *e)
         if ((key < Qt::Key_0 || key > Qt::Key_9) && key != Qt::Key_Return && key != Qt::Key_Enter && !sequenceOf(key, 0).isEmpty()) setNumber({});
         return false;
     }
+    if (o == m_window && e->type() == QEvent::MouseButtonPress) emit pressed(static_cast<QMouseEvent *>(e)->scenePosition());
     if (o != m_window || (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)) return false;
     auto *k = static_cast<QKeyEvent *>(e);
     if (k->isAutoRepeat()) return false;

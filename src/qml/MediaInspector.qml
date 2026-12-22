@@ -5,33 +5,51 @@ import QtQuick.Layouts
 import QtMultimedia
 import OpenPresenter
 
-// Media Inspector (SPEC §3.6) for a cue of the Media Bin (`index`) or the media action of a slide (`path` + `cue`).
+// Media Inspector (SPEC §3.6) for a cue of the Media Bin or a track of the Audio Bin (`bin` + `item`), or the media action of a slide (`path` + `cue`).
 // Every change is stored at once and reaches the screens if the cue is on air.
 ScreensToolWindow {
     id: win
-    property int index: -1
+    property string bin: "media"       // media | audio
+    property string item               // id of the cue in its bin; it may move while this is open
+    property var picked: []            // ids in the drop-down; empty = the whole playlist
     property string path
     property int cue: -1
     property int tab: 0
     readonly property var m: { if (path) { if (DocStore.revision(path) < 0 || tick < 0) return undefined; return MediaPlaylists.slideMedia(path, cue) }
-                               return MediaPlaylists.items.find(i => i.index === index) || ({}) }
+                               return all.find(i => idOf(i) === item) || ({}) }
+    readonly property var all: bin === "audio" ? AudioPlaylists.tracks : MediaPlaylists.items
+    readonly property var choices: picked.length ? all.filter(i => picked.indexOf(idOf(i)) >= 0) : all
+    function idOf(i) { return bin === "audio" ? i.uuid : i.id }
     property int tick: 0
     Connections { target: DocStore; function onDocumentChanged(p) { if (p === win.path) win.tick++ } }
     readonly property bool video: m.video === true
-    readonly property var info: { if (MediaThumbs.revision < 0 || !m.file) return ({}); return MediaThumbs.info(m.file) }
+    readonly property bool audio: m.audio === true
+    readonly property bool timed: video || audio
+    readonly property var info: { if (MediaThumbs.revision < 0 || !m.file) return ({}); return audio ? ({ duration: m.length }) : MediaThumbs.info(m.file) }
     readonly property real length: info.duration || 0
     readonly property real outPoint: m.out > 0 && m.out > m.in ? m.out : length
-    readonly property bool onAir: !!m.uuid && MediaEngine.current.uuid === m.uuid
-    function set(k, v) { if (path) MediaPlaylists.setSlideMedia(path, cue, k, v); else MediaPlaylists.setItem(index, k, v) }
+    readonly property bool onAir: !!m.uuid && (audio ? AudioPlaylists.playingTrack : MediaEngine.current.uuid) === m.uuid
+    function set(k, v) { if (path) MediaPlaylists.setSlideMedia(path, cue, k, v); else if (m.index >= 0) (audio ? AudioPlaylists.setTrack : MediaPlaylists.setItem)(m.index, k, v) }
     function clock(s) { s = Math.max(0, s || 0); const f = Math.floor(s % 1 * 100); return Math.floor(s / 60) + ":" + ("0" + Math.floor(s % 60)).slice(-2) + "." + ("0" + f).slice(-2) }
     function open(slidePath, slideCue) { path = slidePath; cue = slideCue; show(); raise() }
+    // list: the cues to inspect, the first one shown; with one alone the drop-down has the whole playlist
+    function openBin(which, list) {
+        if (!list.length) return
+        path = ""; bin = which
+        picked = list.length > 1 ? list.map(idOf) : []
+        item = idOf(list[0])
+        if (which === "audio" && (tab === 2 || tab === 3)) tab = 0   // no pictures there
+        show(); raise()
+    }
 
     width: 940; height: 620
     title: qsTr("Media Inspector") + (m.name ? " — " + m.name : "")
     onVisibleChanged: if (!visible) local.stop()
 
     // the preview has its own decoder, muted: looking at a cue never changes what is on air
-    MediaPlayer { id: local; source: win.visible && win.video && win.m.url ? win.m.url : ""; videoOutput: preview }
+    MediaPlayer { id: local; source: win.visible && win.timed && win.m.url ? win.m.url : ""; videoOutput: preview
+                  audioOutput: win.audio ? quiet : null }
+    AudioOutput { id: quiet; muted: true; volume: 0 }   // a sound without an output does not run
 
     component Head: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; Layout.topMargin: 8 }
     component Num: ScreensNumber { property string key; property real scale100: 1; Layout.fillWidth: false; implicitWidth: 80; decimals: 2; from: 0; value: win.m[key] || 0; onCommitted: (v) => win.set(key, v) }
@@ -47,15 +65,16 @@ ScreensToolWindow {
             Layout.preferredWidth: 460; Layout.fillHeight: true; Layout.margins: 12
             spacing: 6
             ComboBox {
+                objectName: "inspectorItems"
                 visible: !win.path; Layout.fillWidth: true
-                model: MediaPlaylists.items.map(i => i.name)
-                currentIndex: MediaPlaylists.items.findIndex(i => i.index === win.index)
-                onActivated: (i) => win.index = MediaPlaylists.items[i].index
+                model: win.choices.map(i => i.name)
+                currentIndex: win.choices.findIndex(i => win.idOf(i) === win.item)
+                onActivated: (i) => win.item = win.idOf(win.choices[i])
             }
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: width * 9 / 16
                 color: "black"; clip: true
-                MediaView { id: still; anchors.fill: parent; visible: !preview.visible; sink: false; content: win.m.uuid ? Object.assign({ source: win.m.url }, win.m) : null
+                MediaView { id: still; anchors.fill: parent; visible: !preview.visible; sink: false; content: win.m.uuid && !win.audio ? Object.assign({ source: win.m.url }, win.m) : null
                             poster: { if (MediaThumbs.revision < 0 || !win.m.file) return ""; return MediaThumbs.thumb(win.m.file) } }
                 VideoOutput {
                     id: preview
@@ -64,12 +83,13 @@ ScreensToolWindow {
                     x: f.x; y: f.y; width: f.width; height: f.height
                     fillMode: win.m.scaling === "stretch" || win.m.scaling === "custom" ? VideoOutput.Stretch : VideoOutput.PreserveAspectFit
                 }
+                Icon { anchors.centerIn: parent; visible: win.audio && !win.m.missing; name: "audio"; size: 72; color: Theme.iconIdle }
                 Text { anchors.centerIn: parent; visible: win.m.missing === true; text: qsTr("File not found"); color: Theme.err }
                 Rectangle { visible: win.onAir; anchors { right: parent.right; top: parent.top; margins: 6 } width: airText.implicitWidth + 10; height: 18; radius: 3; color: Theme.live
                             Text { id: airText; anchors.centerIn: parent; text: qsTr("LIVE"); font.pixelSize: Theme.tiny; font.bold: true; color: "black" } }
             }
             Item {   // scrubber with the in / out range
-                visible: win.video
+                visible: win.timed
                 Layout.fillWidth: true; Layout.preferredHeight: 28
                 readonly property real k: width / Math.max(0.01, win.length)
                 Rectangle { anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6; radius: 3; color: Theme.control }
@@ -80,7 +100,7 @@ ScreensToolWindow {
                             function go(x) { if (local.playbackState === MediaPlayer.StoppedState) local.pause(); local.position = Math.max(0, Math.min(1, x / width)) * win.length * 1000 } }
             }
             RowLayout {
-                visible: win.video
+                visible: win.timed
                 ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 28; onClicked: local.position = (win.m.in || 0) * 1000 }
                 ToolButtonPP { iconName: local.playbackState === MediaPlayer.PlayingState ? "pause" : "play"; showLabel: false; implicitWidth: 28
                                onClicked: local.playbackState === MediaPlayer.PlayingState ? local.pause() : local.play() }
@@ -90,7 +110,7 @@ ScreensToolWindow {
                 Button { text: qsTr("Set Out"); implicitHeight: 24; font.pixelSize: Theme.small; onClicked: win.set("out", local.position / 1000) }
                 Text { text: "-" + win.clock(win.outPoint - local.position / 1000); color: Theme.textDim; font.family: "monospace"; font.pixelSize: Theme.small }
             }
-            Text { visible: win.video; text: qsTr("The preview is silent and separate from the live output."); color: Theme.textDisabled; font.pixelSize: Theme.tiny }
+            Text { visible: win.timed; text: qsTr("The preview is silent and separate from the live output."); color: Theme.textDisabled; font.pixelSize: Theme.tiny }
             Item { Layout.fillHeight: true }
         }
         Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
@@ -104,7 +124,7 @@ ScreensToolWindow {
                 currentIndex: win.tab
                 onCurrentIndexChanged: if (win.tab !== currentIndex) win.tab = currentIndex
                 Repeater { model: [qsTr("Information"), qsTr("Properties"), qsTr("Transition"), qsTr("Effects"), qsTr("Audio")]
-                           TabButton { text: modelData; font.pixelSize: Theme.small; enabled: index < 4 || win.video; width: implicitWidth + 8 } }
+                           TabButton { text: modelData; font.pixelSize: Theme.small; enabled: index < 2 || (index < 4 ? !win.audio : win.timed); width: implicitWidth + 8 } }
             }
             ScrollView {
                 Layout.fillWidth: true; Layout.fillHeight: true
@@ -122,16 +142,16 @@ ScreensToolWindow {
                         Head { text: qsTr("DETAILS") }
                         Repeater {
                             model: [[qsTr("Codec"), win.info.codec], [qsTr("Resolution"), win.info.width > 0 ? win.info.width + " × " + win.info.height : ""],
-                                    [qsTr("Frame Rate"), win.info.fps > 0 ? Number(win.info.fps).toFixed(2) : ""], [qsTr("Duration"), win.video ? win.clock(win.length) : ""],
+                                    [qsTr("Frame Rate"), win.info.fps > 0 ? Number(win.info.fps).toFixed(2) : ""], [qsTr("Artist"), win.m.artist], [qsTr("Duration"), win.timed ? win.clock(win.length) : ""],
                                     [qsTr("Audio"), win.video ? (win.info.audio ? qsTr("Yes") : qsTr("No")) : ""], [qsTr("Size"), win.info.size > 0 ? (win.info.size / 1048576).toFixed(1) + " MB" : ""]].filter(r => !!r[1])
-                            ScreensField { label: modelData[0]; Text { text: modelData[1]; color: Theme.text; font.pixelSize: Theme.small } }
+                            ScreensField { label: modelData[0]; Text { textFormat: Text.PlainText; text: modelData[1]; color: Theme.text; font.pixelSize: Theme.small } }
                         }
                         ScreensField { label: qsTr("File"); Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: win.m.file || qsTr("Not found"); color: win.m.file ? Theme.text : Theme.err; font.pixelSize: Theme.small; wrapMode: Text.WrapAnywhere } }
                     }
 
                     ColumnLayout {   // Properties
-                        ScreensField { label: qsTr("Layer"); Pick { key: "foreground"; values: [false, true]; model: [qsTr("Background"), qsTr("Foreground")] } }
-                        ScreensField { label: qsTr("Scaling"); Pick { key: "scaling"; values: ["fit", "fill", "stretch", "custom"]; model: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill"), qsTr("Custom")] }
+                        ScreensField { visible: !win.audio; label: qsTr("Layer"); Pick { key: "foreground"; values: [false, true]; model: [qsTr("Background"), qsTr("Foreground")] } }
+                        ScreensField { visible: !win.audio; label: qsTr("Scaling"); Pick { key: "scaling"; values: ["fit", "fill", "stretch", "custom"]; model: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill"), qsTr("Custom")] }
                                        Tick { key: "blur"; text: qsTr("Blur background") } }
                         ScreensField {
                             visible: win.m.scaling === "custom"; label: qsTr("X / Y / W / H")
@@ -140,7 +160,7 @@ ScreensToolWindow {
                             Num { key: "customRotation"; from: -360; to: 360; decimals: 0; implicitWidth: 52; suffix: "°" }
                         }
                         ScreensField {
-                            label: qsTr("Alignment")
+                            visible: !win.audio; label: qsTr("Alignment")
                             Grid {
                                 columns: 3; spacing: 2
                                 Repeater {
@@ -152,18 +172,19 @@ ScreensToolWindow {
                             Item { Layout.fillWidth: true }
                         }
                         ScreensField {
-                            label: qsTr("Rotation")
+                            visible: !win.audio; label: qsTr("Rotation")
                             ComboBox { Layout.preferredWidth: 80; model: ["0°", "90°", "180°", "270°"]; currentIndex: (win.m.rotation || 0) / 90; onActivated: (i) => win.set("rotation", i * 90) }
                             Tick { key: "flipH"; text: qsTr("Flip H") } Tick { key: "flipV"; text: qsTr("Flip V") }
                         }
                         ScreensField {
-                            label: qsTr("Crop L / T / R / B")
+                            visible: !win.audio; label: qsTr("Crop L / T / R / B")
                             Tick { key: "crop" }
                             Repeater { model: ["cropL", "cropT", "cropR", "cropB"]; Num { key: modelData; decimals: 0; implicitWidth: 56; enabled: win.m.crop === true } }
                         }
-                        Head { visible: win.video; text: qsTr("PLAYBACK") }
+                        ScreensField { visible: win.audio; label: qsTr("Type"); Pick { key: "sound"; values: [false, true]; model: [qsTr("Tune"), qsTr("Sound Effect")] } }
+                        Head { visible: win.timed; text: qsTr("PLAYBACK") }
                         ScreensField {
-                            visible: win.video; label: qsTr("Behavior")
+                            visible: win.timed; label: qsTr("Behavior")
                             Pick { key: "behavior"; values: [0, 1, 2, 3]; model: [qsTr("Stop"), qsTr("Loop"), qsTr("Loop for Count"), qsTr("Loop for Time")] }
                             Num { visible: win.m.behavior === 2; key: "loopCount"; from: 1; to: 9999; decimals: 0; implicitWidth: 56 }
                             Num { visible: win.m.behavior === 3; key: "loopTime"; suffix: "s"; decimals: 1 }
@@ -173,18 +194,18 @@ ScreensToolWindow {
                                        Pick { key: "end"; values: [0, 1, 2, 3, 4]; model: [qsTr("Stop"), qsTr("Stop on Black"), qsTr("Stop on Clear"), qsTr("Fade to Black"), qsTr("Fade to Clear")] } }
                         ScreensField { visible: win.video; label: qsTr("Re-Trigger"); Pick { key: "retrigger"; values: [3, 1, 2]; model: [qsTr("Automatic"), qsTr("Always"), qsTr("Never")] } }
                         ScreensField {
-                            visible: win.video; label: qsTr("In / Out")
+                            visible: win.timed; label: qsTr("In / Out")
                             Num { key: "in"; suffix: "s"; to: win.length > 0 ? win.length : 1e6 }
                             Num { suffix: "s"; value: win.outPoint; onCommitted: (v) => win.set("out", v); to: win.length > 0 ? win.length : 1e6 }
                             Button { text: qsTr("Reset"); implicitHeight: 22; font.pixelSize: Theme.small; enabled: win.m.in > 0 || win.m.out > 0; onClicked: { win.set("in", 0); win.set("out", 0) } }
                         }
-                        ScreensField { visible: win.video; label: qsTr("Fade In / Out")
+                        ScreensField { visible: win.timed; label: qsTr("Fade In / Out")
                                        Tick { key: "fadeIn" } Num { key: "fadeInDuration"; suffix: "s"; decimals: 1; implicitWidth: 64; enabled: win.m.fadeIn === true }
                                        Tick { key: "fadeOut" } Num { key: "fadeOutDuration"; suffix: "s"; decimals: 1; implicitWidth: 64; enabled: win.m.fadeOut === true } }
-                        ScreensField { visible: win.video; label: qsTr("Play Rate")
+                        ScreensField { visible: win.timed; label: qsTr("Play Rate")
                                        Slider { Layout.fillWidth: true; from: 0.25; to: 4; value: win.m.rate || 1; onMoved: win.set("rate", Math.round(value * 20) / 20) }
                                        Num { key: "rate"; from: 0.1; to: 8; suffix: "×" } }
-                        ScreensField { visible: win.video; label: qsTr("Duration"); Text { text: win.clock((win.outPoint - (win.m.in || 0)) / (win.m.rate || 1)); color: Theme.text; font.pixelSize: Theme.small } }
+                        ScreensField { visible: win.timed; label: qsTr("Duration"); Text { text: win.clock((win.outPoint - (win.m.in || 0)) / (win.m.rate || 1)); color: Theme.text; font.pixelSize: Theme.small } }
                         Head { visible: win.video; text: qsTr("PLAYBACK MARKERS") }
                         Repeater {
                             model: win.video ? (win.m.markers || []).length : 0

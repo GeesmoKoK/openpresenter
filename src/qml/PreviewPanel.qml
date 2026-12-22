@@ -8,6 +8,7 @@ Rectangle {
     id: root
     color: Theme.panel
     property string transportLayer: "media"
+    property int endSeconds: Prefs.value("transport/secondsFromEnd", 0)   // where the go-to-end button jumps to
     implicitHeight: col.implicitHeight
 
     function fmt(ms) {
@@ -129,7 +130,22 @@ Rectangle {
                     ToolButtonPP { iconName: "back15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.skip(root.transportLayer, -15000) }
                     ToolButtonPP { objectName: "playPause"; iconName: (parent.audio ? MediaEngine.audioPlaying : MediaEngine.playing) ? "pause" : "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.togglePlay(root.transportLayer) }
                     ToolButtonPP { iconName: "fwd15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.skip(root.transportLayer, 15000) }
-                    ToolButtonPP { iconName: "end"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.toEnd(root.transportLayer, 0) }
+                    ToolButtonPP {
+                        objectName: "goToEnd"
+                        iconName: "end"; showLabel: false; implicitWidth: 26; implicitHeight: 22
+                        onClicked: MediaEngine.toEnd(root.transportLayer, root.endSeconds * 1000)
+                        ToolTip.text: root.endSeconds ? qsTr("Go to %1 seconds before the end (right-click to change)").arg(root.endSeconds) : qsTr("Go to the end (right-click to change)")
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: endMenu.popup() }
+                        Menu {
+                            id: endMenu
+                            objectName: "goToEndMenu"
+                            Repeater {
+                                model: [0, 10, 30, 60, 90]
+                                MenuItem { text: qsTr("-%1 seconds").arg(modelData); checkable: true; checked: root.endSeconds === modelData
+                                           onTriggered: { root.endSeconds = modelData; Prefs.setValue("transport/secondsFromEnd", modelData); checked = Qt.binding(() => root.endSeconds === modelData) } }
+                            }
+                        }
+                    }
                     Text { textFormat: Text.PlainText; text: root.fmt(parent.audio ? MediaEngine.audioPosition : MediaEngine.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                     Slider {
                         Layout.fillWidth: true

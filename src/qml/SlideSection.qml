@@ -43,6 +43,7 @@ Item {
     readonly property real tableFull: slides.count * 96 + groupBars * 22
     height: !titled ? bar.height + 2 : bodyY + (isTable ? tableFull : gridFull + 10) + 8
 
+    function indexes(d) { return d.getDataAsString("application/x-openpresenter-media").split(",").map(Number) }   // cues of the Media Bin in a drag
     // the slide view's commands work on the selected section
     function activate() { if (itemIndex >= 0 && App.selectedItem !== itemIndex) { view.quiet = true; App.selectedItem = itemIndex; view.quiet = false } }
     function hit(row, cue, e) {
@@ -322,7 +323,7 @@ Item {
         function track(d) { at = sec.spot(d.x, d.y, kind === "media" || kind === "files", files > 1) }
         onEntered: (d) => {
             kind = ["media", "input", "target", "action"].find(k => d.formats.indexOf("application/x-openpresenter-" + k) >= 0) || (d.hasUrls ? "files" : "")
-            files = kind === "files" ? MediaPlaylists.localMedia(d.urls).length : 0
+            files = kind === "files" ? MediaPlaylists.localMedia(d.urls).length : kind === "media" ? sec.indexes(d).length : 0
             if (!kind || (kind === "files" && !files)) { d.accepted = false; return }
             track(d)
         }
@@ -336,8 +337,8 @@ Item {
             d.accept(Qt.CopyAction)
             sec.activate()
             if (kind === "files") MediaPlaylists.dropFiles(sec.path, cue, to.side, d.urls)
-            else if (kind === "media" && to.side) MediaPlaylists.addSlide(sec.path, cue, to.side, Number(data))
-            else if (kind === "media") sec.view.slideOp(() => { MediaPlaylists.addToSlide(sec.path, cue, Number(data)) })
+            else if (kind === "media" && to.side) MediaPlaylists.addSlides(sec.path, cue, to.side, sec.indexes(d))
+            else if (kind === "media") sec.view.slideOp(() => { MediaPlaylists.addToSlide(sec.path, cue, sec.indexes(d)[0]) })
             else if (kind === "input") sec.view.slideOp(() => { LiveVideo.addToSlide(sec.path, cue, data) })
             else if (kind === "action") sec.view.addAction(data, cue)
             else { const a = JSON.parse(data), type = a.type; delete a.type; sec.view.addAction(type, cue, a) }

@@ -78,7 +78,9 @@ QVariantMap toMap(const Action &a)
     const auto &m = a.media();
     const auto &el = m.element();
     const auto &d = drawing(el);
-    const auto &t = el.video().transport();
+    const bool audio = m.has_audio();
+    const auto &t = audio ? el.audio().transport() : el.video().transport();
+    const auto &level = audio ? el.audio().audio() : el.video().audio();
     const QString file = pro::resolveUrl(el.url(), DocStore::instance()->mediaDirs());
     const bool video = m.has_video() || el.has_video();
     if (file.isEmpty())
@@ -86,7 +88,7 @@ QVariantMap toMap(const Action &a)
     QVariantMap r{
         {"uuid", pro::uuid(a.uuid())}, {"name", QString::fromStdString(a.name())}, {"file", file}, {"missing", file.isEmpty()},
         {"url", file.isEmpty() ? QString() : QUrl::fromLocalFile(file).toString()},
-        {"video", video}, {"foreground", m.layer_type() == Action::LAYER_TYPE_FOREGROUND}, {"delay", a.delay_time()},
+        {"video", video}, {"audio", audio}, {"sound", audio && m.audio().audio_type() == MT::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND}, {"foreground", m.layer_type() == Action::LAYER_TYPE_FOREGROUND}, {"delay", a.delay_time()},
         {"naturalW", d.natural_size().width()}, {"naturalH", d.natural_size().height()},
         {"scaling", kScaling[std::clamp(int(d.scale_behavior()), 0, 3)]}, {"blur", d.is_blurred()}, {"align", int(d.scale_alignment())},
         {"flipH", d.flipped_horizontally()}, {"flipV", d.flipped_vertically()}, {"rotation", int(d.native_rotation())},
@@ -98,16 +100,16 @@ QVariantMap toMap(const Action &a)
         {"in", t.in_point()}, {"out", t.out_point()}, {"rate", t.play_rate() > 0 ? t.play_rate() : 1.0},
         {"fadeIn", t.should_fade_in()}, {"fadeInDuration", t.fade_in_duration()}, {"fadeOut", t.should_fade_out()}, {"fadeOutDuration", t.fade_out_duration()},
         {"retrigger", m.always_retrigger() ? int(Media::TransportProperties::RETRIGGER_SETTING_ALWAYS) : t.retrigger() ? int(t.retrigger()) : 3},
-        {"volume", el.video().has_audio() ? el.video().audio().volume() : 1.0},
+        {"volume", (audio ? el.audio().has_audio() : el.video().has_audio()) ? level.volume() : 1.0},
         {"transition", m.has_transition() && m.transition().has_effect() ? Transitions::toMap(m.transition()) : QVariantMap()},
         {"effects", mediafx::toList(m.effects_size() ? m.effects() : d.effects())}};
     // the action's own playback fields win over the element's
     const auto &v = m.video();
     const auto &vp = el.video().video();
     const bool own = m.has_video();
-    r["behavior"] = own ? int(v.playback_behavior()) : int(t.playback_behavior());
-    r["loopCount"] = std::max(1u, own ? v.times_to_loop() : t.times_to_loop());
-    r["loopTime"] = own ? v.loop_time() : t.loop_time();
+    r["behavior"] = audio ? int(m.audio().playback_behavior()) : own ? int(v.playback_behavior()) : int(t.playback_behavior());
+    r["loopCount"] = std::max(1u, audio ? m.audio().times_to_loop() : own ? v.times_to_loop() : t.times_to_loop());
+    r["loopTime"] = audio ? m.audio().loop_time() : own ? v.loop_time() : t.loop_time();
     r["end"] = own ? int(v.end_behavior()) : int(vp.end_behavior());
     QList<const Action::MediaType::PlaybackMarker *> marks;
     for (const auto &k : m.markers()) marks << &k;
@@ -124,9 +126,56 @@ QVariantMap toMap(const Action &a)
     return r;
 }
 
+void initAudio(Action *a)
+{
+    auto *el = a->mutable_media()->mutable_element();
+    if (el->has_audio()) return;
+    auto *au = el->mutable_audio();
+    au->mutable_audio()->set_volume(1);
+    au->mutable_transport()->set_play_rate(1);
+    *au->mutable_file()->mutable_local_url() = el->url();
+}
+
+// Settings that audio and video have in common, in the transport and audio properties of their element.
+static bool setTransport(Media::TransportProperties *t, Media::AudioProperties *au, const QString &key, const QVariant &val)
+{
+    const double x = val.toDouble();
+    if (key == "in") t->set_in_point(std::max(0.0, x));
+    else if (key == "out") t->set_out_point(std::max(0.0, x));
+    else if (key == "rate") t->set_play_rate(std::clamp(x, 0.1, 8.0));
+    else if (key == "volume") au->set_volume(std::clamp(x, 0.0, 1.0));
+    else if (key == "fadeIn") t->set_should_fade_in(val.toBool());
+    else if (key == "fadeOut") t->set_should_fade_out(val.toBool());
+    else if (key == "fadeInDuration") t->set_fade_in_duration(std::max(0.0, x));
+    else if (key == "fadeOutDuration") t->set_fade_out_duration(std::max(0.0, x));
+    else return false;
+    return true;
+}
+
+static bool setAudio(Action *a, const QString &key, const QVariant &val)
+{
+    const double x = val.toDouble();
+    if (!std::isfinite(x)) return false;
+    if (key == "name") { a->set_name(val.toString().toStdString()); return true; }
+    if (key == "delay") { a->set_delay_time(std::max(0.0, x)); return true; }
+    initAudio(a);
+    auto *own = a->mutable_media()->mutable_audio();
+    auto *el = a->mutable_media()->mutable_element()->mutable_audio();
+    auto *t = el->mutable_transport();
+    if (key == "sound") own->set_audio_type(val.toBool() ? MT::Audio::MEDIA_ACTION_AUDIO_TYPE_SOUND : MT::Audio::MEDIA_ACTION_AUDIO_TYPE_TUNE);
+    else if (key == "behavior") { const int i = std::clamp(val.toInt(), 0, 3); own->set_playback_behavior(MT::PlaybackBehavior(i)); t->set_playback_behavior(Media::TransportProperties::PlaybackBehavior(i)); }
+    else if (key == "loopCount") { const uint n = uint(std::clamp(x, 1.0, 9999.0)); own->set_times_to_loop(n); t->set_times_to_loop(n); }
+    else if (key == "loopTime") { const double s = std::clamp(x, 1.0, 86400.0); own->set_loop_time(s); t->set_loop_time(s); }
+    else {
+        return setTransport(t, key == "volume" ? el->mutable_audio() : nullptr, key, val);
+    }
+    return true;
+}
+
 bool set(Action *a, const QString &key, const QVariant &val)
 {
     if (!a->has_media()) return false;
+    if (a->media().has_audio()) return setAudio(a, key, val);
     auto *m = a->mutable_media();
     auto *el = m->mutable_element();
     if (el->TypeProperties_case() == Media::TYPEPROPERTIES_NOT_SET) { if (m->has_video()) el->mutable_video(); else el->mutable_image(); }
@@ -198,15 +247,7 @@ bool set(Action *a, const QString &key, const QVariant &val)
         else if (key == "softLoopDuration") { v->set_soft_loop_duration(std::max(0.0, x)); vp->set_soft_loop_duration(std::max(0.0, x)); }
         else if (key == "end") { const int i = std::clamp(val.toInt(), 0, 4); v->set_end_behavior(MT::EndBehavior(i)); vp->set_end_behavior(Media::VideoProperties::EndBehavior(i)); }
         else if (key == "retrigger") { t->set_retrigger(Media::TransportProperties::RetriggerSetting(std::clamp(val.toInt(), 1, 3))); m->set_always_retrigger(val.toInt() == 1); }
-        else if (key == "in") t->set_in_point(std::max(0.0, x));
-        else if (key == "out") t->set_out_point(std::max(0.0, x));
-        else if (key == "rate") t->set_play_rate(std::clamp(x, 0.1, 8.0));
-        else if (key == "volume") el->mutable_video()->mutable_audio()->set_volume(std::clamp(x, 0.0, 1.0));
-        else if (key == "fadeIn") t->set_should_fade_in(b);
-        else if (key == "fadeOut") t->set_should_fade_out(b);
-        else if (key == "fadeInDuration") t->set_fade_in_duration(std::max(0.0, x));
-        else if (key == "fadeOutDuration") t->set_fade_out_duration(std::max(0.0, x));
-        else return false;
+        else return setTransport(t, key == "volume" ? el->mutable_video()->mutable_audio() : nullptr, key, val);
     }
     return true;
 }
