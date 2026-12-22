@@ -1,5 +1,6 @@
 // End to end: loads the real main window and drives it with clicks and keys on copies of the fixtures.
 // Everything lives in a temporary directory; nothing outside it is read as settings or written.
+#include <QDirIterator>
 #include <QPainter>
 #include <QSignalSpy>
 #include <QQuickItemGrabResult>
@@ -24,6 +25,7 @@
 #include "mediaengine.h"
 #include "mediaplaylists.h"
 #include "networkapi.h"
+#include "pp22.h"
 #include "settings.h"
 #include "timers.h"
 #include <QJsonArray>
@@ -569,6 +571,44 @@ private slots:
         w->setProperty("filter", "");
         shot(w, "keys");
         js("KeyMap.resetAll(); keyMappings.close()");
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    void workspaceImportWindow()
+    {
+        if (!js("Pp22.available").toBool()) QSKIP("built without the reader");
+        const QString from = tmp->filePath("Workspaces");
+        for (QDirIterator it(FIXTURES "/pp22/Workspaces", QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+            const QString f = it.next(), t = from + "/" + QDir(FIXTURES "/pp22/Workspaces").relativeFilePath(f);
+            QDir().mkpath(QFileInfo(t).path());
+            QVERIFY(QFile::copy(f, t));
+        }
+        js("menuBar.workspaceImportRequested()");
+        auto *w = win->findChild<QQuickWindow *>("workspaceImport");
+        QVERIFY(w && QTest::qWaitForWindowActive(w));
+        auto press = [w](QQuickItem *i) { QTest::mouseClick(w, Qt::LeftButton, {}, i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint()); };
+        js(QString("Pp22.open('%1')").arg(from));
+        QTRY_COMPARE(js("Pp22.state").toString(), QString("ready"));
+        auto *list = w->findChild<QQuickItem *>("wsList"), *go = w->findChild<QQuickItem *>("wsImport");
+        QTRY_VERIFY(list && list->isVisible() && list->property("count").toInt() == 2);
+        QTRY_VERIFY(list->property("displayText").toString().startsWith("Main Campus"));
+        auto *timers = item("ws_timers", w->contentItem());
+        QTRY_VERIFY(timers && timers->width() > 0 && timers->property("text").toString().endsWith("1"));
+        press(timers);
+        QTRY_VERIFY(!timers->property("checked").toBool());
+        shot(w, "workspace");
+        const int had = app->playlists().size();
+        press(go);
+        QTRY_COMPARE(js("Pp22.state").toString(), QString("done"));
+        QTRY_VERIFY(w->findChild<QQuickItem *>("wsSummary")->property("text").toString().contains("Hymns/Not Here"));
+        shot(w, "workspace-done");
+        QVERIFY(QFileInfo::exists(tmp->filePath("root/Libraries/Hymns/Amazing Grace.pro")));
+        QCOMPARE(app->playlists().size(), had + 3);
+        QVERIFY(!Pp22::instance()->summary().contains("Timers"));   // not chosen
+        press(w->findChild<QQuickItem *>("wsClose"));
+        QTRY_VERIFY(!w->isVisible());
+        QCOMPARE(js("Pp22.state").toString(), QString());
         win->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(win));
     }

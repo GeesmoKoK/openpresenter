@@ -939,7 +939,7 @@ void Pp22::read(const QString &path, bool list)
         }
         const auto source = at.isEmpty() ? nullptr : pp22::open(at, &error, m_cancel);
         QMetaObject::invokeMethod(this, [this, source, all, list, error] {
-            if (m_close) return set({});
+            if (m_close) { m_workspaces.clear(); return set({}); }
             m_source = source;
             if (list) m_workspaces = all;
             set(source ? "ready" : "failed", error);
@@ -979,7 +979,7 @@ void Pp22::finish(const pp22::Result &r)
                   listed(tr("Left out:"), r.skipped),
                   listed(tr("Not downloaded from ProPresenter Cloud:"), m_source ? m_source->offline : QStringList()),
                   listed(tr("Media files that were not found:"), r.missing),
-                  !r.unknown.isEmpty() ? tr("%1 kinds of value that OpenPresenter does not know were left out.").arg(r.unknown.size()) : QString()};
+                  !r.unknown.isEmpty() ? tr("Kinds of value that OpenPresenter does not know, left out: %1").arg(r.unknown.size()) : QString()};
     t.removeAll(QString());
     m_summary = t.join("\n\n");
     m_source.reset();

@@ -47,6 +47,8 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [ ] Quick Edit (and on-canvas editing) draws text without its stroke, gradient or shadow while typing; they are kept when saving
 - [x] Bible: several translations per slide, theme, red-letter text, USFM
 - [x] Import: pptx images and backgrounds, .pro6 images/shapes/hot keys (checked by test_library only)
+- [x] Import of ProPresenter 22 workspaces (SQLite + Loro): presentations, themes, playlists, media, groups, labels, macros, props, timers, messages, stage layouts, clear groups. Written from public notes (Presenter Garage) and checked only with a synthetic workspace made with the same Loro library (tests/test_pp22.cpp, e2e). Assumed, not documented: props nest in their collections as macros do. Not imported: screens, looks, masks, key mappings, calendar, test patterns, Bibles and other settings
+- [ ] Writing ProPresenter 22 workspaces
 - [x] Reflow keeps slides without text (a line "---")
 - [x] Print (PDF, printed from the system viewer), Clean Up Media (lists, asks, moves to trash), collapsed sidebar, menu items without action; Copy/Paste Text Style, Paste and Match Style
 - [x] Network API (/v1 REST) and a web control page; off by default, 127.0.0.1 unless LAN access + password, commands need X-OpenPresenter-Request. Not done: TCP/IP API, chunked streams, thumbnails, Remote/Stage App protocols, Network Link
@@ -54,5 +56,6 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] End-to-end tests driving the real app on the fixtures (tests/test_e2e.cpp, ctest "e2e")
 
 ## Never verified
+- A real ProPresenter 22 workspace (none was available), from Windows or macOS; its import on Windows
 - Files written by OpenPresenter opened in real ProPresenter
 - Fullscreen outputs on real displays, moving transitions, audible sound

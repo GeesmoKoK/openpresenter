@@ -30,7 +30,9 @@ not understand are kept as they are.
 - **Media:** videos, images and audio with in and out points, speed, fades, effects and playback markers
 - **Live control:** timers, messages, props, macros, clear groups, a calendar, and a timeline that replays a show
 - **Screens:** several audience screens with their own looks and masks, edge blending, and an editor for stage layouts
-- **Import:** ProPresenter 6 and 7, PowerPoint (`.pptx`), plain text, and bundles with their media
+- **Import:** ProPresenter 6 and 7, PowerPoint (`.pptx`), plain text, and bundles with their media. ProPresenter 22 workspaces
+  (File ▸ Import), read only: made from public notes about the format and tested only with synthetic workspaces, never
+  yet with a real one. Please report how it goes with yours
 - **Remote control:** a web page and an HTTP API, [off by default](docs/API.md)
 - **Capture:** record the output to disk
 
@@ -72,7 +74,9 @@ Files that you delete, or that Clean Up Media removes, go to the system trash.
 
 You need CMake 3.21+, a C++20 compiler, Ninja, Qt 6.8 or newer (with Qt Multimedia and Qt Shader Tools),
 Protocol Buffers (library and `protoc`) and zlib. Add `-DOPENPRESENTER_BUNDLED_PROTOBUF=ON` to let CMake fetch and build
-Protocol Buffers for you.
+Protocol Buffers for you. With [Rust](https://rustup.rs) (`cargo` 1.88 or newer) and Qt SQL (SQLite) it can also import
+ProPresenter 22 workspaces; without them that menu item only says so (`-DOPENPRESENTER_PP22=OFF` leaves it out on purpose).
+The first build downloads the Rust crates listed in `third_party/lorojson/Cargo.lock`.
 
 ### Linux
 
@@ -80,7 +84,7 @@ Fedora:
 
 ```sh
 sudo dnf install cmake ninja-build gcc-c++ protobuf-devel protobuf-compiler zlib-devel \
-  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel
+  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel cargo
 ```
 
 Debian / Ubuntu (a release that has Qt 6.8 or newer):
@@ -88,7 +92,8 @@ Debian / Ubuntu (a release that has Qt 6.8 or newer):
 ```sh
 sudo apt install cmake ninja-build g++ libprotobuf-dev protobuf-compiler zlib1g-dev \
   qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-shadertools-dev \
-  qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtmultimedia
+  qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtmultimedia \
+  cargo libqt6sql6-sqlite
 ```
 
 Then:

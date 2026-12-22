@@ -49,6 +49,7 @@ ApplicationWindow {
         continuous: grid.continuous
         onContinuousRequested: (on) => { grid.continuous = on; Prefs.setValue("show/continuousPlaylist", on) }
         onAboutRequested: about.open()
+        onWorkspaceImportRequested: workspaceImport.open()
         showKeys: win.showKeys
         onKeyMappingsRequested: keyMappings.show()
         onNetworkSettingsRequested: settingsWindow.openTab("network")
@@ -131,6 +132,7 @@ ApplicationWindow {
     SearchWindow { id: quickSearch }
     SettingsWindow { id: settingsWindow }
     UpdateWindow {}
+    WorkspaceImportWindow { id: workspaceImport; objectName: "workspaceImport"; visible: false }
     CcliEditor { id: ccli; visible: false }
     KeyMappingsWindow { id: keyMappings; objectName: "keyMappings"; visible: false; menu: win.menuBar }
     HotKeyDialog { id: hotKeys }
