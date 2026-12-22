@@ -10,7 +10,8 @@ Item {
     property string flashing
     function addItem() { openEditor(Macros.add()) }
     function openEditor(uuid) { const w = editorComponent.createObject(root, { macroUuid: uuid }); w.show(); w.raise() }
-    readonly property var palette: ["#E5484D", "#F5A623", "#FFCC00", "#34C759", "#3CC46A", "#30B0C7", "#3D8EF7", "#5856D6", "#9B6BDF", "#FF2D55", "#8E8E93", "#3A3A3D"]
+    readonly property var palette: [["#E5484D", qsTr("Red")], ["#F5A623", qsTr("Orange")], ["#FFCC00", qsTr("Yellow")], ["#34C759", qsTr("Green")], ["#3CC46A", qsTr("Emerald")], ["#30B0C7", qsTr("Teal")],
+                                    ["#3D8EF7", qsTr("Blue")], ["#5856D6", qsTr("Indigo")], ["#9B6BDF", qsTr("Purple")], ["#FF2D55", qsTr("Pink")], ["#8E8E93", qsTr("Gray")], ["#3A3A3D", qsTr("Dark Gray")]]
     Component { id: editorComponent; MacrosEditor {} }
     Connections {
         target: Macros
@@ -26,8 +27,7 @@ Item {
         MenuItem { text: qsTr("Rename…"); onTriggered: { renameField.text = m.name; renameDialog.target = m.uuid; renameDialog.open() } }
         Menu {
             title: qsTr("Color")
-            Repeater { model: root.palette; MenuItem { text: modelData; onTriggered: Macros.setColor(m.uuid, modelData)
-                    indicator: Rectangle { x: 6; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 2; color: modelData } } }
+            Repeater { model: root.palette; MenuItem { text: modelData[1]; swatch: modelData[0]; onTriggered: Macros.setColor(m.uuid, modelData[0]) } }
         }
         Menu {
             title: qsTr("Add Action")
@@ -105,6 +105,7 @@ Item {
                 ToolTip.visible: ma.containsMouse && cell.modelData.summary.length > 0
                 ToolTip.delay: 700
                 ToolTip.text: cell.modelData.summary
+                ActionDrag { area: ma; action: ({ type: "macro", target: cell.modelData.uuid, targetName: cell.modelData.name }) }
                 MacroMenu { id: menu; m: cell.modelData }
             }
         }
@@ -133,11 +134,13 @@ Item {
                     }
                 }
                 MouseArea {
+                    id: tma
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (e) => e.button === Qt.RightButton ? tmenu.popup() : Macros.trigger(trow.modelData.uuid)
                     onDoubleClicked: root.openEditor(trow.modelData.uuid)
                 }
+                ActionDrag { area: tma; action: ({ type: "macro", target: trow.modelData.uuid, targetName: trow.modelData.name }) }
                 MacroMenu { id: tmenu; m: trow.modelData }
             }
         }

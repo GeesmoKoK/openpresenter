@@ -861,7 +861,7 @@ void LibraryOps::makeRoom(const QString &name)
 {
     if (!Prefs::instance()->value("import/overwrite").toBool()) return;
     const QString old = QDir(app()->libraryDir()).filePath(imp::safeName(name) + ".pro");
-    if (QFileInfo(old).isFile() && QFile::moveToTrash(old)) DocStore::instance()->reload(old);
+    if (QFileInfo(old).isFile() && pro::trash(old)) DocStore::instance()->reload(old);
 }
 
 QString LibraryOps::finishImport(Presentation &p, const QString &name)
@@ -1112,7 +1112,7 @@ bool LibraryOps::deleteLibrary(const QString &name)
 {
     if (app()->libraries().size() <= 1) return false;
     const QString dir = app()->libraryDir(name);
-    if (!QFile::moveToTrash(dir)) return false; // never delete permanently: the caller shows the error
+    if (!pro::trash(dir)) return false; // never delete permanently: the caller shows the error
     if (app()->currentLibrary() == name) app()->setCurrentLibrary(app()->libraries().value(0));
     emit app()->librariesChanged();
     return true;

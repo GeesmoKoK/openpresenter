@@ -28,7 +28,9 @@ public:
     Q_INVOKABLE static QString describe(const QVariantMap &m);
     Q_INVOKABLE static QVariantList actionTypes();          // palette: [{type, name, category}]
     Q_INVOKABLE static QVariantList midiDevices();
-    Q_INVOKABLE void addToSlide(const QString &path, int cue, const QString &type);   // Action Palette
+    Q_INVOKABLE void addToSlide(const QString &path, int cue, const QVariantMap &action);
+    // the action with that uuid, or the first that reads the same (another slide of a selection)
+    Q_INVOKABLE void removeFromSlide(const QString &path, int cue, const QVariantMap &action);
     Q_INVOKABLE static QVariantMap newAction(const QString &type);
 
     Q_INVOKABLE void runMap(const QVariantMap &m) { run(fromMap(m)); }

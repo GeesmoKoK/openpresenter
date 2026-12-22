@@ -87,9 +87,16 @@ Rectangle {
             select(r < slides.count ? [r] : [], r < slides.count ? r : -1)
         }
     }
-    function openActions(cue) { slideActions.path = root.path; slideActions.cue = cue; slideActions.show(); slideActions.raise() }
-    // Action Palette: the new action still needs its target, so its editor opens
-    function addAction(type, cue) { if (cue === undefined) cue = currentCue; if (cue < 0) return; Actions.addToSlide(root.path, cue, type); openActions(cue) }
+    function openActions(cue) { slideActions.open(root.path, cue) }
+    // Slide menu, Action Palette, drops from Show Controls: a new action on the slides a command on this cue is for.
+    // values: what it is about ({target, targetName…}); without them, or with form, its editor opens
+    function addAction(type, cue, values, form) {
+        if (cue === undefined) cue = currentCue
+        if (cue < 0 || !Actions.actionTypes().some(t => t.type === type)) return
+        const cues = targets(cue)
+        slideOp(() => { cues.forEach(c => Actions.addToSlide(root.path, c, Object.assign(Actions.newAction(type), values || {}))) })
+        if (!values || form) slideActions.open(root.path, cue, cues, Actions.slideActions(root.path, cue).length - 1)
+    }
     function openMenu(cue) { ctx.cue = cue; ctx.popup() }
     function section() { return feeding ? view.item.itemAtIndex(App.selectedItem) : view.item }
     function showRow(row) { if (feeding && !section()) view.item.positionViewAtIndex(App.selectedItem, ListView.Beginning); const s = section(); if (s && s.titled) s.showRow(row) }
@@ -97,7 +104,7 @@ Rectangle {
     readonly property var groupChoices: {
         if (slides.count < 0) return undefined
         const global = Prefs.groups, names = global.map(g => g.name.toLowerCase())
-        return global.concat(slides.groups.filter(g => names.indexOf(g.name.toLowerCase()) < 0))
+        return global.concat(slides.groups.filter(g => g.name && names.indexOf(g.name.toLowerCase()) < 0))
     }
     // Other…: a new name is also saved in Settings ▸ Groups for later use, like ProPresenter does
     function assignOtherGroup(cue, name) {
@@ -118,6 +125,14 @@ Rectangle {
     }
 
     SlidesModel { id: slides; path: root.path; itemArrangement: root.arrangementOf(root.item) }
+    Connections {   // media dropped between slides
+        target: MediaPlaylists
+        function onSlidesAdded(path, cues) {
+            if (path !== root.path) return
+            const r = cues.map(c => slides.rowOfCue(c)).filter(x => x >= 0)
+            if (r.length) root.select(r, r[0])
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -197,6 +212,7 @@ Rectangle {
     Menu {
         id: ctx
         property int cue: -1
+        readonly property var actions: { if (slides.count < 0 || cue < 0) return []; return Actions.slideActions(root.path, cue) }
         MenuItem { text: qsTr("Edit Slide"); onTriggered: root.editSlide(ctx.cue) }
         MenuItem { text: qsTr("Quick Edit…"); onTriggered: quickEdit.edit(root.path, ctx.cue) }
         MenuSeparator {}
@@ -245,6 +261,25 @@ Rectangle {
                                    onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => Themes.apply(root.path, c, oneTheme.modelData.path, index, false)) }) }
                     }
                 }
+            }
+        }
+        AddActionMenu { onPicked: (type, values, form) => root.addAction(type, ctx.cue, values, form) }
+        Menu {
+            title: qsTr("Edit Action")
+            enabled: ctx.actions.length > 0
+            Repeater {
+                model: ctx.actions
+                MenuItem { required property var modelData; required property int index; text: Actions.describe(modelData).replace(/&/g, "&&")
+                           onTriggered: slideActions.open(root.path, ctx.cue, root.targets(ctx.cue), index) }
+            }
+        }
+        Menu {
+            title: qsTr("Remove Action")
+            enabled: ctx.actions.length > 0
+            Repeater {   // Remove All (null) is one of its rows: rows made later would go under a fixed item
+                model: ctx.actions.concat([null])
+                MenuItem { required property var modelData; text: modelData ? Actions.describe(modelData).replace(/&/g, "&&") : qsTr("Remove All")
+                           onTriggered: { const a = modelData; root.slideOp(() => { root.targets(ctx.cue).forEach(c => a ? Actions.removeFromSlide(root.path, c, a) : Actions.setSlideActions(root.path, c, [])) }) } }
             }
         }
         MenuItem { text: qsTr("Hot Key…"); onTriggered: hotKeys.ask(qsTr("Slide %1").arg(slides.rowOfCue(ctx.cue) + 1), slides.ownHotKey(ctx.cue), (k) => root.slideOp(() => { SlideOps.setHotKey(root.path, ctx.cue, k) })) }

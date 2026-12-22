@@ -35,7 +35,12 @@ Item {
                     StageView { anchors.fill: parent; anchors.margins: 2; layout: modelData.uuid }
                 }
                 Text { x: 3; y: parent.height - 17; width: parent.width - 6; text: modelData.name; color: parent.live ? Theme.text : Theme.textDim; font.pixelSize: Theme.tiny; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
-                MouseArea { anchors.fill: parent; onClicked: Screens.setStageLayout(root.screenSel, modelData.uuid) }
+                MouseArea { id: ma; anchors.fill: parent; onClicked: Screens.setStageLayout(root.screenSel, modelData.uuid) }
+                ActionDrag {
+                    area: ma
+                    action: root.screenSel === "" ? undefined : ({ type: "stageLayout", assignments: [{ screen: { target: root.screenSel, targetName: (root.stageScreens.find(s => s.uuid === root.screenSel) || {}).name || "" },
+                                                                    layout: { target: modelData.uuid, targetName: modelData.name } }] })
+                }
             }
         }
         Text { text: qsTr("Stage Message"); color: Theme.textDim; font.pixelSize: Theme.small }

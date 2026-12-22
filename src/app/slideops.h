@@ -3,6 +3,7 @@
 #include <QQmlEngine>
 #include <QColor>
 #include <QVariantMap>
+#include "cue.pb.h"
 
 // Slide-level edits on a document (add, duplicate, delete, group, enable). Saves after each edit.
 class SlideOps : public QObject {
@@ -24,6 +25,9 @@ public:
     Q_INVOKABLE void setEnabled(const QString &path, int cue, bool on);
     Q_INVOKABLE void copyText(const QString &path, const QVariantList &cues);
     Q_INVOKABLE void setText(const QString &path, int cue, const QString &text);
+    // a copy of the cue with its own ids, next to refCue (in its group) or, with -1, at the end; the new cue
+    static int insertCue(const QString &path, rv::data::Cue cue, int refCue, bool before = false);
+    static rv::data::Cue mediaCue(const rv::data::Action &media);   // an empty slide with that media
     // slide clipboard of Show mode; cut = copySlides + deleteSlides
     Q_INVOKABLE void copySlides(const QString &path, const QVariantList &cues);
     Q_INVOKABLE bool canPaste() const;

@@ -60,7 +60,7 @@ Item {
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 2; anchors.rightMargin: 4
                         ShowControlsCheck { checked: modelData.enabled; onToggled: { root.current = index; root.set("enabled", checked) } }
-                        Text { Layout.fillWidth: true; text: Actions.describe(modelData); color: modelData.enabled ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                        Text { Layout.fillWidth: true; text: Actions.describe(modelData); textFormat: Text.PlainText; color: modelData.enabled ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.small; elide: Text.ElideRight }
                         Text { visible: modelData.delay > 0; text: modelData.delay + "s"; color: Theme.textDim; font.pixelSize: Theme.tiny }
                     }
                     MouseArea { anchors.fill: parent; anchors.leftMargin: 28; onClicked: root.current = index }

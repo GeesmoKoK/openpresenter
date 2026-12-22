@@ -224,7 +224,10 @@ as one undo step.
   clear (eraser/X), prop (layers), message (bubble), stage (monitor), look (eye/target),
   MIDI/communication (plug), mask, slide destination (stage), capture (record dot) [INF].
 - Go To Next timer: small clock + seconds at the bottom-right; loop-to-first indicator arrow [KB/INF].
-- Media-only cues (media dragged between slides) render as media thumbnails without text [KB].
+- Media-only cues (media dragged between slides) render as media thumbnails without text [KB]. OpenPresenter saves them as an
+  empty slide with a Foreground media action; every slide with a picture or video shows it in its thumbnail.
+- A macro's icon takes the macro's colour [KB, "Volunteer Operator's Guide" video]; its own glyph, one icon per macro and the
+  black or white backing are OpenPresenter's choice.
 
 **Slide view footer** (left → right) [KB/INF]: "+" (new slide / add cue menu), global **slide
 transition** button (orange icon + name/duration), global **media transition** button (purple icon;
@@ -233,8 +236,9 @@ slides (OpenPresenter), view-mode buttons, "…", size slider.
 
 **Slide context menu** (right-click) [KB/INF]:
 Edit Slide; Cut / Copy / Paste / Duplicate / Delete; Group ▸ (existing groups, Other…, New Group);
-Label ▸ (labels list, Edit Labels…); Add Action ▸ (see §4.17 list) [KB]; Edit Action ▸ / Remove
-Action(s) ▸ [KB]; Theme ▸ (apply theme slide to selection) [KB]; Transition… (slide-level) [KB];
+Label ▸ (labels list, Edit Labels…); Add Action ▸ (category ▸ type ▸ which macro, prop, timer…; types that
+need a form open the action editor) [KB; the grouping is INF]; Edit Action ▸ / Remove Action ▸ (the slide's
+actions, Remove All) [KB], all on the whole selection; Theme ▸ (apply theme slide to selection) [KB]; Transition… (slide-level) [KB];
 Go to Next Timer… [KB]; Hot Key ▸ [INF]; Enable / Disable Slide [KB]; Copy Text; Quick Edit…
 [KB]; Inspector (for media cues) [KB].
 
@@ -242,9 +246,12 @@ Go to Next Timer… [KB]; Hot Key ▸ [INF]; Enable / Disable Slide [KB]; Copy T
 it never triggers the slide; closing it saves (one undo step) and updates the outputs if the slide is live.
 Keys typed there do not reach the Show mode shortcuts.
 
-Drag & drop onto the slide view: media file / media cue → creates a media action on the slide (drop
-on slide) or a standalone media cue (drop between slides) [KB]; macro, prop, timer, message, look,
-stage layout, audio, media playlist, audio playlist → adds that action [KB].
+Drag & drop onto the slide view: a file dropped on a slide becomes its Background; dropped between slides, or on
+the empty area, it becomes a slide of its own as Foreground [KB "Backgrounds and Foregrounds", known from search
+results only]. A Media Bin cue keeps its own layer on a slide and becomes Foreground between slides; several files
+make one slide each, also when dropped on a slide (OpenPresenter). A macro dropped on a slide adds its action with
+the target set [KB]; the same for prop, timer, message and stage layout is a reading of that [INF]. Dropped on a selected slide
+they go to the whole selection. Not done: look, audio, media playlist and audio playlist drags.
 
 ### 1.6 Right column: Preview, Clear, Transport
 
@@ -1179,7 +1186,7 @@ Text tab ▸ Linked Text sources (also Shape ▸ Fill sources where relevant):
 
 ### 4.17 Actions (cues) — complete list [PROTO ActionType + KB]
 
-Added via right-click ▸ Add Action ▸, Action Palette drag, or drag of the object itself. Every action
+Added via right-click ▸ Add Action ▸, Action Palette drag, or drag of the object itself (§1.5). Every action
 has: name, enabled flag, delay time, duration, label [PROTO]. Action editor pop-overs point at the
 slide with an arrow [KB].
 

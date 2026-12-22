@@ -40,6 +40,7 @@ Item {
                     Text { Layout.maximumWidth: 120; text: row.modelData.text; color: Theme.textDisabled; font.pixelSize: Theme.tiny; elide: Text.ElideRight }
                 }
                 MouseArea {
+                    id: ma
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (e) => {
@@ -49,6 +50,7 @@ Item {
                     }
                     onDoubleClicked: Messages.toggle(row.modelData.uuid)
                 }
+                ActionDrag { area: ma; action: ({ type: "message", target: row.modelData.uuid, targetName: row.modelData.title }) }
                 Menu {
                     id: ctx
                     MenuItem { text: row.modelData.active ? qsTr("Hide") : qsTr("Show"); onTriggered: Messages.toggle(row.modelData.uuid) }

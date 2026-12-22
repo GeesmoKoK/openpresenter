@@ -107,15 +107,15 @@ class TestE2E : public QObject {
                     if (!hit) return false
                     if (step === path.length - 1) { hit.triggered(); return true }
                     menu = hit.subMenu
+                    menu.aboutToShow()   // some submenus are filled when they open
                 }
             }
             return false })(%1, [%2]))").arg(cue).arg(want)).toBool();
     }
 
-    void drop(QQuickItem *on, QMimeData *mime)
+    void drop(QPointF scene, QMimeData *mime)
     {
-        QVERIFY(on);
-        const QPoint at = on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint();
+        const QPoint at = scene.toPoint();
         QDragEnterEvent enter(at, Qt::CopyAction, mime, Qt::LeftButton, {});
         QCoreApplication::sendEvent(win, &enter);
         QDragMoveEvent move(at, Qt::CopyAction, mime, Qt::LeftButton, {});
@@ -123,6 +123,24 @@ class TestE2E : public QObject {
         QDropEvent ev(at, Qt::CopyAction, mime, Qt::LeftButton, {});
         QCoreApplication::sendEvent(win, &ev);
     }
+    void drop(QQuickItem *on, QMimeData *mime) { QVERIFY(on); drop(on->mapToScene(QPointF(on->width() / 2, on->height() / 2)), mime); }
+    static QPointF edge(QQuickItem *i, double side) { return i->mapToScene(QPointF(side < 0 ? 5 : i->width() - 5, i->height() / 2)); }
+    // what the tile of Show Controls with this action would drag
+    QString payload(const QString &type, const QString &name, QQuickItem *from = nullptr)
+    {
+        if (!from) from = item("showControls");
+        const QString p = from->property("payload").toString();
+        if (p.contains("\"" + type + "\"") && p.contains("\"" + name + "\"")) return p;
+        for (QQuickItem *c : from->childItems()) if (const QString r = payload(type, name, c); !r.isEmpty()) return r;
+        return {};
+    }
+    QStringList described(const QString &f, int cue)
+    {
+        QStringList out;
+        for (const QVariant &a : Actions::instance()->slideActions(f, cue)) out << Actions::describe(a.toMap());
+        return out;
+    }
+    int cueOf(const QString &f, int row) { return pro::slidesInOrder(*DocStore::instance()->get(f), "-")[row].cueIndex; }
 
 private slots:
     void initTestCase()
@@ -1675,6 +1693,376 @@ private slots:
         app->setSelectedPath(lib("Amazing Grace"));
         QVERIFY(QFile::remove(f));
         app->refreshLibrary();
+    }
+
+    void showControlsDropOnSlides()
+    {
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        select("Amazing Grace");
+        for (int i = 0; i < DocStore::instance()->get(f)->cues_size(); ++i) Actions::instance()->setSlideActions(f, i, {});   // left by earlier tests
+        js("EditorOps.path = ''; EditorOps.path = App.selectedPath");
+        const QString macro = js("Macros.add('Lights & Fog')").toString();
+        js("Props.add('Bug'); Timers.add('Sermon Time'); Messages.add('Nursery Call')");
+        const QString layout = js("StageLayouts.layouts[0].name").toString();
+        for (const char *t : {"stage", "timers", "messages", "props", "macros"}) { js(QString("Actions.showTab('%1')").arg(t)); QTest::qWait(30); }
+        int ran = 0;
+        const auto watch = connect(Macros::instance(), &Macros::triggered, this, [&] { ++ran; });
+        const QList<QStringList> all = {{"macro", "Lights & Fog", "Macro: Lights & Fog"}, {"prop", "Bug", "Prop: Bug"}, {"timer", "Sermon Time", "Timer: Start Sermon Time"},
+                                        {"message", "Nursery Call", "Message: Nursery Call"}, {"stageLayout", layout, "Stage Layout"}};
+        for (const char *mode : {"grid", "easy", "table"}) {
+            js(QString("grid.viewMode = '%1'").arg(mode));
+            js("grid.select([], -1)");
+            const int cue = cueOf(f, 1);
+            for (const auto &a : all) {
+                QString p;
+                QTRY_VERIFY2(!(p = payload(a[0], a[1])).isEmpty(), qPrintable(a[0]));
+                QMimeData m;
+                m.setData("application/x-openpresenter-target", p.toUtf8());
+                if (qstrcmp(mode, "table")) drop(tile(1), &m);
+                else { QTRY_VERIFY(item("slideTable") && item("tableRow", item("slideTable"))); QQuickItem *t = nullptr; QMetaObject::invokeMethod(item("slideTable"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, 1)); drop(t, &m); }
+                QCOMPARE(described(f, cue), QStringList{a[2]});
+                const QVariantMap made = Actions::instance()->slideActions(f, cue)[0].toMap();
+                if (a[0] == "stageLayout") QCOMPARE(made["assignments"].toList()[0].toMap()["layout"].toMap()["targetName"].toString(), layout);
+                else QVERIFY(!made["target"].toString().isEmpty());
+                QVERIFY(!win->findChild<QQuickWindow *>("slideActions")->isVisible());
+                js("EditorOps.undo()");   // one step
+                QCOMPARE(described(f, cue), QStringList());
+            }
+        }
+        js("grid.viewMode = 'grid'");
+        // on a selected slide it is for all of them, elsewhere for that one
+        QMimeData m;
+        m.setData("application/x-openpresenter-target", payload("macro", "Lights & Fog").toUtf8());
+        QVERIFY(tile(3));
+        js("grid.select([0, 2], 0)");
+        drop(tile(2), &m);
+        QCOMPARE(described(f, cueOf(f, 0)).size(), 1);
+        QCOMPARE(described(f, cueOf(f, 1)).size(), 0);
+        QCOMPARE(described(f, cueOf(f, 2)).size(), 1);
+        QVERIFY(Actions::instance()->slideActions(f, cueOf(f, 0))[0].toMap()["uuid"] != Actions::instance()->slideActions(f, cueOf(f, 2))[0].toMap()["uuid"]);
+        js("EditorOps.undo()");
+        QCOMPARE(described(f, cueOf(f, 0)).size() + described(f, cueOf(f, 2)).size(), 0);
+        // the empty area takes media only
+        QMimeData again;
+        again.setData("application/x-openpresenter-target", payload("macro", "Lights & Fog").toUtf8());
+        const int cues = DocStore::instance()->get(f)->cues_size();
+        drop(item("slideDrops")->mapToScene(QPointF(item("slideDrops")->width() / 2, item("slideDrops")->height() - 4)), &again);
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), cues);
+        QCOMPARE(ran, 0);
+
+        // the gesture starts a drag in any direction, a plain click still triggers. Where it ends is up to the platform: offscreen
+        // refuses every drag, and Wayland one without a real press, so the drops above are sent to the window.
+        js("Actions.showTab('macros')");
+        std::function<QQuickItem *(QQuickItem *)> source = [&](QQuickItem *i) -> QQuickItem * {
+            if (i->isVisible() && i->property("payload").toString().contains(macro)) return i;
+            for (auto *c : i->childItems()) if (auto *r = source(c)) return r;
+            return nullptr;
+        };
+        QQuickItem *from = nullptr;
+        QTRY_VERIFY((from = source(item("showControls"))));
+        QTest::qWait(50);
+        click(from->parentItem());
+        QCOMPARE(ran, 1);
+        if (QGuiApplication::platformName() == "offscreen") {
+            const QPoint a = from->parentItem()->mapToScene(QPointF(40, 40)).toPoint();
+            for (const QPoint d : {QPoint(-4, 0), QPoint(-1, -4), QPoint(-1, 4)}) {
+                bool dragged = false;
+                QTest::mousePress(win, Qt::LeftButton, {}, a);
+                for (int i = 1; i <= 10; ++i) { QTest::mouseMove(win, a + d * i); dragged |= from->property("dragging").toBool(); }
+                QTest::mouseRelease(win, Qt::LeftButton, {}, a + d * 10);
+                QVERIFY(dragged);
+            }
+            QCOMPARE(ran, 1);
+        }
+        QTRY_VERIFY((from = source(item("showControls"))));
+        click(from->parentItem());
+        QCOMPARE(ran, 2);
+        disconnect(watch);
+        js("Macros.remove('" + macro + "'); Props.allProps.filter(p => p.name === 'Bug').forEach(p => Props.remove(p.uuid)); Timers.remove(Timers.uuidByName('Sermon Time')); Messages.list.filter(m => m.title === 'Nursery Call').forEach(m => Messages.remove(m.uuid))");
+    }
+
+    void mediaDropsMakeSlides()
+    {
+        auto *bin = MediaPlaylists::instance();
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        select("Amazing Grace");
+        for (int i = 0; i < DocStore::instance()->get(f)->cues_size(); ++i) Actions::instance()->setSlideActions(f, i, {});   // left by earlier tests
+        js("EditorOps.path = ''; EditorOps.path = App.selectedPath");
+        bin->setCurrent(bin->createPlaylist("Slides"));
+        bin->addFiles({QUrl::fromLocalFile(tmp->filePath("root/Media/red.png"))});
+        QTRY_COMPARE(bin->items().size(), 1);
+        const auto *doc = DocStore::instance()->get(f);
+        const int n = doc->cues_size();
+        const QByteArray before = QByteArray::fromStdString(doc->SerializeAsString());
+        auto order = [&] { QStringList out; const auto *p = DocStore::instance()->get(f); for (const auto &r : pro::slidesInOrder(*p, "-")) out << pro::uuid(p->cues(r.cueIndex).uuid()); return out; };
+        const QStringList slides = order();
+        auto isMedia = [&](int row, const QString &name, bool foreground) {
+            const int cue = cueOf(f, row);
+            const QVariantMap m = bin->slideMedia(f, cue);
+            return m["name"] == name && m["foreground"].toBool() == foreground && pro::slideOf(DocStore::instance()->get(f)->cues(cue)) != nullptr;
+        };
+        QMimeData cue;
+        cue.setData("application/x-openpresenter-media", "0");
+        // over the gap a line shows where it goes
+        const QPoint gap = edge(tile(1), -1).toPoint();
+        QDragEnterEvent enter(gap, Qt::CopyAction, &cue, Qt::LeftButton, {});
+        QCoreApplication::sendEvent(win, &enter);
+        QTRY_VERIFY(item("dropMark") && js("grid.section()").isValid());
+        QQuickItem *mark = item("dropMark", item("slideDrops"));
+        QVERIFY(mark && mark->isVisible());
+        QCOMPARE(mark->width(), 4.0);
+        shot(win, "dropline");
+        QDragLeaveEvent leave;
+        QCoreApplication::sendEvent(win, &leave);
+        QVERIFY(!mark->isVisible());
+        // before a slide
+        drop(edge(tile(1), -1), &cue);
+        QCOMPARE(order().size(), n + 1);
+        QVERIFY(isMedia(1, "red", true));
+        QCOMPARE(order()[0], slides[0]);
+        QCOMPARE(order()[2], slides[1]);
+        QCOMPARE(rows(), QVariantList({1}));
+        shot(win, "mediaslide");
+        js("EditorOps.undo()");
+        QCOMPARE(order(), slides);
+        QVERIFY(QByteArray::fromStdString(DocStore::instance()->get(f)->SerializeAsString()) == before);
+        // after the last slide of a group, in that group
+        drop(edge(tile(0), 1), &cue);
+        QVERIFY(isMedia(1, "red", true));
+        click(tile(1));
+        QVERIFY(app->mediaSource().endsWith("red.png"));
+        js("EditorOps.undo()");
+        // the empty area: at the end
+        QQuickItem *area = item("slideDrops");
+        drop(area->mapToScene(QPointF(area->width() / 2, area->height() - 4)), &cue);
+        QCOMPARE(order().size(), n + 1);
+        QVERIFY(isMedia(n, "red", true));
+        js("EditorOps.undo()");
+        // files are imported first; several make several slides, wherever they are dropped
+        QImage pic(32, 18, QImage::Format_RGB32);
+        pic.fill(Qt::green);
+        QDir().mkpath(tmp->filePath("outside"));
+        const QString g1 = tmp->filePath("outside/green 1.png"), g2 = tmp->filePath("outside/green 2.png"), txt = tmp->filePath("outside/notes.txt");
+        QVERIFY(pic.save(g1));
+        pic.fill(Qt::yellow);
+        QVERIFY(pic.save(g2));
+        QFile t(txt);
+        QVERIFY(t.open(QIODevice::WriteOnly) && t.write("x") == 1);
+        t.close();
+        QMimeData files;
+        files.setUrls({QUrl::fromLocalFile(g1), QUrl::fromLocalFile(txt), QUrl::fromLocalFile(g2)});
+        drop(edge(tile(2), -1), &files);
+        QTRY_COMPARE(order().size(), n + 2);
+        QVERIFY(isMedia(2, "green 1", true) && isMedia(3, "green 2", true));
+        QCOMPARE(order()[4], slides[2]);
+        QCOMPARE(bin->slideMedia(f, cueOf(f, 2))["file"].toString(), tmp->filePath("root/Media/green 1.png"));
+        QCOMPARE(rows(), QVariantList({2, 3}));
+        js("EditorOps.undo()");
+        QCOMPARE(order(), slides);
+        // one file on a slide: its background
+        QMimeData one;
+        one.setUrls({QUrl::fromLocalFile(g1)});
+        drop(tile(1), &one);
+        QTRY_VERIFY(isMedia(1, "green 1", false));
+        QCOMPARE(order(), slides);
+        js("EditorOps.undo()");
+        QVERIFY(bin->slideMedia(f, cueOf(f, 1)).isEmpty());
+        // nothing else gets in
+        for (const QUrl &u : {QUrl("https://example.com/a.png"), QUrl::fromLocalFile(txt), QUrl::fromLocalFile(tmp->filePath("outside")), QUrl::fromLocalFile(tmp->filePath("none.png"))}) {
+            QMimeData bad;
+            bad.setUrls({u});
+            drop(edge(tile(1), -1), &bad);
+            drop(tile(1), &bad);
+        }
+        QTest::qWait(100);
+        QCOMPARE(bin->importing(), 0);
+        QVERIFY(QByteArray::fromStdString(DocStore::instance()->get(f)->SerializeAsString()) == before);
+
+        // table view: between two rows
+        js("grid.viewMode = 'table'");
+        auto row = [&](int i) { QQuickItem *r = nullptr; QMetaObject::invokeMethod(item("slideTable"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, i)); return r; };
+        QTRY_VERIFY(item("slideTable") && row(1));
+        drop(row(1)->mapToScene(QPointF(200, 4)), &cue);
+        QVERIFY(isMedia(1, "red", true));
+        js("EditorOps.undo(); grid.viewMode = 'grid'");
+
+        // in a playlist, with a group that repeats: the new slide belongs to the group, so it comes twice
+        const QString pl = app->createPlaylist("Drops"), g0 = pro::uuid(DocStore::instance()->get(f)->cue_groups(0).group().uuid());
+        const int half = DocStore::instance()->get(f)->cue_groups(0).cue_identifiers_size();
+        const QString arr = js("LibraryOps.newArrangement('" + f + "', 'Double', false)").toString();
+        js(QString("LibraryOps.setArrangementGroups('%1','%2',['%3','%3'])").arg(f, arr, g0));
+        useMaster(f);
+        app->setCurrentPlaylist(pl);
+        app->addToPlaylist(lib("It Is Well"));
+        app->addToPlaylist(f);
+        app->setPlaylistItemArrangement(1, arr);
+        app->setSelectedItem(1);
+        QTRY_VERIFY(item("playlistFeed") && item("playlistFeed")->isVisible());
+        QTRY_COMPARE(item("slideGrid") ? item("slideGrid")->property("count").toInt() : 0, 2 * half);
+        QTRY_VERIFY(tile(0));
+        QTest::qWait(100);
+        drop(edge(tile(0), 1), &cue);
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), 2 * half + 2);
+        const auto refs = pro::slidesInOrder(*DocStore::instance()->get(f), arr);
+        QCOMPARE(refs[1].cueIndex, refs[half + 2].cueIndex);
+        QCOMPARE(refs[1].cueIndex, n);   // added at the end of the file: the index of a slide on air does not move
+        // the space under the last item belongs to it
+        QTRY_VERIFY(item("slideDrops") && item("slideDrops")->property("lastInFeed").toBool());
+        QQuickItem *feed = item("playlistFeed");
+        drop(feed->mapToScene(QPointF(feed->width() / 2, feed->height() - 6)), &cue);
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), 2 * half + 4);
+        js("EditorOps.undo(); EditorOps.undo()");
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), 2 * half);
+        app->setCurrentPlaylist({});
+        js("LibraryOps.deleteArrangement('" + f + "', '" + arr + "')");
+        useMaster(f);
+        app->clearAll();
+    }
+
+    void slideMenuActions()
+    {
+        const QString f = lib("Holy Holy Holy");
+        useMaster(f);
+        select("Holy Holy Holy");
+        for (int i = 0; i < DocStore::instance()->get(f)->cues_size(); ++i) Actions::instance()->setSlideActions(f, i, {});   // left by earlier tests
+        js("EditorOps.path = ''; EditorOps.path = App.selectedPath");
+        const QString macro = js("Macros.add('Lights & Fog')").toString();
+        js("Timers.add('Sermon Time')");
+        const int a = cueOf(f, 0), b = cueOf(f, 1), c = cueOf(f, 2);
+        auto *w = win->findChild<QQuickWindow *>("slideActions");
+        w->close();
+        QVERIFY(tile(2));
+        js("grid.select([0, 1], 0)");
+        QVERIFY(slideMenu(a, {"Add Action", "Control", "Macro", "Lights && Fog"}));
+        QCOMPARE(described(f, a), QStringList{"Macro: Lights & Fog"});
+        QCOMPARE(described(f, b), QStringList{"Macro: Lights & Fog"});
+        QCOMPARE(described(f, c), QStringList());
+        QVERIFY(!w->isVisible());
+        js("EditorOps.undo()");
+        QCOMPARE(described(f, a) + described(f, b), QStringList());
+        js("EditorOps.redo()");
+        QVERIFY(slideMenu(a, {"Add Action", "Control", "Timer", "Sermon Time"}));
+        QVERIFY(slideMenu(a, {"Add Action", "Layers", "Clear", "Audio"}));
+        QVERIFY(slideMenu(a, {"Add Action", "Screens", "Audience Look", js("Screens.looks[0].name").toString()}));
+        QVERIFY(slideMenu(a, {"Add Action", "Screens", "Stage Layout", js("StageLayouts.layouts[1].name").toString()}));
+        QCOMPARE(described(f, b).size(), 5);
+        QCOMPARE(Actions::instance()->slideActions(f, b)[4].toMap()["assignments"].toList()[0].toMap()["layout"].toMap()["targetName"].toString(), js("StageLayouts.layouts[1].name").toString());
+        // a slide outside the selection is on its own
+        QVERIFY(slideMenu(c, {"Add Action", "Layers", "Clear", "Slide"}));
+        QCOMPARE(described(f, c), QStringList{"Clear: Slide"});
+        QCOMPARE(described(f, b).size(), 5);
+        // remove one, then all; each is one step
+        js("grid.select([0, 1], 0)");
+        QCOMPARE(js(QString(R"((() => { const o = grid.resources.find(o => o.hasOwnProperty('cue') && o.popup); o.cue = %1
+            for (let i = 0; i < o.count; ++i) { const m = o.itemAt(i); if (m && m.text === 'Remove Action') return Array.from({ length: m.subMenu.count }, (_, k) => m.subMenu.itemAt(k).text) } })())").arg(a)).toStringList(),
+                 QStringList({"Macro: Lights && Fog", "Timer: Start Sermon Time", "Clear: Audio", described(f, a)[3], described(f, a)[4], "Remove All"}));
+        QVERIFY(slideMenu(a, {"Remove Action", "Timer: Start Sermon Time"}));
+        QCOMPARE(described(f, a).size(), 4);
+        QCOMPARE(described(f, a), described(f, b));
+        QVERIFY(!described(f, a).contains("Timer: Start Sermon Time"));
+        // Edit Action: the editor opens on it, and the edit is for the selection
+        QVERIFY(slideMenu(a, {"Edit Action", "Clear: Audio"}));
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *editor = nullptr;
+        for (QObject *o : w->findChildren<QObject *>()) if (o->property("act").isValid() && o->metaObject()->indexOfMethod("edited(QVariant)") >= 0) editor = o;
+        QVERIFY(editor);
+        QCOMPARE(editor->property("current").toInt(), 1);
+        QMetaObject::invokeMethod(editor, "set", Q_ARG(QVariant, "layer"), Q_ARG(QVariant, 7));
+        QCOMPARE(described(f, a)[1], QString("Clear: Messages"));
+        QCOMPARE(described(f, b)[1], QString("Clear: Messages"));
+        js("EditorOps.undo()");
+        QCOMPARE(described(f, a)[1], QString("Clear: Audio"));
+        QCOMPARE(described(f, b)[1], QString("Clear: Audio"));
+        w->close();
+        // a type without a list of targets: its form
+        js("grid.select([0, 1], 0)");
+        QVERIFY(slideMenu(a, {"Add Action", "Media", "Audio…"}));
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QCOMPARE(described(f, b).size(), 5);
+        QCOMPARE(editor->property("current").toInt(), 4);
+        w->close();
+        js("grid.select([0, 1], 0)");
+        QVERIFY(slideMenu(a, {"Remove Action", "Remove All"}));
+        QCOMPARE(described(f, a) + described(f, b), QStringList());
+        QCOMPARE(described(f, c).size(), 1);
+        js("EditorOps.undo()");
+        QCOMPARE(described(f, b).size(), 5);
+        js("EditorOps.redo()");
+        QVERIFY(slideMenu(c, {"Remove Action", "Remove All"}));
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+
+        // with the keyboard, as shown: the levels are built on the way
+        clickWith(tile(0), {}, Qt::RightButton);
+        QObject *menu = nullptr;
+        QTRY_VERIFY((menu = js("grid.resources.find(o => o.hasOwnProperty('cue') && o.popup && o.opened) || null").value<QObject *>()));
+        auto type = [&](const QString &text) {   // down to the item with this text, then into it
+            for (int i = 0; i < 60; ++i) {
+                auto *it = menu->property("currentIndex").toInt() < 0 ? nullptr : [&] { QQuickItem *r = nullptr; QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, menu->property("currentIndex").toInt())); return r; }();
+                if (it && it->property("text").toString() == text) {
+                    menu = it->property("subMenu").value<QObject *>();
+                    key(Qt::Key_Return);
+                    return menu ? QTest::qWaitFor([&] { return menu->property("opened").toBool(); }, 2000) : true;
+                }
+                key(Qt::Key_Down);
+            }
+            return false;
+        };
+        QVERIFY(type("Add Action") && type("Control") && type("Macro"));
+        shot(win, "addaction");
+        QTRY_COMPARE(menu->property("currentIndex").toInt(), 0);
+        while (js("Macros.allMacros.length").toInt() > 1 && menu->property("currentIndex").toInt() < js("Macros.allMacros.findIndex(m => m.uuid === '" + macro + "')").toInt()) key(Qt::Key_Down);
+        key(Qt::Key_Return);
+        QTRY_COMPARE(described(f, a), QStringList{"Macro: Lights & Fog"});
+        js("EditorOps.undo()");
+        js("Macros.remove('" + macro + "'); Timers.remove(Timers.uuidByName('Sermon Time'))");
+    }
+
+    void macroIconsShowTheMacro()
+    {
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        select("Amazing Grace");
+        const QString one = js("Macros.add('One')").toString(), two = js("Macros.add('Two')").toString();
+        js("Macros.setColor('" + one + "', '#ff0000'); Macros.setColor('" + two + "', '#ffff00'); Macros.setIcon('" + two + "', Macros.iconNames.indexOf('LetterB'))");
+        const int cue = cueOf(f, 0);
+        auto action = [](const QString &id) { QVariantMap m = Actions::newAction("macro"); m["target"] = id; return m; };
+        Actions::instance()->setSlideActions(f, cue, {action(one), action(two), action(one), Actions::newAction("clear")});
+        QTRY_COMPARE(tile(0)->property("actions").toList().size(), 3);   // one per macro
+        auto icons = [&] {
+            QList<QQuickItem *> out;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *i) { if (i->objectName() == "macroIcon") out << i; for (auto *c : i->childItems()) walk(c); };
+            walk(tile(0));
+            return out;
+        };
+        QTRY_COMPARE(icons().size(), 2);
+        QCOMPARE(icons()[0]->property("tint").value<QColor>(), QColor("#ff0000"));
+        QCOMPARE(icons()[1]->property("tint").value<QColor>(), QColor("#ffff00"));
+        QCOMPARE(icons()[1]->property("color").value<QColor>(), QColor("black"));
+        QCOMPARE(icons()[1]->childItems()[0]->property("text").toString(), QString("B"));
+        const QImage pic = grabOf(icons()[1]);
+        int yellow = 0;
+        for (int y = 0; y < pic.height(); ++y) for (int x = 0; x < pic.width(); ++x) yellow += pic.pixelColor(x, y).red() > 180 && pic.pixelColor(x, y).green() > 180 && pic.pixelColor(x, y).blue() < 80;
+        QVERIFY2(yellow > 5, qPrintable(QString::number(yellow)));
+        shot(win, "macroicons");
+        // it follows the macro, also with Slides by Group
+        for (const char *grouped : {"false", "true"}) {
+            js(QString("grid.setOpt('grid', 'byGroup', %1)").arg(grouped));
+            js("Macros.setColor('" + two + "', '#0000ff')");
+            QTRY_VERIFY(icons().size() == 2 && icons()[1]->property("tint").value<QColor>() == QColor("#0000ff"));
+            QCOMPARE(icons()[1]->property("color").value<QColor>(), QColor("white"));
+            js("Macros.setColor('" + two + "', '#ffff00')");
+            QTRY_VERIFY(icons().size() == 2 && icons()[1]->property("tint").value<QColor>() == QColor("#ffff00"));
+        }
+        js("grid.setOpt('grid', 'byGroup', false)");
+        js("Macros.remove('" + two + "')");
+        QTRY_COMPARE(icons().size(), 1);   // the action stays, with the plain icon
+        QCOMPARE(tile(0)->property("actions").toList().size(), 3);
+        Actions::instance()->setSlideActions(f, cue, {});
+        js("Macros.remove('" + one + "')");
+        QTRY_COMPARE(tile(0)->property("actions").toList().size(), 0);
     }
 
     void realBinaryStartsAndPaints()

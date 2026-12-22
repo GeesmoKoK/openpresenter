@@ -54,6 +54,13 @@ QString Macros::resolve(const rv::data::CollectionElementType &id) const
     return {};
 }
 
+QVariantMap Macros::look(const rv::data::CollectionElementType &id) const
+{
+    const auto *m = const_cast<Macros *>(this)->mfind(resolve(id));
+    if (!m) return {};
+    return {{"uuid", pro::uuid(m->uuid())}, {"color", m->has_color() ? pro::color(m->color(), true) : QColor("#3A3A3D")}, {"kind", iconNames().value(m->image_type())}};
+}
+
 QVariantMap Macros::entry(const rv::data::MacrosDocument::Macro &m) const
 {
     QStringList summary;

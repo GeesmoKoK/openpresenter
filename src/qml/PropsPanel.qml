@@ -84,10 +84,12 @@ Item {
                     text: tile.modelData.name; color: tile.modelData.active ? Theme.live : Theme.text; font.pixelSize: Theme.tiny; elide: Text.ElideRight
                 }
                 MouseArea {
+                    id: ma
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (e) => e.button === Qt.RightButton ? ctx.popup() : Props.toggle(tile.modelData.uuid)
                 }
+                ActionDrag { area: ma; action: ({ type: "prop", target: tile.modelData.uuid, targetName: tile.modelData.name }) }
                 Menu {
                     id: ctx
                     MenuItem { text: tile.modelData.active ? qsTr("Hide") : qsTr("Show"); onTriggered: Props.toggle(tile.modelData.uuid) }

@@ -173,7 +173,7 @@ bool AppController::renamePresentation(const QString &path, const QString &name)
 
 bool AppController::deletePresentation(const QString &path)
 {
-    if (!QFile::moveToTrash(path)) return false; // never delete permanently: the caller shows the error
+    if (!pro::trash(path)) return false; // the caller shows the error
     DocStore::instance()->forget(path);
     if (m_selectedPath == path) { m_selectedPath.clear(); emit selectionChanged(); }
     refreshLibrary();

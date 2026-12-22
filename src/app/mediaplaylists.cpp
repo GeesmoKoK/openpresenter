@@ -6,6 +6,9 @@
 #include "mediaeffects.h"
 #include "mediaengine.h"
 #include "mediathumbs.h"
+#include "editorops.h"
+#include "notifications.h"
+#include "slideops.h"
 #include "prodoc.h"
 #include "settings.h"
 #include <QCollator>
@@ -302,9 +305,14 @@ void MediaPlaylists::addFiles(const QVariantList &urls, int index, bool foregrou
     // files dropped on a smart playlist go into its folder and show up through the watcher
     const QString dir = smart ? pro::resolveUrl(pl->smart_directory().smart_directory()) : QDir(m_root).filePath("Media");
     if (dir.isEmpty() || (!smart && !Prefs::instance()->value("media/manage", true).toBool())) { if (!smart) insert(files, target, index, foreground); return; }
+    copyInto(dir, files, [this, target, index, foreground, smart](const QStringList &placed) { if (!smart) insert(placed, target, index, foreground); });
+}
+
+void MediaPlaylists::copyInto(const QString &dir, const QStringList &files, const std::function<void(const QStringList &)> &done)
+{
     m_importing += int(files.size());
     emit importingChanged();
-    QThreadPool::globalInstance()->start([this, files, dir, target, index, foreground, smart] {
+    QThreadPool::globalInstance()->start([this, files, dir, done] {
         QStringList placed;
         const QDir d(dir);
         d.mkpath(".");
@@ -319,16 +327,28 @@ void MediaPlaylists::addFiles(const QVariantList &urls, int index, bool foregrou
             if (!QFileInfo::exists(to)) {
                 const QString part = to + ".part"; // the watcher must not list half a video
                 QFile::remove(part);
-                if (!QFile::copy(f, part) || !QFile::rename(part, to)) { QFile::remove(part); qWarning("OpenPresenter: could not copy %s", qPrintable(f)); continue; }
+                if (!QFile::copy(f, part) || !QFile::rename(part, to)) {
+                    QFile::remove(part);
+                    Notifications::instance()->post("import", tr("Could not copy %1").arg(f));
+                    continue;
+                }
             }
             placed << to;
         }
-        QMetaObject::invokeMethod(this, [this, placed, n = int(files.size()), target, index, foreground, smart] {
+        QMetaObject::invokeMethod(this, [this, placed, n = int(files.size()), done] {
             m_importing -= n;
             emit importingChanged();
-            if (!smart) insert(placed, target, index, foreground);
+            done(placed);
         });
     });
+}
+
+static rv::data::Action fileCue(const QString &f, bool foreground)
+{
+    auto a = mediacue::make(f, foreground);
+    const QVariantMap info = MediaThumbs::instance()->info(f); // starts the probe for videos
+    if (info["width"].toInt() > 0) mediacue::setNaturalSize(&a, info["width"].toInt(), info["height"].toInt());
+    return a;
 }
 
 void MediaPlaylists::insert(const QStringList &files, const QString &playlist, int index, bool foreground)
@@ -338,10 +358,7 @@ void MediaPlaylists::insert(const QStringList &files, const QString &playlist, i
     auto *items = pl->mutable_items()->mutable_items();
     for (const QString &f : files) {
         const char *layerPref = AppController::isVideoFile(f) ? "import/videoLayer" : "import/imageLayer";
-        auto a = mediacue::make(f, foreground || Prefs::instance()->value(layerPref) == "Foreground");
-        const QVariantMap info = MediaThumbs::instance()->info(f); // starts the probe for videos
-        if (info["width"].toInt() > 0) mediacue::setNaturalSize(&a, info["width"].toInt(), info["height"].toInt());
-        fillItem(items->Add(), a);
+        fillItem(items->Add(), fileCue(f, foreground || Prefs::instance()->value(layerPref) == "Foreground"));
         if (index >= 0 && index < items->size()) {
             for (int k = items->size() - 1; k > index; --k) items->SwapElements(k, k - 1);
             ++index;
@@ -445,16 +462,81 @@ void MediaPlaylists::addToSlide(const QString &path, int cue, int index)
     const auto *a = mediaAction(item(index));
     auto *doc = DocStore::instance()->get(path);
     if (!a || !doc || cue < 0 || cue >= doc->cues_size()) return;
-    auto *acts = doc->mutable_cues(cue)->mutable_actions();
-    for (int i = acts->size() - 1; i >= 0; --i) {
-        const auto &o = acts->Get(i);
-        if (o.has_media() && !o.media().has_audio() && !o.media().has_live_video() && o.media().layer_type() == a->media().layer_type()) acts->DeleteSubrange(i, 1);
-    }
-    auto *added = acts->Add();
-    *added = *a;
-    pro::newUuid(added->mutable_uuid());
+    setSlideLayer(doc->mutable_cues(cue), *a);
     DocStore::instance()->touch(path);
     DocStore::instance()->save(path);
+}
+
+void MediaPlaylists::setSlideLayer(rv::data::Cue *cue, const rv::data::Action &a)
+{
+    auto *acts = cue->mutable_actions();
+    for (int i = acts->size() - 1; i >= 0; --i) {
+        const auto &o = acts->Get(i);
+        if (o.has_media() && !o.media().has_audio() && !o.media().has_live_video() && o.media().layer_type() == a.media().layer_type()) acts->DeleteSubrange(i, 1);
+    }
+    auto *added = acts->Add();
+    *added = a;
+    pro::newUuid(added->mutable_uuid());
+}
+
+static QString cueId(const QString &path, int cue)
+{
+    const auto *doc = DocStore::instance()->get(path);
+    return doc && cue >= 0 && cue < doc->cues_size() ? pro::uuid(doc->cues(cue).uuid()) : QString();
+}
+
+// The slide is named by its uuid: files take time to copy, and the presentation may change meanwhile.
+void MediaPlaylists::placeOnSlides(const QString &path, const QString &cueUuid, int side, const QList<rv::data::Action> &media)
+{
+    auto *doc = DocStore::instance()->get(path);
+    if (!doc || media.isEmpty()) return;
+    int at = -1;
+    for (int i = 0; i < doc->cues_size() && !cueUuid.isEmpty(); ++i) if (pro::uuid(doc->cues(i).uuid()) == cueUuid) at = i;
+    if (!side && at < 0) return; // deleted meanwhile
+    QVariantList added;
+    EditorOps::instance()->beginSlideOp(path);
+    if (!side) {
+        setSlideLayer(doc->mutable_cues(at), media.first());
+        DocStore::instance()->touch(path);
+        DocStore::instance()->save(path);
+    } else for (const auto &a : media) {
+        at = SlideOps::insertCue(path, SlideOps::mediaCue(a), at, side < 0 && added.isEmpty());
+        added << at;
+    }
+    EditorOps::instance()->endSlideOp();
+    if (!added.isEmpty()) emit slidesAdded(path, added);
+}
+
+void MediaPlaylists::addSlide(const QString &path, int cue, int side, int index)
+{
+    const auto *a = mediaAction(item(index));
+    if (!a) return;
+    rv::data::Action copy = *a;
+    mediacue::set(&copy, "foreground", true);
+    placeOnSlides(path, cueId(path, cue), side, {copy});
+}
+
+QStringList MediaPlaylists::localMedia(const QVariantList &urls)
+{
+    QStringList out;
+    for (const auto &u : urls) {
+        const QString f = u.toUrl().isLocalFile() ? u.toUrl().toLocalFile() : QString();
+        if (!f.isEmpty() && !f.startsWith("//") && isMediaFile(f) && QFileInfo(f).isFile()) out << QFileInfo(f).absoluteFilePath();
+    }
+    return out;
+}
+
+void MediaPlaylists::dropFiles(const QString &path, int cue, int side, const QVariantList &urls)
+{
+    const QStringList files = localMedia(urls);
+    if (files.isEmpty()) return;
+    auto done = [this, path, side, id = cueId(path, cue)](const QStringList &placed) {
+        QList<rv::data::Action> media;
+        for (const QString &f : placed) media << fileCue(f, side != 0);
+        placeOnSlides(path, id, side, media);
+    };
+    if (Prefs::instance()->value("media/manage", true).toBool()) copyInto(QDir(m_root).filePath("Media"), side ? files : files.first(1), done);
+    else done(files);
 }
 
 static rv::data::Action *slideMediaAction(const QString &path, int cue)

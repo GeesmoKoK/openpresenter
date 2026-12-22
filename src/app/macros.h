@@ -47,6 +47,7 @@ public:
     Q_INVOKABLE void triggerIndex(int index);
 
     QString resolve(const rv::data::CollectionElementType &id) const;
+    QVariantMap look(const rv::data::CollectionElementType &id) const;   // {uuid, color, kind (iconNames)}; {} = no such macro
     const rv::data::MacrosDocument &document() const { return m_doc; }
 
 signals:

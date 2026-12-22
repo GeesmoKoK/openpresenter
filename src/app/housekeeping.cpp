@@ -124,6 +124,6 @@ QStringList LibraryOps::trashMedia(const QStringList &paths)
     QSet<QString> unused;   // checked again: something may have started to use a file since the list was shown
     for (const auto &v : unusedMedia()["files"].toList()) unused.insert(v.toMap()["path"].toString());
     QStringList kept;
-    for (const QString &p : paths) if (!unused.contains(p) || !QFile::moveToTrash(p)) kept << p;
+    for (const QString &p : paths) if (!unused.contains(p) || !pro::trash(p)) kept << p;
     return kept;
 }

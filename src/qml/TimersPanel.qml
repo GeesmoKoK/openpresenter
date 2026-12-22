@@ -112,10 +112,12 @@ Item {
                     }
                 }
                 MouseArea {
+                    id: ma
                     anchors.fill: parent; z: -1
-                    acceptedButtons: Qt.RightButton
-                    onClicked: ctx.popup()
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (e) => { if (e.button === Qt.RightButton) ctx.popup() }
                 }
+                ActionDrag { area: ma; action: ({ type: "timer", target: row.modelData.uuid, targetName: row.modelData.name }) }
                 Menu {
                     id: ctx
                     MenuItem { text: qsTr("Start"); onTriggered: Timers.start(row.modelData.uuid) }

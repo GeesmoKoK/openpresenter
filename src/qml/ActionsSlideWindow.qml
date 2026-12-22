@@ -8,12 +8,41 @@ ShowControlsWindow {
     id: win
     property string path
     property int cue: -1
+    property var cues: [cue]     // the selection it was opened for: they get the same edits
     property int rev: 0
     readonly property var next: { if (rev < 0) return ({}); return cue >= 0 ? Actions.goToNext(path, cue) : ({}) }
-    function saveNext() { Actions.setGoToNext(path, cue, Number(secs.text) || 0, ["next", "first", "random"][target.currentIndex], afterMedia.checked) }
+    function open(path, cue, cues, at) {
+        win.path = path; win.cue = cue; win.cues = cues || [cue]
+        editor.current = at === undefined ? 0 : at
+        show(); raise()
+    }
+    function undoable(f) { EditorOps.beginSlideOp(path); try { f() } finally { EditorOps.endSlideOp() } }
+    function saveNext() { undoable(() => win.cues.forEach(c => Actions.setGoToNext(path, c, Number(secs.text) || 0, ["next", "first", "random"][target.currentIndex], afterMedia.checked))) }
+    // One change was made to the list of this slide; the others make it to their action that reads the same.
+    function save(list) {
+        const old = Actions.slideActions(path, cue), same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+        const others = win.cues.filter(c => c !== cue)
+        undoable(() => {
+            Actions.setSlideActions(path, cue, list)
+            if (list.length > old.length) others.forEach(c => Actions.addToSlide(path, c, list[list.length - 1]))
+            else if (list.length < old.length) { const gone = old.find((a, i) => !same(a, list[i])); others.forEach(c => Actions.removeFromSlide(path, c, gone)) }
+            else {
+                const at = list.map((a, i) => i).filter(i => !same(list[i], old[i]))
+                if (at.length !== 1) return   // moved up or down: the order is this slide's own
+                const was = old[at[0]], now = list[at[0]], changed = {}
+                for (const k in now) if (k !== "raw" && k !== "uuid" && !same(now[k], was[k])) changed[k] = now[k]
+                others.forEach(c => {
+                    const theirs = Actions.slideActions(path, c), i = theirs.findIndex(a => Actions.describe(a) === Actions.describe(was))
+                    if (i < 0) return
+                    theirs[i] = Object.assign({}, theirs[i], changed)
+                    Actions.setSlideActions(path, c, theirs)
+                })
+            }
+        })
+    }
     visible: false
     width: 760; height: 440
-    title: qsTr("Slide Actions") + " — " + (cue + 1)
+    title: qsTr("Slide Actions") + " — " + (cues.length > 1 ? qsTr("%1 slides").arg(cues.length) : cue + 1)
     Connections { target: DocStore; function onDocumentChanged(p) { if (p === win.path) win.rev++ } }
 
     ColumnLayout {
@@ -33,9 +62,10 @@ ShowControlsWindow {
             ShowControlsCheck { id: afterMedia; objectName: "goToNextAfterMedia"; text: qsTr("When its video or audio ends"); font.pixelSize: Theme.small; checked: !!win.next.afterMedia; onToggled: win.saveNext() }
         }
         ActionListEditor {
+            id: editor
             Layout.fillWidth: true; Layout.fillHeight: true
             actions: { if (win.rev < 0) return []; return win.cue >= 0 ? Actions.slideActions(win.path, win.cue) : [] }
-            onEdited: (l) => Actions.setSlideActions(win.path, win.cue, l)
+            onEdited: (l) => win.save(l)
         }
         Button { Layout.alignment: Qt.AlignRight; implicitHeight: 24; text: qsTr("Done"); onClicked: win.close() }
     }

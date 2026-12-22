@@ -588,9 +588,28 @@ void Actions::setSlideActions(const QString &path, int cue, const QVariantList &
     saveCue(path);
 }
 
-void Actions::addToSlide(const QString &path, int cue, const QString &type)
+void Actions::addToSlide(const QString &path, int cue, const QVariantMap &action)
 {
-    setSlideActions(path, cue, slideActions(path, cue) << newAction(type));
+    auto *c = cueAt(path, cue);
+    if (!c) return;
+    auto *a = c->add_actions();
+    *a = fromMap(action);
+    pro::newUuid(a->mutable_uuid());
+    saveCue(path);
+}
+
+void Actions::removeFromSlide(const QString &path, int cue, const QVariantMap &action)
+{
+    const QVariantList list = slideActions(path, cue);
+    const QString id = action["uuid"].toString(), text = describe(action);
+    int at = -1;
+    for (int i = 0; i < list.size() && at < 0; ++i) if (!id.isEmpty() && list[i].toMap()["uuid"] == id) at = i;
+    for (int i = 0; i < list.size() && at < 0; ++i) if (describe(list[i].toMap()) == text) at = i;
+    if (at < 0) return;
+    auto *acts = cueAt(path, cue)->mutable_actions();
+    for (int i = 0, n = -1; i < acts->size(); ++i)
+        if (!acts->Get(i).has_slide() && ++n == at) { acts->DeleteSubrange(i, 1); break; }
+    saveCue(path);
 }
 
 QVariantList Actions::midiDevices() { return midi::devices(); }

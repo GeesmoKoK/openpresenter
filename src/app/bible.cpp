@@ -564,7 +564,7 @@ bool Bibles::importFiles(const QVariantList &urls)
 
 bool Bibles::removeTranslation(int index)
 {
-    if (index < 0 || index >= m_list.size() || !QFile::moveToTrash(m_list[index].file)) return false;
+    if (index < 0 || index >= m_list.size() || !pro::trash(m_list[index].file)) return false;
     scan();
     return true;
 }

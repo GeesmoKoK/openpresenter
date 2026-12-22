@@ -24,19 +24,28 @@ static int groupOf(const Presentation &p, int cue)
     return -1;
 }
 
-static void placeAfter(Presentation &p, int newCue, int afterCue)
+static void place(Presentation &p, int newCue, int refCue, bool before = false)
 {
-    // keep the new cue in the same group, right after afterCue
-    if (afterCue < 0) {
+    // keep the new cue in the same group, right after (or before) refCue
+    if (refCue < 0) {
         if (p.cue_groups_size()) *p.mutable_cue_groups(p.cue_groups_size() - 1)->add_cue_identifiers() = p.cues(newCue).uuid();
         return;
     }
-    int g = groupOf(p, afterCue);
-    if (g < 0) return;
+    int g = groupOf(p, refCue);
+    if (g < 0) {   // slides without a group: they get a nameless one, moving cues would change the index of the slide on air
+        rv::data::Presentation::CueGroup loose;
+        pro::newUuid(loose.mutable_group()->mutable_uuid());
+        for (int i = 0; i < p.cues_size(); ++i) if (i != newCue && groupOf(p, i) < 0) *loose.add_cue_identifiers() = p.cues(i).uuid();
+        g = p.cue_groups_size();
+        *p.add_cue_groups() = loose;
+    }
     auto *ids = p.mutable_cue_groups(g)->mutable_cue_identifiers();
-    const QString after = pro::uuid(p.cues(afterCue).uuid());
+    const QString ref = pro::uuid(p.cues(refCue).uuid());
     *ids->Add() = p.cues(newCue).uuid();
-    for (int i = ids->size() - 1; i > 0 && pro::uuid(ids->Get(i - 1)) != after; --i) ids->SwapElements(i, i - 1);
+    for (int i = ids->size() - 1; i > 0 && (before || pro::uuid(ids->Get(i - 1)) != ref); --i) {
+        ids->SwapElements(i, i - 1);
+        if (before && pro::uuid(ids->Get(i)) == ref) break;
+    }
 }
 
 int SlideOps::addSlide(const QString &path, const QString &text, int afterCue)
@@ -50,15 +59,15 @@ int SlideOps::addSlide(const QString &path, const QString &text, int afterCue)
     auto *s = pro::mutableSlideOf(p->mutable_cues(c))->mutable_base_slide();
     const auto look = like ? theme::lookOf(like->base_slide()) : rv::data::Slide();
     if (look.elements_size()) theme::apply(look, s);
-    placeAfter(*p, c, afterCue);
+    place(*p, c, afterCue);
     commit(path);
     return c;
 }
 
-static int insertCopy(const QString &path, rv::data::Cue copy, int afterCue)
+int SlideOps::insertCue(const QString &path, rv::data::Cue copy, int refCue, bool before)
 {
     auto *p = DocStore::instance()->get(path);
-    if (!p || afterCue >= p->cues_size()) return -1;
+    if (!p || refCue >= p->cues_size()) return -1;
     pro::newUuid(copy.mutable_uuid());
     for (auto &a : *copy.mutable_actions()) {
         pro::newUuid(a.mutable_uuid());
@@ -69,22 +78,32 @@ static int insertCopy(const QString &path, rv::data::Cue copy, int afterCue)
     }
     *p->add_cues() = copy;
     const int c = p->cues_size() - 1;
-    placeAfter(*p, c, afterCue);
+    place(*p, c, refCue, before);
     commit(path);
+    return c;
+}
+
+rv::data::Cue SlideOps::mediaCue(const rv::data::Action &media)
+{
+    Presentation one;
+    pro::addTextSlide(one, {});
+    rv::data::Cue c = one.cues(0);
+    pro::mutableSlideOf(&c)->mutable_base_slide()->clear_elements();
+    *c.add_actions() = media;
     return c;
 }
 
 int SlideOps::duplicateSlide(const QString &path, int cue)
 {
     auto *p = DocStore::instance()->get(path);
-    return p && cue >= 0 && cue < p->cues_size() ? insertCopy(path, p->cues(cue), cue) : -1;
+    return p && cue >= 0 && cue < p->cues_size() ? SlideOps::insertCue(path, p->cues(cue), cue) : -1;
 }
 
 static QVariantList insertCopies(const QString &path, const QList<rv::data::Cue> &cues, int afterCue)
 {
     QVariantList out;
     for (const auto &c : cues) {
-        const int n = insertCopy(path, c, afterCue);
+        const int n = SlideOps::insertCue(path, c, afterCue);
         if (n < 0) break;
         out << n;
         afterCue = n;

@@ -118,7 +118,7 @@ QString Themes::rename(const QString &path, const QString &name)
 
 bool Themes::remove(const QString &path)
 {
-    if (!theme::isTheme(path) || !QFile::moveToTrash(QFileInfo(path).fileName() == "Theme" ? QFileInfo(path).path() : path)) return false;
+    if (!theme::isTheme(path) || !pro::trash(QFileInfo(path).fileName() == "Theme" ? QFileInfo(path).path() : path)) return false;
     DocStore::instance()->forget(path);
     emit changed();
     return true;

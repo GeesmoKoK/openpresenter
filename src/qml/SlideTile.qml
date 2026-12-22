@@ -15,7 +15,8 @@ Item {
     property bool live: false
     property bool selected: false
     property bool enabled: true
-    property var actions: []        // action types, drawn as icons on the label bar
+    property var actions: []        // icons on the label bar: {type}, and for a macro its own {color, kind}
+    property var media: ({})        // picture or video of the slide, see SlideThumb
     property real advance: 0        // Go To Next seconds
     property bool easy: false       // Easy view: the text large instead of the rendered slide
     property string text
@@ -45,16 +46,17 @@ Item {
         border.color: tile.live ? Theme.live : Theme.select
         clip: true
 
-        SlideView {
+        SlideThumb {
             id: view
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: frame.border.width }
             height: width * 9 / 16
             path: tile.path
             cue: tile.cue
+            media: tile.media
         }
         Rectangle {
             anchors.fill: view
-            visible: tile.easy
+            visible: tile.easy && (tile.text !== "" || !view.hasMedia)   // a media slide has no text to show large
             color: Theme.panelAlt
             Text {
                 anchors.fill: parent; anchors.margins: 6
@@ -85,8 +87,28 @@ Item {
                 id: icons
                 anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
                 spacing: 3
-                Repeater { model: tile.showActions ? tile.actions : []; Icon { name: tile.glyphs[modelData] || "dots"; size: 12; color: barRect.ink } }
-                Text { visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
+                Repeater {
+                    model: tile.showActions ? tile.actions : []
+                    Loader {
+                        id: icon
+                        required property var modelData
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: modelData.kind ? macroIcon : plainIcon
+                        Component { id: plainIcon; Icon { name: tile.glyphs[icon.modelData.type] || "dots"; size: 12; color: barRect.ink } }
+                        Component {
+                            id: macroIcon
+                            Rectangle {   // the macro's colour may be any, also that of the bar: black or white behind it, whichever contrasts more
+                                objectName: "macroIcon"
+                                readonly property color tint: icon.modelData.color
+                                function lin(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
+                                implicitWidth: 15; implicitHeight: 15; radius: 3
+                                color: 0.2126 * lin(tint.r) + 0.7152 * lin(tint.g) + 0.0722 * lin(tint.b) > 0.179 ? "black" : "white"
+                                MacrosGlyph { anchors.centerIn: parent; size: 12; kind: icon.modelData.kind; color: parent.tint }
+                            }
+                        }
+                    }
+                }
+                Text { anchors.verticalCenter: parent.verticalCenter; visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
             }
         }
         Rectangle { visible: tile.selected && tile.live; anchors.fill: view; color: "transparent"; border.width: 2; border.color: Theme.select }   // selected and on air

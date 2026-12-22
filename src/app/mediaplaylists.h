@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QVariantList>
+#include <functional>
 #include "propresenter.pb.h"
 
 // Media Bin (SPEC §1.8, §4.14): <proRoot>/Configuration/Media, an rv.data.PlaylistDocument of TYPE_MEDIA.
@@ -44,6 +45,11 @@ public:
     Q_INVOKABLE void playPlaylist(const QString &playlist, const QString &item = {});
     Q_INVOKABLE void step(int delta);                                 // Next / Previous Background
     Q_INVOKABLE void addToSlide(const QString &path, int cue, int index);     // replaces the slide's media action of that layer
+    // Drops on the slide view, one undo step each. side -1 / 1: before / after the slide (cue -1: at the end), a new slide per
+    // cue or file, as Foreground; side 0: the (first) file becomes the Background of the slide. slidesAdded follows for new slides.
+    Q_INVOKABLE void addSlide(const QString &path, int cue, int side, int index);
+    Q_INVOKABLE void dropFiles(const QString &path, int cue, int side, const QVariantList &urls);   // imported first, like addFiles
+    Q_INVOKABLE static QStringList localMedia(const QVariantList &urls);   // the images and videos on this computer among them
     // the (first) media action of a slide, for the Media Inspector: {} = none
     Q_INVOKABLE QVariantMap slideMedia(const QString &path, int cue) const;
     Q_INVOKABLE void setSlideMedia(const QString &path, int cue, const QString &key, const QVariant &value);
@@ -54,6 +60,7 @@ public:
 signals:
     void changed();
     void importingChanged();
+    void slidesAdded(const QString &path, const QVariantList &cues);
     void triggered(const rv::data::Action &a);   // by the operator, from the bin (timeline recording)
 
 private:
@@ -66,6 +73,9 @@ private:
     static void fillItem(rv::data::PlaylistItem *it, const rv::data::Action &a);
     bool rescan(rv::data::Playlist *smart);
     void watch();
+    void copyInto(const QString &dir, const QStringList &files, const std::function<void(const QStringList &)> &done);   // in the background
+    static void setSlideLayer(rv::data::Cue *cue, const rv::data::Action &a);
+    void placeOnSlides(const QString &path, const QString &cueUuid, int side, const QList<rv::data::Action> &media);
     void insert(const QStringList &files, const QString &playlist, int index, bool foreground);
     rv::data::PlaylistDocument m_doc;
     QString m_current, m_root;

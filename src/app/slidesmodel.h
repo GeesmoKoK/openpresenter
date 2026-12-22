@@ -16,7 +16,7 @@ class SlidesModel : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY contentChanged)
 public:
     enum Roles { CueRole = Qt::UserRole + 1, NumberRole, GroupRole, GroupColorRole, LabelRole, LabelColorRole,
-                 HotKeyRole, TextRole, EnabledRole, NotesRole, GroupIdRole, ActionsRole, AdvanceRole };
+                 HotKeyRole, TextRole, EnabledRole, NotesRole, GroupIdRole, ActionsRole, AdvanceRole, MediaRole };
     explicit SlidesModel(QObject *parent = nullptr);
     int rowCount(const QModelIndex & = {}) const override { return m_rows.size(); }
     QVariant data(const QModelIndex &index, int role) const override;

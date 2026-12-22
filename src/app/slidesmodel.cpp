@@ -2,6 +2,8 @@
 #include "actions.h"
 #include "docstore.h"
 #include "keymap.h"
+#include "macros.h"
+#include "mediacue.h"
 #include "settings.h"
 #include "rtf.h"
 
@@ -9,6 +11,11 @@ SlidesModel::SlidesModel(QObject *parent) : QAbstractListModel(parent)
 {
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_path) rebuild(); });
     connect(Prefs::instance(), &Prefs::groupsChanged, this, &SlidesModel::rebuild);
+    connect(Macros::instance(), &Macros::macrosChanged, this, [this] {   // colour and icon of the macros on the slides
+        if (m_rows.isEmpty()) return;
+        emit dataChanged(index(0), index(int(m_rows.size()) - 1), {ActionsRole});
+        emit contentChanged();
+    });
 }
 
 void SlidesModel::setPath(const QString &p)
@@ -92,11 +99,23 @@ QVariant SlidesModel::data(const QModelIndex &index, int role) const
     case EnabledRole: return cue.isenabled() || !cue.actions_size();
     case TextRole: { auto *s = pro::slideOf(cue); return s ? pro::slideText(s->base_slide()) : QString(); }
     case NotesRole: { auto *s = pro::slideOf(cue); return s ? rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) : QString(); }
-    case ActionsRole: { // types of the attached actions, for the icons on the label bar
-        QStringList t;
-        for (const auto &a : cue.actions()) if (!a.has_slide()) if (const QString k = Actions::toMap(a)["type"].toString(); !t.contains(k)) t << k;
-        return t;
+    case ActionsRole: { // icons on the label bar: one per type of action and one per macro, {type} + Macros::look
+        QVariantList out;
+        for (const auto &a : cue.actions()) {
+            if (a.has_slide()) continue;
+            QVariantMap m = a.has_macro() ? Macros::instance()->look(a.macro().identification()) : QVariantMap();
+            m["type"] = Actions::toMap(a)["type"];
+            if (!out.contains(m)) out << m;
+        }
+        return out;
     }
+    case MediaRole: // picture or video of the slide, for its thumbnail
+        for (const auto *a : pro::mediaActions(cue)) {
+            if (a->media().has_audio() || a->media().has_live_video()) continue;
+            const QVariantMap m = mediacue::toMap(*a);
+            return QVariantMap{{"file", m["file"]}, {"foreground", m["foreground"]}, {"scaling", m["scaling"]}};
+        }
+        return QVariantMap();
     case AdvanceRole: return Actions::autoAdvanceSeconds(cue, doc->slide_show_duration());
     }
     return {};
@@ -106,7 +125,7 @@ QHash<int, QByteArray> SlidesModel::roleNames() const
 {
     return {{CueRole, "cue"}, {NumberRole, "number"}, {GroupRole, "group"}, {GroupColorRole, "groupColor"},
             {LabelRole, "label"}, {LabelColorRole, "labelColor"}, {HotKeyRole, "hotKey"}, {TextRole, "text"},
-            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}, {ActionsRole, "actions"}, {AdvanceRole, "advance"}};
+            {EnabledRole, "enabled"}, {NotesRole, "notes"}, {GroupIdRole, "groupId"}, {ActionsRole, "actions"}, {AdvanceRole, "advance"}, {MediaRole, "media"}};
 }
 
 QVariantList SlidesModel::arrangements() const

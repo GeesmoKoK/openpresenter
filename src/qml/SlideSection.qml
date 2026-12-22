@@ -61,6 +61,45 @@ Item {
         grid.sync()
     }
 
+    // The slide under a drag; for media also the space between two (side -1: before the slide, 1: after it) and the empty area,
+    // which is after the last slide. null = nowhere. box: what to mark, in the coordinates of the drop area
+    function spot(x, y, media, many) {
+        const view = isTable ? table : grid, p = drops.mapToItem(view.contentItem, x, y)
+        const last = slides.count - 1
+        let row = -1, at = null, along = 0, length = 1
+        if (isTable) {
+            row = table.indexAt(1, p.y)
+            at = row < 0 ? null : table.itemAtIndex(row)
+            if (at) { along = p.y - at.y; length = at.height }
+        } else {
+            const col = Math.max(0, Math.min(sec.view.columns - 1, Math.floor(p.x / grid.cellWidth)))
+            const i = Math.max(0, Math.floor(p.y / grid.cellHeight)) * sec.view.columns + col
+            row = i >= grid.count ? -1 : grouped ? cells[i] : i
+            at = row < 0 ? null : grid.itemAtIndex(i)
+            if (at) { along = p.x - at.x; length = at.width }
+        }
+        const edge = many ? length / 2 : Math.min(24, length / 5)
+        let side = !media ? 0 : along < edge ? -1 : along > length - edge ? 1 : 0
+        if (!at) {
+            if (!media) return null
+            side = 1
+            if (isTable) {   // a group bar: before its first slide
+                for (let i = 0; i <= last && !at; ++i) { const it = table.itemAtIndex(i); if (it && it.y >= p.y) { at = it; row = i; side = -1 } }
+                if (!at) { row = last; at = table.itemAtIndex(last) }
+            } else {         // beside the last slide of a group, or past the end
+                let i = Math.min(grid.count - 1, Math.max(0, Math.floor(p.y / grid.cellHeight)) * sec.view.columns + sec.view.columns - 1)
+                while (i > 0 && grouped && cells[i] < 0) --i
+                row = grouped ? cells[i] ?? -1 : i
+                at = grid.itemAtIndex(i)
+            }
+        }
+        if (!at) return { row: last, side: 1, box: Qt.rect(4, 4, drops.width - 8, 4) }
+        const o = view.contentItem.mapToItem(drops, at.x, at.y)
+        return { row: row, side: side, box: side === 0 ? Qt.rect(o.x, o.y, at.width, at.height)
+                                          : isTable ? Qt.rect(o.x, Math.max(0, side < 0 ? o.y - 2 : o.y + at.height - 2), at.width, 4)
+                                          : Qt.rect(side < 0 ? o.x - 7 : o.x + at.width + 3, o.y, 4, at.height) }
+    }
+
     SlidesModel { id: slides; path: sec.path; itemArrangement: sec.view.arrangementOf(sec.item) }
 
     // title bar
@@ -171,6 +210,7 @@ Item {
             hotKey: m.hotKey ?? ""
             actions: m.actions ?? []
             advance: m.advance ?? 0
+            media: m.media ?? ({})
             text: m.text ?? ""
             easy: sec.view.viewMode === "easy" || KeyMap.peek
             easySize: sec.view.easySize
@@ -186,16 +226,6 @@ Item {
             selected: sec.active && sec.view.rows.indexOf(row) >= 0
             onClicked: (e) => sec.hit(row, tileCell.cue, e)
             onDoubleClicked: { sec.activate(); sec.view.editSlide(tileCell.cue) }
-            DropArea {   // media or a video input dragged from the Media Bin becomes an action of the slide
-                anchors.fill: parent
-                onDropped: (d) => {
-                    if (d.formats.indexOf("application/x-openpresenter-media") >= 0) MediaPlaylists.addToSlide(sec.path, tileCell.cue, Number(d.getDataAsString("application/x-openpresenter-media")))
-                    else if (d.formats.indexOf("application/x-openpresenter-input") >= 0) LiveVideo.addToSlide(sec.path, tileCell.cue, d.getDataAsString("application/x-openpresenter-input"))
-                    else if (d.formats.indexOf("application/x-openpresenter-action") >= 0) { sec.activate(); sec.view.addAction(d.getDataAsString("application/x-openpresenter-action"), tileCell.cue) }
-                    else d.accepted = false
-                }
-                Rectangle { anchors.fill: parent; radius: 3; color: "transparent"; border.color: Theme.media; border.width: parent.containsDrag ? 3 : 0 }
-            }
         }
     }
 
@@ -248,7 +278,7 @@ Item {
                 anchors { left: num.right; top: parent.top; bottom: parent.bottom; margins: 4 }
                 width: (height - 4) * 16 / 9 + 4
                 color: sec.view.thumbBg.a > 0 ? sec.view.thumbBg : "transparent"
-                SlideView { anchors.fill: parent; anchors.margins: 2; path: sec.path; cue: trow.model.cue }
+                SlideThumb { anchors.fill: parent; anchors.margins: 2; path: sec.path; cue: trow.model.cue; media: trow.model.media }
             }
             Text {
                 anchors { left: thumbBox.right; leftMargin: 12; right: notesText.left; top: parent.top; topMargin: 8; bottom: parent.bottom; bottomMargin: 8 }
@@ -275,6 +305,50 @@ Item {
                 onClicked: (e) => sec.hit(trow.index, trow.model.cue, e)
                 onDoubleClicked: (e) => { if (e.button === Qt.LeftButton && !(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { sec.activate(); sec.view.editSlide(trow.model.cue) } }
             }
+        }
+    }
+
+    // Drops on the slides: media, video inputs, items of Show Controls, actions of the palette, files of the file manager
+    DropArea {
+        id: drops
+        objectName: sec.active ? "slideDrops" : ""
+        readonly property bool lastInFeed: !!sec.feed && sec.itemIndex === sec.feed.count - 1
+        property string kind
+        property int files: 0
+        property var at: null
+        visible: sec.titled
+        y: sec.bodyY; width: parent.width
+        height: Math.max(sec.height - sec.bodyY, lastInFeed ? sec.feed.contentY + sec.feed.height - sec.y - sec.bodyY : 0)   // the rest of the list is its empty area
+        function track(d) { at = sec.spot(d.x, d.y, kind === "media" || kind === "files", files > 1) }
+        onEntered: (d) => {
+            kind = ["media", "input", "target", "action"].find(k => d.formats.indexOf("application/x-openpresenter-" + k) >= 0) || (d.hasUrls ? "files" : "")
+            files = kind === "files" ? MediaPlaylists.localMedia(d.urls).length : 0
+            if (!kind || (kind === "files" && !files)) { d.accepted = false; return }
+            track(d)
+        }
+        onPositionChanged: (d) => track(d)
+        onExited: at = null
+        onDropped: (d) => {
+            track(d)
+            const to = at, cue = to ? slides.cueAt(to.row) : -1, data = d.getDataAsString("application/x-openpresenter-" + kind)
+            at = null
+            if (!to || (to.side === 0 && cue < 0)) { d.accepted = false; return }
+            d.accept(Qt.CopyAction)
+            sec.activate()
+            if (kind === "files") MediaPlaylists.dropFiles(sec.path, cue, to.side, d.urls)
+            else if (kind === "media" && to.side) MediaPlaylists.addSlide(sec.path, cue, to.side, Number(data))
+            else if (kind === "media") sec.view.slideOp(() => { MediaPlaylists.addToSlide(sec.path, cue, Number(data)) })
+            else if (kind === "input") sec.view.slideOp(() => { LiveVideo.addToSlide(sec.path, cue, data) })
+            else if (kind === "action") sec.view.addAction(data, cue)
+            else { const a = JSON.parse(data), type = a.type; delete a.type; sec.view.addAction(type, cue, a) }
+        }
+        Rectangle {
+            objectName: "dropMark"
+            readonly property var box: drops.at ? drops.at.box : Qt.rect(0, 0, 0, 0)
+            visible: drops.containsDrag && !!drops.at
+            x: box.x; y: box.y; width: box.width; height: box.height; radius: 3
+            color: drops.at && drops.at.side ? Theme.media : "transparent"
+            border.color: Theme.media; border.width: 3
         }
     }
 }
