@@ -100,14 +100,12 @@ add_executable(test_editor tests/test_editor.cpp)
 target_link_libraries(test_editor PRIVATE openpresenter_app Qt6::Test)
 target_compile_definitions(test_editor PRIVATE QML_DIR="${CMAKE_SOURCE_DIR}/src/qml" FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME editor COMMAND test_editor)
-set_tests_properties(editor PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # output system: screens/looks/masks/stage-layout config round trip, transitions, stage layouts
 add_executable(test_outputs tests/test_outputs.cpp)
 target_link_libraries(test_outputs PRIVATE openpresenter_app Qt6::Test)
 target_compile_definitions(test_outputs PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME outputs COMMAND test_outputs)
-set_tests_properties(outputs PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # show controls: timers, messages, props, macros, action engine, clear groups, calendar
 add_executable(test_controls tests/test_controls.cpp)
@@ -119,4 +117,4 @@ add_executable(test_e2e tests/test_e2e.cpp)
 target_link_libraries(test_e2e PRIVATE openpresenter_app Qt6::Test)
 target_compile_definitions(test_e2e PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME e2e COMMAND test_e2e $<TARGET_FILE:openpresenter>)
-set_tests_properties(e2e PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen TIMEOUT 300)
+set_tests_properties(core library editor outputs controls e2e PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen TIMEOUT 300)

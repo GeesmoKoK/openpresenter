@@ -31,7 +31,40 @@ template <class Msg> static bool saveMsg(const QString &path, const Msg &doc)
     return f.commit();
 }
 
-bool loadPresentation(const QString &path, rv::data::Presentation &out) { return loadMsg(path, out); }
+bool parsePresentation(const QByteArray &data, rv::data::Presentation &out)
+{
+    if (!out.ParseFromArray(data.constData(), int(data.size()))) return false;
+    adoptNewLists(out);
+    return true;
+}
+
+// Version 22 also has "v2" order lists and a flat list of group and slide nodes. Everything here works on the first
+// lists, which every version reads, so the new ones are moved there: two copies would disagree after an edit.
+void adoptNewLists(rv::data::Presentation &p)
+{
+    for (auto &a : *p.mutable_arrangements())
+        if (a.group_identifiers_v2_size()) { a.mutable_group_identifiers()->Swap(a.mutable_group_identifiers_v2()); a.clear_group_identifiers_v2(); }
+    for (auto &g : *p.mutable_cue_groups())
+        if (g.cue_identifiers_v2_size()) { g.mutable_cue_identifiers()->Swap(g.mutable_cue_identifiers_v2()); g.clear_cue_identifiers_v2(); }
+    if (!p.cue_groups_size())
+        for (const auto &n : p.cue_group_placements()) {
+            if (n.has_group()) {
+                auto *g = p.add_cue_groups()->mutable_group();
+                *g->mutable_uuid() = n.uuid();
+                g->set_name(n.group().name());
+                if (n.group().has_color()) *g->mutable_color() = n.group().color();
+                if (n.group().has_hot_key()) *g->mutable_hotkey() = n.group().hot_key();
+                if (n.group().has_application_group_identifier()) *g->mutable_application_group_identifier() = n.group().application_group_identifier();
+            } else if (p.cue_groups_size()) *p.mutable_cue_groups(p.cue_groups_size() - 1)->add_cue_identifiers() = n.uuid();
+        }
+    p.clear_cue_group_placements();
+}
+
+bool loadPresentation(const QString &path, rv::data::Presentation &out)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) && parsePresentation(f.readAll(), out);
+}
 bool trash(const QString &path) { return QFile::moveToTrash(path) && !QFileInfo::exists(path); }
 
 bool savePresentation(const QString &path, const rv::data::Presentation &doc) { return saveMsg(path, doc); }

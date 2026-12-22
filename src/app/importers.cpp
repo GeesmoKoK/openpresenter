@@ -707,7 +707,7 @@ bool importBundle(const QByteArray &data, const QString &mediaDir, Presentation 
     const zip::Entry *pro = nullptr;
     for (const auto &e : entries)
         if (e.name.endsWith(".pro", Qt::CaseInsensitive) && !e.name.startsWith("__MACOSX")) { pro = &e; break; }
-    if (!pro || !out.ParseFromArray(pro->data.constData(), int(pro->data.size()))) return false;
+    if (!pro || !pro::parsePresentation(pro->data, out)) return false;
     if (proName) *proName = QFileInfo(pro->name).completeBaseName();
     QHash<QString, QString> written; // entry name and file name -> local path
     for (const auto &e : entries) {
@@ -819,7 +819,7 @@ bool importPlaylist(const QByteArray &data, const QString &libraryDir, const QSt
     for (const auto &e : entries) {
         if (!e.name.endsWith(".pro", Qt::CaseInsensitive) || e.name.contains('/')) continue;
         Presentation p;
-        if (!p.ParseFromArray(e.data.constData(), int(e.data.size()))) continue;
+        if (!pro::parsePresentation(e.data, p)) continue;
         forEachUrl(p, [&](URL &u) {
             QString path = urlPath(u).replace('\\', '/');
             while (path.startsWith('/')) path.remove(0, 1);

@@ -10,6 +10,8 @@
 namespace pro {
 
 bool loadPresentation(const QString &path, rv::data::Presentation &out);
+bool parsePresentation(const QByteArray &data, rv::data::Presentation &out);   // any version up to 22
+void adoptNewLists(rv::data::Presentation &p);
 bool savePresentation(const QString &path, const rv::data::Presentation &doc);
 // to the trash, never for good. False when it is still there: Qt may only have copied it (read-only folder)
 bool trash(const QString &path);

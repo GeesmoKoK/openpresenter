@@ -58,6 +58,43 @@ private slots:
         QVERIFY(!order.first().groupName.isEmpty());
     }
 
+    // As version 22 may write them: the order only in the new lists, plus fields that no schema knows yet.
+    void readsVersion22Lists()
+    {
+        rv::data::Presentation p;
+        QVERIFY(pro::loadPresentation(path("Amazing Grace.pro"), p));
+        QStringList want;
+        for (const auto &r : pro::slidesInOrder(p)) want << r.groupName + ":" + pro::slideText(pro::slideOf(p.cues(r.cueIndex))->base_slide());
+
+        rv::data::Presentation v2 = p, nodes = p;
+        for (auto &g : *v2.mutable_cue_groups()) g.mutable_cue_identifiers_v2()->Swap(g.mutable_cue_identifiers());
+        auto *arr = v2.add_arrangements();
+        arr->mutable_uuid()->set_string("A1");
+        *arr->add_group_identifiers_v2() = v2.cue_groups(1).group().uuid();
+        for (const auto &g : p.cue_groups()) {
+            auto *n = nodes.add_cue_group_placements();
+            *n->mutable_uuid() = g.group().uuid();
+            n->mutable_group()->set_name(g.group().name());
+            for (const auto &c : g.cue_identifiers()) { auto *k = nodes.add_cue_group_placements(); *k->mutable_uuid() = c; k->mutable_cue(); }
+        }
+        nodes.clear_cue_groups();
+        for (rv::data::Presentation *doc : {&v2, &nodes}) {
+            doc->mutable_application_info()->mutable_application_version()->set_major_version(22);
+            QByteArray bytes = QByteArray::fromStdString(doc->SerializeAsString());
+            bytes += QByteArray("\xc2\xbb\x01\x03new", 7);   // field 3000: "new"
+            rv::data::Presentation back;
+            QVERIFY(pro::parsePresentation(bytes, back));
+            QStringList got;
+            for (const auto &r : pro::slidesInOrder(back)) got << r.groupName + ":" + pro::slideText(pro::slideOf(back.cues(r.cueIndex))->base_slide());
+            QCOMPARE(got, want);
+            QVERIFY(back.SerializeAsString().find("new") != std::string::npos);   // kept when saving
+            QCOMPARE(back.application_info().application_version().major_version(), 22u);
+        }
+        rv::data::Presentation back = v2;
+        pro::adoptNewLists(back);
+        QCOMPARE(pro::slidesInOrder(back, "A1").size(), p.cue_groups(1).cue_identifiers_size());
+    }
+
     void rtfStyleAndUnicode()
     {
         QByteArray src = "{\\rtf1\\ansi{\\fonttbl\\f0\\fswiss Helvetica;\\f1\\fnil Arial-BoldMT;}{\\colortbl;\\red255\\green0\\blue0;}"
