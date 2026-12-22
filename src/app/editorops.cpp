@@ -477,6 +477,21 @@ void EditorOps::flush()
     m_own = false;
 }
 
+void EditorOps::editDocument(const QString &path, const QString &merge, const std::function<void(Presentation &)> &fn)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return;
+    endText(true);
+    const QString keep = std::exchange(m_path, path);   // snap() records the document it is pointed at
+    snap(merge);
+    m_path = keep;
+    fn(*p);
+    m_pending.insert(path);
+    m_saveTimer.start();
+    refresh();
+    emit slideEdited(path);
+}
+
 void EditorOps::beginSlideOp(const QString &path)
 {
     endText(true);

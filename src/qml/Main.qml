@@ -42,7 +42,7 @@ ApplicationWindow {
         onToggleAudience: Screens.audienceEnabled = !Screens.audienceEnabled
         onToggleStage: Screens.stageEnabled = !Screens.stageEnabled
         editMode: win.mode === "edit" || win.mode === "theme"
-        onEditCommand: (c) => { if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c) }
+        onEditCommand: (c) => { if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c); else if (win.mode === "reflow") reflow.command(c) }
         onRevealRequested: { win.mode = "show"; library.reveal(App.selectedPath) }
         onViewModeRequested: (m) => { win.mode = "show"; grid.viewMode = m }
         continuous: grid.continuous
@@ -95,7 +95,7 @@ ApplicationWindow {
                     currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode === "theme" ? "edit" : win.mode)
                     SlideGrid { id: grid; playlistShown: library.playlistMode; onEditSlide: (cue) => { editor.cue = cue; win.mode = "edit" } }
                     EditorView { id: editor; theme: win.mode === "theme"; path: theme ? win.themePath : App.selectedPath; onThemePicked: (p) => win.editTheme(p) }
-                    ReflowView { path: App.selectedPath }
+                    ReflowView { id: reflow; path: App.selectedPath }
                     BibleView {}
                 }
             }

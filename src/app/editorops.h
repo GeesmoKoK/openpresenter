@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QTimer>
 #include <QVariantMap>
+#include <functional>
 #include "prodoc.h"
 
 #include <QQuickTextDocument>
@@ -91,6 +92,8 @@ public:
     Q_INVOKABLE QVariantList quickTexts(const QString &path, int cue) const;
     Q_INVOKABLE QString quickLoad(QQuickTextDocument *doc, const QString &path, const QVariantMap &text) const;   // the baseline for quickSave
     Q_INVOKABLE bool quickSave(const QString &path, const QVariantList &texts);   // [{uuid, cueUuid, doc, baseline}]: the changed ones, as one undo step
+    // one undoable, autosaved edit of any document; edits with the same merge key in quick succession are one undo step
+    void editDocument(const QString &path, const QString &merge, const std::function<void(rv::data::Presentation &)> &fn);
 
     // shared with tests: applies one text-format key to a cursor range
     static bool applyTextFormat(QTextDocument *doc, int start, int end, const QString &key, const QVariant &v);

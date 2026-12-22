@@ -178,7 +178,8 @@ void SlideView::paint(QPainter *p)
         slide = &shown;
     }
     if (moving) { if (!m_air.isValid()) m_air.start(); ctx.time = m_air.elapsed() / 1000.0; }
-    if (!moving && !linked) m_links.stop();
-    else if (const int every = moving ? 16 : 250; !m_links.isActive() || m_links.interval() != every) m_links.start(every);
+    // painting runs on the render thread (the main one waits), and a QTimer only works on its own thread
+    if (const int every = moving ? 16 : linked ? 250 : 0; every ? !m_links.isActive() || m_links.interval() != every : m_links.isActive())
+        QMetaObject::invokeMethod(&m_links, [this, every] { every ? m_links.start(every) : m_links.stop(); }, Qt::QueuedConnection);
     render::paintSlide(p, r, *slide, ctx);
 }
