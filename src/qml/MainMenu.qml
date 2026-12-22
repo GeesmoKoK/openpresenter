@@ -111,8 +111,8 @@ MenuBar {
         Action { text: qsTr("New Slide"); shortcut: "Ctrl+Shift+N"; enabled: App.selectedPath.length > 0; onTriggered: SlideOps.addSlide(App.selectedPath, "") }
         Action { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.showKeys; onTriggered: App.next() }
         Action { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.showKeys; onTriggered: App.previous() }
-        Action { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: MediaPlaylists.step(1) }
-        Action { text: qsTr("Previous Background"); shortcut: "Alt+Left"; onTriggered: MediaPlaylists.step(-1) }
+        Action { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: if (KeyMap.mainFocused) MediaPlaylists.step(1) }
+        Action { text: qsTr("Previous Background"); shortcut: "Alt+Left"; onTriggered: if (KeyMap.mainFocused) MediaPlaylists.step(-1) }
         MenuSeparator {}
         Action { text: qsTr("Clear All"); shortcut: "F1"; onTriggered: App.clearAll() }
         Action { text: qsTr("Clear Slide"); shortcut: "F2"; onTriggered: App.clearSlide() }

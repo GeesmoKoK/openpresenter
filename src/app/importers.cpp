@@ -1037,7 +1037,7 @@ bool importPlaylist(const QByteArray &data, const QString &libraryDir, const QSt
 // The playlist format is not published. Names and values are those of python-propresenter (MIT), see docs/GAPS.md.
 namespace {
 constexpr qint64 kMaxPro6 = 64 << 20;   // of one document or playlist file
-constexpr int kMaxNesting = 64;         // a folder and its list of children count as two; protobuf allows 100
+constexpr int kMaxNesting = 64;         // in messages, as they are saved: protobuf reads no file with more than 100 inside each other
 
 QString tr6(const char *s) { return LibraryOps::tr(s); }
 QString fold(const QString &s) { return s.normalized(QString::NormalizationForm_C).toLower(); }
@@ -1131,7 +1131,7 @@ private:
                 p->set_name(name.toStdString());
                 if (a.value("type") == u"2") p->set_type(rv::data::Playlist::TYPE_GROUP);
                 smart += !a.value("smartDirectoryURL").isEmpty();
-                content(x, *p, depth + 1);
+                content(x, *p, depth + 2);   // the folder and its list
             } else if (n == u"RVDocumentCue") {
                 auto *it = items.add_items();
                 id(it->mutable_uuid(), a.value("UUID").toString());

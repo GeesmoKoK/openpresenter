@@ -495,6 +495,19 @@ private slots:
         QCOMPARE(next[1].toMap()["path"].toString(), more.first());
         QVERIFY(next[2].toMap()["missing"].toBool());
 
+        // folders inside each other, with and without the array between them: what is saved can be read again
+        for (const bool array : {true, false}) {
+            QByteArray deep;
+            for (int i = 0; i < 300; ++i) deep = array ? pro6Node(2, "f", deep) : "<RVPlaylistNode displayName=\"f\" type=\"2\">" + deep + "</RVPlaylistNode>";
+            QVERIFY(put(tmp.filePath("deep.pro6pl"), pro6Playlist(deep)));
+            const auto r = imp::importPro6(tmp.filePath("deep.pro6pl"), app->libraryDir(), tmp.filePath("m"), std::atomic_bool(false));
+            rv::data::PlaylistDocument again;
+            QVERIFY2(r.error.isEmpty() && again.ParseFromString(r.playlists.SerializeAsString()), qPrintable(r.error));
+            int folders = 0;
+            for (const auto *p = &again.root_node(); p->playlists().playlists_size(); p = &p->playlists().playlists(0)) ++folders;
+            QVERIFY2(folders >= 20 && folders <= 34, qPrintable(QString::number(folders)));
+        }
+
         QSignalSpy failed(&ops, &LibraryOps::importFailed);
         QVERIFY(put(tmp.filePath("bad.pro6plx"), "PK nonsense") && put(tmp.filePath("bad.pro6pl"), "<!DOCTYPE a [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><a>&e;</a>"));
         QVERIFY(ops.importFiles({tmp.filePath("bad.pro6plx"), tmp.filePath("bad.pro6pl")}).isEmpty());
