@@ -19,6 +19,7 @@ Rectangle {
         { key: "name", title: qsTr("Name") }, { key: "category", title: qsTr("Category") },
         { key: "lastUsed", title: qsTr("Last Used") }, { key: "modified", title: qsTr("Modified") },
         { key: "arrangement", title: qsTr("Arrangement") }]
+    readonly property var scheduled: CalendarSchedule.starts   // the calendar will start these
     readonly property var folders: App.playlists.filter(p => p.folder)
 
     // follow playlists created, chosen or deleted elsewhere (menu bar, import)
@@ -177,9 +178,16 @@ Rectangle {
                                     x: 16 + (modelData.depth || 0) * 14; anchors.verticalCenter: parent.verticalCenter
                                 }
                                 Text {
-                                    anchors.left: oic.right; anchors.leftMargin: 6; anchors.right: cnt.left; anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: oic.right; anchors.leftMargin: 6; anchors.right: osched.left; anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.name; textFormat: Text.PlainText; elide: Text.ElideRight
                                     color: orow.sel ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.body
+                                }
+                                Icon {
+                                    id: osched
+                                    objectName: "scheduledIcon"
+                                    visible: modelData.kind === "playlist" && root.scheduled.indexOf(modelData.uuid) >= 0
+                                    name: "calendar"; size: 13; width: visible ? 17 : 0; color: orow.sel ? "white" : Theme.text
+                                    anchors.right: cnt.left; anchors.verticalCenter: parent.verticalCenter
                                 }
                                 Text {
                                     id: cnt
@@ -316,7 +324,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
                             Text {
-                                width: parent.width - (root.playlistMode ? (badge.visible ? 20 : 0) : root.columns.filter(k => k !== "name").length * 84) - 4
+                                width: parent.width - (root.playlistMode ? (badge.visible ? 20 : 0) : root.columns.filter(k => k !== "name").length * 84) - (sched.visible ? 20 : 0) - 4
                                 textFormat: Text.PlainText
                                 text: modelData.name + (modelData.arrangementName ? "  ·  " + modelData.arrangementName : "")
                                 color: drow.isHeader || drow.sel ? "white" : Theme.text
@@ -328,6 +336,7 @@ Rectangle {
                                 model: root.playlistMode ? [] : root.columns.filter(k => k !== "name")
                                 Text { width: 78; textFormat: Text.PlainText; text: root.cell(drow.doc, modelData); color: drow.sel ? "white" : Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
                             }
+                            Icon { id: sched; objectName: "scheduledIcon"; visible: root.scheduled.indexOf(root.playlistMode ? modelData.uuid : modelData.path) >= 0; name: "calendar"; size: 13; color: drow.isHeader || drow.sel ? "white" : Theme.text; anchors.verticalCenter: parent.verticalCenter }
                             Icon { id: badge; visible: !!modelData.announcements; name: "target"; size: 13; color: Theme.announce; anchors.verticalCenter: parent.verticalCenter }
                         }
                         MouseArea {

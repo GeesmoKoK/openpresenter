@@ -18,6 +18,7 @@ class CalendarSchedule : public QObject {
     QML_SINGLETON
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY calendarChanged)
     Q_PROPERTY(QVariantList events READ events NOTIFY calendarChanged)
+    Q_PROPERTY(QStringList starts READ starts NOTIFY startsChanged)
 public:
     static CalendarSchedule *instance();
     static CalendarSchedule *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
@@ -25,6 +26,7 @@ public:
     bool active() const { return m_doc.active(); }
     void setActive(bool a);
     QVariantList events() const;
+    QStringList starts() const;   // what events to come will start: uuids of playlists and items, paths of presentations; empty while the calendar is off
 
     Q_INVOKABLE QString add(const QString &name = {});
     Q_INVOKABLE void remove(const QString &uuid);
@@ -39,6 +41,7 @@ public:
 
 signals:
     void calendarChanged();
+    void startsChanged();
     void fired(const QString &uuid);
     void windowRequested();
 

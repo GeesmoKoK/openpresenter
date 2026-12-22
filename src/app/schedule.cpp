@@ -1,8 +1,11 @@
 #include "schedule.h"
 #include "actions.h"
+#include "appcontroller.h"
 #include "ctlconfig.h"
 #include "macros.h"
 #include "prodoc.h"
+#include <QSet>
+#include <functional>
 
 using Ev = rv::data::Calendar::Event;
 
@@ -59,6 +62,50 @@ CalendarSchedule::CalendarSchedule(QObject *parent) : QObject(parent)
     m_timer.setInterval(1000);
     connect(&m_timer, &QTimer::timeout, this, [this] { check(QDateTime::currentDateTime()); });
     m_timer.start();
+    auto *app = AppController::instance();
+    connect(this, &CalendarSchedule::calendarChanged, this, &CalendarSchedule::startsChanged);
+    connect(app, &AppController::playlistsChanged, this, &CalendarSchedule::startsChanged);
+    connect(app, &AppController::documentsChanged, this, &CalendarSchedule::startsChanged);
+    connect(Macros::instance(), &Macros::macrosChanged, this, &CalendarSchedule::startsChanged);
+}
+
+// Older files have one action (a playlist or a macro) instead of the list.
+static google::protobuf::RepeatedPtrField<rv::data::Action> actionsOf(const Ev &e)
+{
+    auto list = e.actions();
+    if (!list.empty()) return list;
+    if (e.action().has_macro()) {
+        const auto &id = e.action().macro().identification();
+        *list.Add() = Actions::fromMap({{"type", "macro"}, {"target", pro::uuid(id.parameter_uuid())}, {"targetName", QString::fromStdString(id.parameter_name())}});
+    } else if (e.action().has_playlist())
+        *list.Add() = Actions::fromMap({{"type", "libraryPlaylist"}, {"playlist", pro::uuid(e.action().playlist().playlist_uuid())}, {"item", pro::uuid(e.action().playlist().playlist_item_uuid())}});
+    return list;
+}
+
+QStringList CalendarSchedule::starts() const
+{
+    QStringList out;
+    if (!m_doc.active()) return out;
+    QSet<QString> seen;   // macros
+    std::function<void(const google::protobuf::RepeatedPtrField<rv::data::Action> &)> walk = [&](const auto &list) {
+        for (const auto &a : list) {
+            if (!a.isenabled()) continue;
+            if (a.has_macro()) {
+                const QString id = Macros::instance()->resolve(a.macro().identification());
+                if (seen.contains(id)) continue;
+                seen << id;
+                for (const auto &mc : std::as_const(*Macros::instance()).document().macros()) if (pro::uuid(mc.uuid()) == id) walk(mc.actions());
+                continue;
+            }
+            const QVariantMap m = Actions::toMap(a);
+            if (m["type"] != "libraryPlaylist" && m["type"] != "presentation") continue;
+            const QVariantMap to = Actions::startOf(m);
+            for (const char *k : {"playlist", "item", "path"}) if (to.contains(k)) out << to[k].toString();
+        }
+    };
+    const QDateTime now = QDateTime::currentDateTime();
+    for (const auto &e : m_doc.events()) if (calmath::nextOccurrence(e, now).isValid()) walk(actionsOf(e));
+    return out;
 }
 
 void CalendarSchedule::changed()
@@ -83,8 +130,7 @@ QVariantList CalendarSchedule::events() const
         QVariantList days;
         for (int d : e.recurrence_days()) days << d;
         QStringList summary;
-        for (const auto &a : e.actions()) summary << Actions::describe(Actions::toMap(a));
-        if (e.action().has_macro()) summary << tr("Macro: %1").arg(QString::fromStdString(e.action().macro().identification().parameter_name()));
+        for (const auto &a : actionsOf(e)) summary << Actions::describe(Actions::toMap(a));
         out << QVariantMap{{"uuid", pro::uuid(e.uuid())}, {"name", QString::fromStdString(e.name())}, {"description", QString::fromStdString(e.description())},
                            {"date", fromTs(e.date())}, {"days", days}, {"hasEnd", e.has_recurrence_limit_date()}, {"end", fromTs(e.recurrence_limit_date())},
                            {"next", calmath::nextOccurrence(e, now)}, {"upcoming", calmath::nextOccurrence(e, now).isValid()}, {"summary", summary.join(", ")}};
@@ -131,7 +177,7 @@ void CalendarSchedule::excludeDate(const QString &uuid, const QDateTime &date)
 QVariantList CalendarSchedule::actions(const QString &uuid) const
 {
     QVariantList out;
-    if (auto *e = const_cast<CalendarSchedule *>(this)->mfind(uuid)) for (const auto &a : e->actions()) out << Actions::toMap(a);
+    if (auto *e = const_cast<CalendarSchedule *>(this)->mfind(uuid)) for (const auto &a : actionsOf(*e)) out << Actions::toMap(a);
     return out;
 }
 
@@ -140,6 +186,7 @@ void CalendarSchedule::setActions(const QString &uuid, const QVariantList &actio
     auto *e = mfind(uuid);
     if (!e) return;
     e->clear_actions();
+    e->clear_action();   // it is in the list now
     for (const auto &v : actions) *e->add_actions() = Actions::fromMap(v.toMap());
     changed();
 }
@@ -148,10 +195,7 @@ void CalendarSchedule::test(const QString &uuid)
 {
     auto *e = mfind(uuid);
     if (!e) return;
-    Actions::instance()->runList(e->actions());
-    // legacy single action (playlist / macro)
-    if (e->action().has_macro()) Macros::instance()->trigger(Macros::instance()->resolve(e->action().macro().identification()));
-    if (e->action().has_playlist()) AppController::instance()->setCurrentPlaylist(pro::uuid(e->action().playlist().playlist_uuid()));
+    Actions::instance()->runList(actionsOf(*e));
     emit fired(pro::uuid(e->uuid()));
 }
 
@@ -160,6 +204,8 @@ void CalendarSchedule::check(const QDateTime &now)
     const QDateTime from = m_last;
     m_last = now;
     if (!m_doc.active()) return;
+    bool any = false;
     for (const auto &e : m_doc.events())
-        if (calmath::occursBetween(e, from, now)) test(pro::uuid(e.uuid()));
+        if (calmath::occursBetween(e, from, now)) { test(pro::uuid(e.uuid())); any = true; }
+    if (any) emit startsChanged();   // an event that does not repeat is over
 }

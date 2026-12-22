@@ -21,6 +21,7 @@ Item {
         "reflow": "M4 6h16 M4 10h16 M4 14h10 M4 18h7 M17 14v6 M14.5 17.5L17 20l2.5-2.5",
         "bible": "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11 M11 7v5 M9 9h4",
         "more": "M6 12h.01 M12 12h.01 M18 12h.01",
+        "calendar": "M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5",
         "chevron": "M7 10l5 5l5-5",
         "content": "M4 7l8-4l8 4l-8 4z M4 12l8 4l8-4 M4 17l8 4l8-4",
         "media": "M3 5h18v14H3z M3 15l5-5l4 4l3-3l6 6 M15.5 8.5h.01",
