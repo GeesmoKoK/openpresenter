@@ -26,6 +26,8 @@ public:
     static QVariantMap toMap(const rv::data::Action &a);
     static rv::data::Action fromMap(const QVariantMap &m);
     Q_INVOKABLE static QString describe(const QVariantMap &m);
+    // what a Library Playlist action starts: {playlist, index, item, kind} (no index: nothing to start), or a Presentation action: {path}; {} = not found
+    static QVariantMap startOf(const QVariantMap &m);
     Q_INVOKABLE static QVariantList actionTypes();          // palette: [{type, name, category}]
     Q_INVOKABLE static QVariantList midiDevices();
     Q_INVOKABLE void addToSlide(const QString &path, int cue, const QVariantMap &action);
@@ -74,7 +76,7 @@ private:
     void onMediaEnded(bool audio);
     void scheduleAdvance(const QString &path, int cue);
     int m_busy = 0;
-    int m_depth = 0;   // macro recursion guard
+    int m_depth = 0;   // guard: macros, playlists and presentations that start themselves
     QTimer m_advance, m_advanceTick;
     QElapsedTimer m_advanceClock;
     double m_advanceTotal = 0;

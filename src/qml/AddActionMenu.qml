@@ -41,7 +41,9 @@ Menu {
         case "videoInput": return LiveVideo.inputs.map((n, i) => ({ label: n.name, values: { inputDevice: n.device, inputName: n.name, inputIndex: i } }))
         case "audioBinPlaylist": return lists(AudioPlaylists.playlists)
         case "mediaBinPlaylist": return lists(MediaPlaylists.playlists)
-        case "libraryPlaylist": return lists(App.playlists)
+        case "libraryPlaylist": return lists(App.playlists).map(p => Object.assign(p, {   // and one of its items
+            items: [{ label: qsTr("First Item"), values: p.values }].concat(App.itemsOf(p.values.playlist).filter(i => i.kind === "presentation" || i.kind === "cue")
+                       .map(i => ({ label: i.name, values: Object.assign({ item: i.uuid, itemName: i.name }, p.values) }))) }))
         }
         return null
     }
@@ -67,7 +69,14 @@ Menu {
             id: one
             property string type
             property var list: []
-            onAboutToShow: { const l = root.targets(type); list = l.length ? l : [{ label: qsTr("Nothing to choose yet"), off: true }] }
+            property var given: null   // the items of a playlist
+            onAboutToShow: {
+                const l = given || root.targets(type)
+                if (l.length && l[0].items) {
+                    while (count) removeMenu(menuAt(0))
+                    for (const p of l) addMenu(typeMenu.createObject(one, { title: p.label.replace(/&/g, "&&"), type: type, given: p.items }))
+                } else list = l.length ? l : [{ label: qsTr("Nothing to choose yet"), off: true }]
+            }
             Repeater {
                 model: one.list
                 MenuItem {

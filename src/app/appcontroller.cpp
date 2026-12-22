@@ -108,6 +108,26 @@ QString AppController::libraryDir(const QString &library) const
     return QDir(m_root).filePath("Libraries/" + (library.isEmpty() ? m_library : library));
 }
 
+// Names are compared, never made into a path: they come from files. The uuid decides between equal names, and finds a renamed one.
+QString AppController::findPresentation(const QString &name, const QString &uuid) const
+{
+    QStringList libs = libraries(), all, named;
+    libs.removeAll(m_library);
+    libs.prepend(m_library);
+    for (const QString &l : std::as_const(libs))
+        for (const QFileInfo &fi : QDir(libraryDir(l)).entryInfoList({"*.pro"}, QDir::Files, QDir::Name | QDir::IgnoreCase)) {
+            all << fi.absoluteFilePath();
+            if (fi.completeBaseName() == name) named << fi.absoluteFilePath();
+        }
+    if (!uuid.isEmpty() && named.size() != 1) {
+        QStringList same;
+        for (const QString &f : std::as_const(named.isEmpty() ? all : named))
+            if (rv::data::Presentation p; pro::loadPresentation(f, p) && pro::uuid(p.uuid()) == uuid.toUpper()) same << f;
+        if (same.size() == 1 || (!named.isEmpty() && !same.isEmpty())) return same[0];   // copies share a uuid: without the name it could be any
+    }
+    return named.value(0);
+}
+
 bool AppController::createLibrary(const QString &name)
 {
     bool ok = QDir().mkpath(libraryDir(name));

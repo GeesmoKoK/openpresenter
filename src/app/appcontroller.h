@@ -55,6 +55,7 @@ public:
     QVariantList documents() const { return m_documents; }
     Q_INVOKABLE void refreshLibrary();
     Q_INVOKABLE QString libraryDir(const QString &library = {}) const;
+    QString findPresentation(const QString &name, const QString &uuid = {}) const;   // in every library, the open one first; "" = none
     Q_INVOKABLE bool createLibrary(const QString &name);
     Q_INVOKABLE QString newPresentation(const QString &name);
     Q_INVOKABLE QString importFile(const QString &fileOrUrl);   // copies a .pro into the current library
@@ -65,7 +66,7 @@ public:
     QVariantList playlists() const;
     QString currentPlaylist() const { return m_playlist; }
     void setCurrentPlaylist(const QString &uuid);
-    QVariantList itemsOf(const QString &playlistUuid) const;
+    Q_INVOKABLE QVariantList itemsOf(const QString &playlistUuid) const;
     QVariantList playlistItems() const { return itemsOf(m_playlist); }
     Q_INVOKABLE QString createPlaylist(const QString &name, bool folder = false, const QString &parentUuid = {});
     Q_INVOKABLE void renamePlaylist(const QString &uuid, const QString &name);

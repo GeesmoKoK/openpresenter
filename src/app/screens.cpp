@@ -903,7 +903,7 @@ void Screens::runExternal(const QString &type, const QVariantMap &m)
     if (type == "look") makeLookLive(pick(looks(), m));
     else if (type == "mask") {
         const QString id = pick(masks(), m);
-        if (!id.isEmpty() || m["targetName"].toString().isEmpty())
+        if (!id.isEmpty() || (m["target"].toString().isEmpty() && (m["targetName"].toString().isEmpty() || m["targetName"] == tr("None"))))   // None: no mask
             for (const auto &v : screensOfType("audience", false)) setLookLayer("live", v.toMap()["uuid"].toString(), "mask", id);
     } else if (type == "stageLayout" || type == "slideDestination") {
         for (const auto &v : m["assignments"].toList()) {
@@ -915,14 +915,9 @@ void Screens::runExternal(const QString &type, const QVariantMap &m)
         if (t != Action::StageLayoutType::SLIDE_TARGET_NO_CHANGE) setStageOnly(t == Action::StageLayoutType::SLIDE_TARGET_STAGE_ONLY);
     } else if (type == "announcementsClear") clearAnnouncements();
     else if (type == "announcementsPresentation") {
-        for (const auto &v : AppController::instance()->documents()) {
-            const QVariantMap doc = v.toMap();
-            if (doc["name"] != m["targetName"]) continue;
-            m_annPath = doc["path"].toString();
-            m_annCue = -1;
-            stepAnnouncement(1);
-            return;
-        }
+        m_annPath = m["path"].toString();
+        m_annCue = -1;
+        stepAnnouncement(1);
     }
 }
 

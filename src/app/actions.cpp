@@ -7,6 +7,7 @@
 #include "macros.h"
 #include "mediaengine.h"
 #include "messages.h"
+#include "notifications.h"
 #include "midi.h"
 #include "prodoc.h"
 #include "props.h"
@@ -15,6 +16,7 @@
 #include "timers.h"
 #include <QFileInfo>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 
 using rv::data::Action;
 using AT = rv::data::Action;
@@ -315,11 +317,39 @@ QString Actions::describe(const QVariantMap &m)
     else if (t == "timer") detail = timerOps.value(m.value("op").toInt()) + (target.isEmpty() ? QString() : " " + target);
     else if (t == "clear") detail = layers.value(m.value("layer").toInt());
     else if (t == "prop") detail = (m.value("clear").toBool() ? tr("Clear ") : QString()) + target;
-    else if (t.endsWith("Playlist")) detail = m.value("playlistName").toString();
+    else if (t.endsWith("Playlist")) detail = QStringList{m.value("playlistName").toString(), m.value("itemName").toString()}.filter(QRegularExpression(".")).join(" ▸ ");
     else if (t == "transport") detail = m.value("command").toString();
     else if (t == "capture") detail = m.value("start").toBool() ? tr("Start") : tr("Stop");
     else detail = target;
     return detail.isEmpty() ? typeName : typeName + ": " + detail;
+}
+
+QVariantMap Actions::startOf(const QVariantMap &m)
+{
+    auto *app = AppController::instance();
+    if (m["type"] == "presentation") {
+        const QString path = app->findPresentation(m["targetName"].toString(), m["target"].toString());
+        return path.isEmpty() ? QVariantMap() : QVariantMap{{"path", path}};
+    }
+    // by uuid, else by name: a file from another computer
+    auto find = [](const QVariantList &l, const QString &id, const QString &name) {
+        for (int i = 0; i < l.size(); ++i) if (!id.isEmpty() && l[i].toMap()["uuid"] == id) return i;
+        for (int i = 0; i < l.size(); ++i) if (!name.isEmpty() && l[i].toMap()["name"] == name) return i;
+        return -1;
+    };
+    QVariantList lists;
+    for (const auto &p : app->playlists()) if (!p.toMap()["folder"].toBool()) lists << p;
+    const int at = find(lists, m["playlist"].toString(), m["playlistName"].toString());
+    if (at < 0) return {};
+    QVariantMap out{{"playlist", lists[at].toMap()["uuid"]}};
+    const QVariantList items = app->itemsOf(out["playlist"].toString());
+    const QString id = m["item"].toString(), name = m["itemName"].toString();
+    int i = -1;
+    if (!id.isEmpty() || !name.isEmpty()) i = find(items, id, name);
+    else for (int k = 0; k < items.size() && i < 0; ++k)
+        if (const QVariantMap it = items[k].toMap(); (it["kind"] == "presentation" || it["kind"] == "cue") && !it["missing"].toBool()) i = k;
+    if (i >= 0) { out["index"] = i; out["item"] = items[i].toMap()["uuid"]; out["kind"] = items[i].toMap()["kind"]; }
+    return out;
 }
 
 // ---------------------------------------------------------------- runtime
@@ -485,10 +515,14 @@ void Actions::clearTarget(int target, bool ann)
 
 void Actions::runNow(const Action &a)
 {
-    const QVariantMap m = toMap(a);
+    QVariantMap m = toMap(a);
     const QString t = m["type"].toString();
+    const int nested = t == "macro" || t == "libraryPlaylist" || t == "presentation";
+    if (nested && m_depth > 8) return; // it starts itself
     ++m_busy;
-    const auto done = qScopeGuard([this] { --m_busy; });
+    m_depth += nested;
+    const auto done = qScopeGuard([this, nested] { --m_busy; m_depth -= nested; });
+    auto notFound = [&m] { Notifications::instance()->post("media", tr("Not found, nothing was started: %1").arg(describe(m))); };
     emit actionRun(m);
     auto *app = AppController::instance();
     if (t == "audio") AudioPlaylists::instance()->playAction(a);
@@ -518,34 +552,27 @@ void Actions::runNow(const Action &a)
             props->show(id, !tr.auto_clear_enabled() ? Props::OwnAutoClear : tr.auto_clear_follows_prop_duration() ? Props::VideoLength : tr.auto_clear_duration());
         }
     } else if (t == "message") Messages::instance()->show(Messages::instance()->resolve(a.message().message_identificaton()), a.message().content());
-    else if (t == "macro") {
-        if (m_depth > 8) return; // a macro calling itself
-        ++m_depth;
-        Macros::instance()->trigger(Macros::instance()->resolve(a.macro().identification()));
-        --m_depth;
-    } else if (t == "audioBinPlaylist") {
+    else if (t == "macro") Macros::instance()->trigger(Macros::instance()->resolve(a.macro().identification()));
+    else if (t == "audioBinPlaylist") {
         auto *ab = AudioPlaylists::instance();
         QString pl = m["playlist"].toString();
         if (pl.isEmpty())
             for (const auto &p : ab->playlists()) if (p.toMap()["name"] == m["playlistName"]) pl = p.toMap()["uuid"].toString();
         ab->playPlaylist(pl, m["item"].toString());
     } else if (t == "libraryPlaylist") {
-        if (m["selectPlaylist"].toBool() || app->currentPlaylist() != m["playlist"].toString()) app->setCurrentPlaylist(m["playlist"].toString());
-        const QVariantList items = app->playlistItems();
-        for (int i = 0; i < items.size(); ++i) {
-            const QVariantMap it = items[i].toMap();
-            if (it["uuid"].toString() != m["item"].toString()) continue;
-            app->setSelectedItem(i);
-            app->startSelected();
-        }
-    } else if (t == "presentation" && !m["announcements"].toBool()) {
-        for (const auto &d : app->documents()) {
-            const QVariantMap dm = d.toMap();
-            if (dm["name"] != m["targetName"]) continue;
-            app->setSelectedPath(dm["path"].toString());
-            app->startSelected();
-            break;
-        }
+        const QVariantMap to = startOf(m);
+        const QString pl = to["playlist"].toString();
+        if (!pl.isEmpty() && (m["selectPlaylist"].toBool() || app->currentPlaylist() != pl)) app->setCurrentPlaylist(pl);
+        if (!to.contains("index")) { notFound(); return; }
+        app->setSelectedItem(to["index"].toInt());
+        if (to["kind"] == "presentation") app->startSelected();
+        else app->triggerItem(to["index"].toInt());
+    } else if (t == "presentation") {
+        const QString path = startOf(m)["path"].toString();
+        if (path.isEmpty()) { notFound(); return; }
+        if (m["announcements"].toBool()) { m["path"] = path; emit externalAction("announcementsPresentation", m); return; }
+        app->setSelectedPath(path);
+        app->startSelected();
     } else if (t == "transport") {
         auto *me = MediaEngine::instance();
         if (m["command"] == "play") { if (!me->playing()) me->togglePlay("media"); }
@@ -555,7 +582,7 @@ void Actions::runNow(const Action &a)
         midi::send(m["targetName"].toString(), midi::note(m["noteOn"].toBool(), m["channel"].toInt(), m["note"].toInt(), m["velocity"].toInt()));
     } else if (t == "slide" || t == "propSlide") {
         // the slide itself is shown by AppController
-    } else emit externalAction(t == "presentation" ? "announcementsPresentation" : t, m);
+    } else emit externalAction(t, m);
 }
 
 static rv::data::Cue *cueAt(const QString &path, int cue)

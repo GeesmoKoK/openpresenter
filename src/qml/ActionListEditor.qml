@@ -28,6 +28,13 @@ Item {
     function removeAt(i) { const list = actions.slice(); list.splice(i, 1); current = Math.min(current, list.length - 1); commit(list) }
     function move(i, d) { const list = actions.slice(); const j = i + d; if (j < 0 || j >= list.length) return; const t = list[i]; list[i] = list[j]; list[j] = t; current = j; commit(list) }
 
+    // by uuid, else by name, as the actions are run
+    function find(items, uuid, name, nameKey, none) {
+        const i = uuid ? items.findIndex(x => x.uuid === uuid) : -1
+        return i >= 0 ? i : name ? items.findIndex(x => x[nameKey || "name"] === name) : uuid || none === undefined ? -1 : none
+    }
+    function merge(values) { const list = actions.slice(); list[current] = Object.assign({}, list[current], values); commit(list) }
+
     component Combo: ShowControlsCombo { implicitHeight: 22; font.pixelSize: Theme.small; Layout.fillWidth: true }
     component Lbl: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.small; Layout.preferredWidth: 90 }
     // picker over a list of {uuid, name} objects
@@ -35,7 +42,9 @@ Item {
         property var items: []
         property string nameKey: "name"
         model: items.map(x => x[nameKey])
-        currentIndex: root.act ? items.findIndex(x => x.uuid === root.act.target || (!root.act.target && x[nameKey] === root.act.targetName)) : -1
+        property int none: -1     // the item for an action without a target
+        currentIndex: root.act ? root.find(items, root.act.target, root.act.targetName, nameKey, none) : -1
+        displayText: currentIndex < 0 && root.act ? root.act.targetName || "" : currentText   // not in the list: its name in the file
         onActivated: (i) => root.setTarget(items[i].uuid, items[i][nameKey])
     }
 
@@ -159,16 +168,29 @@ Item {
                 Lbl { visible: form.t === "macro"; text: qsTr("Macro") }
                 Picker { visible: form.t === "macro"; items: Macros.allMacros }
                 Lbl { visible: form.t === "presentation"; text: qsTr("Presentation") }
-                Picker { visible: form.t === "presentation"; items: App.documents.map(d => ({ uuid: "", name: d.name })) }
+                Picker { objectName: "actionPresentation"; visible: form.t === "presentation"; items: App.documents.map(d => ({ uuid: "", name: d.name })) }
 
                 // playlists
                 Lbl { visible: form.t === "audioBinPlaylist" || form.t === "libraryPlaylist" || form.t === "mediaBinPlaylist"; text: qsTr("Playlist") }
                 Combo {
+                    id: playlistBox
+                    objectName: "actionPlaylist"
                     visible: form.t === "audioBinPlaylist" || form.t === "libraryPlaylist" || form.t === "mediaBinPlaylist"
                     readonly property var items: (form.t === "audioBinPlaylist" ? AudioPlaylists.playlists : form.t === "libraryPlaylist" ? App.playlists : MediaPlaylists.playlists).filter(p => !p.folder)
-                    model: items.length ? items.map(p => p.name) : [root.act && root.act.playlistName ? root.act.playlistName : ""]
-                    currentIndex: root.act ? Math.max(0, items.findIndex(p => p.uuid === root.act.playlist)) : -1
-                    onActivated: (i) => { const list = root.actions.slice(); const m = Object.assign({}, list[root.current]); m.playlist = items[i].uuid; m.playlistName = items[i].name; list[root.current] = m; root.commit(list) }
+                    model: items.map(p => p.name)
+                    currentIndex: root.act ? root.find(items, root.act.playlist, root.act.playlistName) : -1
+                    displayText: currentIndex < 0 && root.act ? root.act.playlistName || "" : currentText
+                    onActivated: (i) => root.merge({ playlist: items[i].uuid, playlistName: items[i].name, item: "", itemName: "" })
+                }
+                Lbl { visible: form.t === "libraryPlaylist"; text: qsTr("Item") }
+                Combo {
+                    objectName: "actionItem"
+                    visible: form.t === "libraryPlaylist"
+                    readonly property var items: visible && playlistBox.currentIndex >= 0 ? App.itemsOf(playlistBox.items[playlistBox.currentIndex].uuid).filter(i => i.kind === "presentation" || i.kind === "cue") : []
+                    model: [qsTr("First Item")].concat(items.map(i => i.name))
+                    currentIndex: !root.act || !(root.act.item || root.act.itemName) ? 0 : root.find(items, root.act.item, root.act.itemName) + 1 || -1
+                    displayText: currentIndex < 0 && root.act ? root.act.itemName || qsTr("Missing item") : currentText
+                    onActivated: (i) => root.merge({ item: i > 0 ? items[i - 1].uuid : "", itemName: i > 0 ? items[i - 1].name : "" })
                 }
 
                 Lbl { visible: form.t === "videoInput"; text: qsTr("Input") }
@@ -195,7 +217,7 @@ Item {
 
                 // targets owned by other modules: identified by name
                 Lbl { visible: ["look", "mask", "communication"].indexOf(form.t) >= 0; text: form.t === "look" ? qsTr("Look") : form.t === "mask" ? qsTr("Mask") : qsTr("Device") }
-                Picker { visible: form.t === "look" || form.t === "mask"; items: form.t === "look" ? Screens.looks : [{ uuid: "", name: qsTr("None") }].concat(Screens.masks) }
+                Picker { objectName: "actionLookMask"; visible: form.t === "look" || form.t === "mask"; none: form.t === "mask" ? 0 : -1; items: form.t === "look" ? Screens.looks : [{ uuid: "", name: qsTr("None") }].concat(Screens.masks) }
                 Picker { visible: form.t === "communication" && items.length > 0; items: form.t === "communication" ? Actions.midiDevices() : []; Layout.columnSpan: 1 }
                 Lbl { visible: form.t === "communication" && Actions.midiDevices().length === 0; text: Qt.platform.os === "linux" ? qsTr("No MIDI output port found") : qsTr("MIDI output works on Linux only"); Layout.fillWidth: true; wrapMode: Text.Wrap }
                 // one stage layout per stage screen
