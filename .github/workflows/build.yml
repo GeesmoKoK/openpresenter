@@ -21,7 +21,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with: { version: "${{ env.QT }}", modules: qtmultimedia qtshadertools, cache: true }
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON
-      - run: cmake --build build
+      - run: cmake --build build -- -k 0
       - run: ctest --test-dir build --output-on-failure -j3
       - run: |
           curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
@@ -42,8 +42,8 @@ jobs:
       - run: vcpkg install zlib:x64-windows-static-md
       - run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON
-          "-DZLIB_ROOT=$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md"
-      - run: cmake --build build
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+      - run: cmake --build build -- -k 0
       - run: ctest --test-dir build --output-on-failure -j3
       - run: |
           cmake --install build --prefix "$PWD/build/tree"

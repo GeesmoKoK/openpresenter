@@ -117,7 +117,8 @@ Qt Shader Tools) and [vcpkg](https://vcpkg.io). Then, in an "x64 Native Tools Co
 ```bat
 vcpkg install zlib:x64-windows-static-md
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON ^
-  -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\msvc2022_64 -DZLIB_ROOT=C:\vcpkg\installed\x64-windows-static-md
+  -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\msvc2022_64 -DVCPKG_TARGET_TRIPLET=x64-windows-static-md ^
+  -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
 cmake --build build
 cmake --install build --prefix C:\OpenPresenter
 C:\OpenPresenter\bin\openpresenter.exe
