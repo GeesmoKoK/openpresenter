@@ -41,7 +41,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Hot keys for slides, groups, playlists; Key Mappings window (menu commands, macros, props, timers, groups, clear groups)
 - [x] Settings that are saved but have no effect (the ones without an engine behind them were removed)
 - [x] Action types with no handler (background, mediaBinPlaylist, multiScreen, communication/MIDI...), Action Palette. Audio Input, Background, Multi Screen and External Presentation actions are kept in files but marked "(not supported)"; MIDI out is Linux only and never tried on hardware
-- [x] Timers colour triggers; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
+- [x] Timers colour triggers; format of the hours, minutes, seconds and milliseconds of a timer on a slide, a stage layout or in a message; Go To Next "After Action"; clear group "restart presentation"; props duration; audio loop-for-time, columns
 - [x] Playlists: media items, hot keys, folder reload without restart, Continuous Playlist, header settings and Trigger
 - [x] Selecting several slides, slide number + Enter, Quick Edit window
 - [ ] Quick Edit (and on-canvas editing) draws text without its stroke, gradient or shadow while typing; they are kept when saving

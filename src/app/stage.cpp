@@ -458,6 +458,17 @@ void StageLayouts::setElement(const QString &layoutUuid, int i, const QString &k
     edited(QStringList{"x", "y", "w", "h"}.contains(key) ? QString("%1/%2/box").arg(layoutUuid).arg(i) : QString());   // a drag sets two of them
 }
 
+QVariantMap StageLayouts::timerFormat(const Slide::Element &se)
+{
+    auto of = [](const auto &l, const Timer::Format &none) { return timermath::formatMap(l.has_timer_format() && timermath::drawsTime(l.timer_format()) ? l.timer_format() : none); };
+    for (const auto &dl : se.data_links()) {
+        if (dl.has_timer_text()) return of(dl.timer_text(), timermath::fullFormat());
+        if (dl.has_video_countdown()) return of(dl.video_countdown(), timermath::defaultFormat());
+        if (dl.has_audio_countdown()) return of(dl.audio_countdown(), timermath::defaultFormat());
+    }
+    return {};
+}
+
 bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const QVariant &v)
 {
     auto link = [&](auto has, auto mut) { for (auto &dl : *se->mutable_data_links()) if ((dl.*has)()) return (dl.*mut)(); return (se->add_data_links()->*mut)(); };
@@ -472,6 +483,16 @@ bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const Q
             if (dl.has_timer_text()) timermath::parseTriggers(v.toString(), dl.mutable_timer_text()->mutable_color_triggers());
             else if (dl.has_video_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_video_countdown()->mutable_color_triggers());
             else if (dl.has_audio_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_audio_countdown()->mutable_color_triggers());
+    }
+    else if (key.startsWith("timerFormat.")) {   // timerFormat.minute...: the first choice stores the format that was shown
+        auto set = [&](auto *l, const Timer::Format &none) {
+            Timer::Format f = l->has_timer_format() && timermath::drawsTime(l->timer_format()) ? l->timer_format() : none;
+            if (timermath::setFormatUnit(&f, key.section('.', 1), v.toInt())) *l->mutable_timer_format() = f;
+        };
+        for (auto &dl : *se->mutable_data_links())
+            if (dl.has_timer_text()) set(dl.mutable_timer_text(), timermath::fullFormat());
+            else if (dl.has_video_countdown()) set(dl.mutable_video_countdown(), timermath::defaultFormat());
+            else if (dl.has_audio_countdown()) set(dl.mutable_audio_countdown(), timermath::defaultFormat());
     }
     else if (key == "format") link(&DL::has_clock_text, &DL::mutable_clock_text)->set_clock_format_string(v.toString().toStdString());
     else if (key == "file") {   // picked by the operator: its folder may be read from now on, on this computer only
@@ -545,6 +566,12 @@ QString mmss(double sec)
                      : QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QChar('0'));
 }
 
+// l: a VideoCountdown or AudioCountdown
+template<class L> QString countdownText(const L &l, double sec)
+{
+    return l.has_timer_format() && timermath::drawsTime(l.timer_format()) ? timermath::format(std::max(0.0, sec), l.timer_format()) : mmss(sec);
+}
+
 QString timerText(const DL::TimerText &t, QColor *color)
 {
     auto *timers = Timers::instance();
@@ -552,7 +579,7 @@ QString timerText(const DL::TimerText &t, QColor *color)
     if (!timers->find(id)) id = timers->uuidByName(QString::fromStdString(t.timer_name()));
     if (id.isEmpty()) return {};
     *color = timermath::triggerColor(t.color_triggers(), timers->seconds(id), timermath::isCountdown(timers->find(id)->configuration()));
-    return t.has_timer_format() ? timers->text(id, t.timer_format()) : timers->text(id);
+    return t.has_timer_format() && timermath::drawsTime(t.timer_format()) ? timers->text(id, t.timer_format()) : timers->text(id);
 }
 
 // The element a link points to, by id, then by name.
@@ -673,8 +700,8 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             const auto &m = dl->stage_message();
             if (m.should_flash() && !text.isEmpty() && flash) { e->mutable_fill()->set_enable(true); *e->mutable_fill()->mutable_color() = m.flash_color(); }
         }
-        else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? mmss((me->remaining("media")) / 1000.0) : QString();
-        else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? mmss((me->remaining("audio")) / 1000.0) : QString();
+        else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? countdownText(dl->video_countdown(), me->remaining("media") / 1000.0) : QString();
+        else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? countdownText(dl->audio_countdown(), me->remaining("audio") / 1000.0) : QString();
         if (kind == "videoCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->video_countdown().color_triggers(), (me->remaining("media")) / 1000.0, true);
         else if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->remaining("audio")) / 1000.0, true);
         else if (kind == "groupName" && li.pos >= 0) text = li.order[li.pos].groupName;

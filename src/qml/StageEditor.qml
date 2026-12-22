@@ -226,6 +226,7 @@ ScreensToolWindow {
                     }
                     ScreensField { visible: win.el && ["timer", "videoCountdown", "audioCountdown"].indexOf(win.el.kind) >= 0; label: qsTr("Color Triggers")
                         TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "1:00 yellow, 0:10 red"; text: win.el ? win.el.triggers || "" : ""; onEditingFinished: win.set("triggers", text) } }
+                    TimerFormat { visible: !!stageObject.props["link.timerFormat"]; format: stageObject.props["link.timerFormat"]; onChosen: (unit, style) => win.set("timerFormat." + unit, style) }
                     ScreensField { visible: win.el && win.el.kind === "clock"; label: qsTr("Format"); TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "h:mm:ss AP"; text: win.el ? win.el.format || "" : ""; onEditingFinished: win.set("format", text) } }
                     ScreensField {
                         visible: win.el && win.el.kind === "screen"; label: qsTr("Screen")

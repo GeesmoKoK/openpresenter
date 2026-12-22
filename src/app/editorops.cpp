@@ -819,10 +819,14 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se)
     for (const auto &dl : se.data_links()) if (dl.has_ticker()) ticker = QString::fromStdString(dl.ticker().text_type().text());
     p["ticker"] = ticker;
     const QString kind = StageLayouts::kindOf(se);
+    if (const QVariantMap f = StageLayouts::timerFormat(se); !f.isEmpty()) p["link.timerFormat"] = f;
     p["link"] = kind == "text" || kind == "shape" ? QString() : kind;
     QVariantList conditions;
     for (const auto &dl : se.data_links()) {
         if (dl.has_timer_text()) p["link.timer"] = QString::fromStdString(dl.timer_text().timer_name());
+        if (dl.has_timer_text()) p["link.triggers"] = timermath::triggersText(dl.timer_text().color_triggers());
+        if (dl.has_video_countdown()) p["link.triggers"] = timermath::triggersText(dl.video_countdown().color_triggers());
+        if (dl.has_audio_countdown()) p["link.triggers"] = timermath::triggersText(dl.audio_countdown().color_triggers());
         if (dl.has_clock_text()) p["link.format"] = QString::fromStdString(dl.clock_text().clock_format_string());
         if (dl.has_alternate_text()) { p["link.element"] = QString::fromStdString(dl.alternate_text().other_element_name()); p["link.transform"] = int(dl.alternate_text().text_transform()); }
         if (dl.has_file_feed()) p["link.file"] = pro::resolveUrl(dl.file_feed().url());

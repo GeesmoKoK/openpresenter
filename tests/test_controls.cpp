@@ -133,6 +133,32 @@ private slots:
         TFmt ms = d; ms.set_millisecond(TFmt::STYLE_LONG); ms.set_show_milliseconds_under_minute_only(true);
         QCOMPARE(timermath::format(12.345, ms), QString("0:12.34"));   // minutes "Short" are not removed
         QCOMPARE(timermath::format(75.5, ms), QString("1:16"));
+        QCOMPARE(timermath::format(300, s), QString("300"));
+        TFmt hs = s; hs.set_hour(TFmt::STYLE_SHORT); hs.set_second(TFmt::STYLE_LONG);   // only minutes hidden
+        QCOMPARE(timermath::format(4500, hs), QString("1:900"));
+        TFmt noSec; noSec.set_minute(TFmt::STYLE_SHORT); noSec.set_millisecond(TFmt::STYLE_SHORT);   // seconds hidden -> into the tenths
+        QCOMPARE(timermath::format(65.5, noSec), QString("1.55"));
+        TFmt tenths; tenths.set_millisecond(TFmt::STYLE_SHORT);
+        QCOMPARE(timermath::format(65.5, tenths), QString("655"));
+        TFmt rare = d; rare.set_millisecond(TFmt::STYLE_REMOVE_LONG);
+        QCOMPARE(timermath::format(5.25, rare), QString("0:05.25"));
+        QCOMPARE(timermath::format(5, rare), QString("0:05"));
+    }
+
+    void timerFormatChoices()
+    {
+        TFmt f = timermath::defaultFormat();
+        QCOMPARE(timermath::formatMap(f)["sample"].toString().section(' ', 0, 0), QString("1:15:00"));
+        QVERIFY(timermath::setFormatUnit(&f, "hour", TFmt::STYLE_NONE));
+        QVERIFY(timermath::setFormatUnit(&f, "minute", TFmt::STYLE_NONE));
+        QCOMPARE(timermath::formatMap(f)["sample"].toString().section(' ', 0, 0), QString("4500"));
+        QVERIFY(!timermath::setFormatUnit(&f, "second", TFmt::STYLE_NONE));   // the last one stays
+        QVERIFY(!timermath::setFormatUnit(&f, "second", 9));
+        QVERIFY(!timermath::setFormatUnit(&f, "week", 1));
+        QCOMPARE(int(f.second()), int(TFmt::STYLE_LONG));
+        f.set_is_wall_clock_time(true);
+        QVERIFY(timermath::setFormatUnit(&f, "minute", TFmt::STYLE_SHORT));
+        QCOMPARE(timermath::format(300, f), QString("5:00"));
     }
 
     void tokens()

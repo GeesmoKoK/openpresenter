@@ -42,7 +42,7 @@ public:
     Q_INVOKABLE int addObject(const QString &layoutUuid, const QString &kind);
     Q_INVOKABLE void removeElement(const QString &layoutUuid, int index);
     Q_INVOKABLE void raiseElement(const QString &layoutUuid, int index, bool toFront);
-    // keys: x y w h name text fontSize flash flashColor timer triggers format screen; the look: setElementProp
+    // keys: x y w h name text fontSize flash flashColor timer triggers format timerFormat.<unit> screen; the look: setElementProp
     Q_INVOKABLE void setElement(const QString &layoutUuid, int index, const QString &key, const QVariant &value);
     Q_INVOKABLE void setBackground(const QString &layoutUuid, const QColor &c);
     // the inspector of the Edit mode on a stage object: same keys as EditorOps::props / setProp. {} = no such object
@@ -69,7 +69,8 @@ public:
     // Text of a "Text File" object, or why it is not shown. Layouts come from anywhere: only text files (.txt .csv .json .xml,
     // 64 KiB) under the library, the media folders or a folder the operator picked in the editor on this computer are read.
     static QString feedText(const QString &file, bool *ok = nullptr);
-    static bool setLinkOption(rv::data::Slide::Element *e, const QString &key, const QVariant &v); // timer, triggers, format
+    static bool setLinkOption(rv::data::Slide::Element *e, const QString &key, const QVariant &v); // timer, triggers, format, timerFormat.<unit>
+    static QVariantMap timerFormat(const rv::data::Slide::Element &e);   // timermath::formatMap of a timer or countdown
 
 signals:
     void changed();

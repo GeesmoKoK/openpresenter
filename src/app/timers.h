@@ -21,7 +21,13 @@ double targetOfDay(const rv::data::Timer::Configuration::TimerTypeCountdownToTim
 double value(const rv::data::Timer::Configuration &c, double runSeconds, double nowSecOfDay);
 bool isCountdown(const rv::data::Timer::Configuration &c);
 bool reachedEnd(const rv::data::Timer::Configuration &c, double value);
-rv::data::Timer::Format defaultFormat();
+rv::data::Timer::Format defaultFormat();                  // 5:00: messages, video and audio countdowns
+rv::data::Timer::Format fullFormat();                     // 00:05:00: timers on slides and stage layouts
+bool drawsTime(const rv::data::Timer::Format &f);         // false: every unit is hidden
+// For TimerFormat.qml: {hour, minute, second, millisecond: Style, sample: text}
+QVariantMap formatMap(const rv::data::Timer::Format &f);
+// unit: a key of formatMap. False: nothing changed (unknown, or it would hide the last unit).
+bool setFormatUnit(rv::data::Timer::Format *f, const QString &unit, int style);
 // Colour Triggers of timer text: a countdown keeps the colour of the last time it passed on its way down, an elapsed timer on its way up.
 // Text form for editors: "1:00 yellow, 0:10 #ff0000".
 using Triggers = google::protobuf::RepeatedPtrField<rv::data::Slide::Element::DataLink::ColorTrigger>;

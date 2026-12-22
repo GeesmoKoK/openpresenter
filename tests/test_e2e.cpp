@@ -39,6 +39,7 @@
 #include "prodoc.h"
 #include "screens.h"
 #include "slidesmodel.h"
+#include "stage.h"
 #include "keymap.h"
 
 extern void qml_register_types_OpenPresenter();
@@ -3124,6 +3125,91 @@ private slots:
         s->toggleWindowedOutput(screen);
         win->requestActivate();
         QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
+    // F2: the units of a countdown, chosen in the slide editor, the Stage Editor and a message
+    void timerFormats()
+    {
+        const QString timer = js("Timers.add('Service')").toString();   // 5:00, not running
+        auto choose = [&](QQuickItem *from, const QString &unit, int style) {   // as a pick from the list does
+            QQuickItem *box = item("timerFormat_" + unit, from);
+            QVERIFY(box);
+            QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, style)));
+        };
+        auto sample = [&](QQuickItem *from) { auto *i = item("timerFormatSample", from); return i ? i->property("text").toString().section(' ', 0, 0) : QString(); };
+
+        const QString f = lib("Plain Song");
+        select("Plain Song");
+        win->setProperty("mode", "edit");
+        js("editor.cue = 0");
+        js("EditorOps.selection = [0]");
+        QTRY_VERIFY(js("EditorOps.props.selected").toInt() > 0);
+        const int steps = 7;   // edits below, undone at the end
+        js("EditorOps.setProp('link', 'timer')");
+        js("EditorOps.setProp('link.timer', 'Service')");
+        auto link = [](const rv::data::Presentation &p) {
+            for (const auto &e : pro::slideOf(p.cues(0))->base_slide().elements())
+                for (const auto &d : e.data_links()) if (d.has_timer_text()) return d.timer_text();
+            return rv::data::Slide::Element::DataLink::TimerText();
+        };
+        auto shown = [&] {
+            auto s = pro::slideOf(DocStore::instance()->get(f)->cues(0))->base_slide();
+            StageLayouts::resolve(&s, false, true);
+            return pro::slideText(s);
+        };
+        QVERIFY(!link(*DocStore::instance()->get(f)).has_timer_format());   // looking at it stores nothing
+        QVERIFY2(shown().contains("00:05:00"), qPrintable(shown()));
+        QQuickItem *edit = nullptr;
+        QTRY_VERIFY((edit = labelled("Linked Text", win->contentItem())));
+        edit = edit->parentItem()->parentItem();
+        QTRY_COMPARE(sample(edit), QString("01:15:00"));
+        choose(edit, "hour", 0);
+        choose(edit, "minute", 0);
+        choose(edit, "second", 1);
+        QTRY_COMPARE(sample(edit), QString("4500"));
+        QVERIFY2(shown().contains("300") && !shown().contains(':'), qPrintable(shown()));
+        choose(edit, "second", 0);   // refused: nothing would be left
+        QCOMPARE(sample(edit), QString("4500"));
+        QCOMPARE(item("timerFormat_second", edit)->property("currentIndex").toInt(), 1);
+        js("EditorOps.setProp('link.triggers', '10:00 yellow')");
+        QVERIFY(DocStore::instance()->save(f));
+        rv::data::Presentation disk;
+        QVERIFY(pro::loadPresentation(f, disk));
+        QCOMPARE(int(link(disk).timer_format().minute()), 0);
+        QCOMPARE(int(link(disk).timer_format().second()), 1);
+        QCOMPARE(link(disk).color_triggers_size(), 1);
+        for (int i = 0; i < steps; ++i) js("EditorOps.undo()");
+        js("EditorOps.selection = []");
+        win->setProperty("mode", "show");
+
+        js("Screens.openWindow('stageEditor')");
+        QTRY_VERIFY(titled("Stage Editor"));
+        QQuickWindow *w = titled("Stage Editor");
+        const QString l = js("StageLayouts.addLayout('blank', 'Count')").toString();
+        js("StageLayouts.addObject('" + l + "', 'timer')");
+        js("StageLayouts.addObject('" + l + "', 'videoCountdown')");
+        QVERIFY(QQmlProperty::write(w, "sel", l));
+        QTRY_COMPARE(sample(w->contentItem()), QString("01:15:00"));
+        choose(w->contentItem(), "hour", 3);
+        QTRY_COMPARE(sample(w->contentItem()), QString("1:15:00"));
+        w->setProperty("elIdx", 1);
+        choose(w->contentItem(), "millisecond", 1);
+        QTRY_COMPARE(sample(w->contentItem()), QString("1:15:00.0"));
+        js("StageLayouts.removeLayout('" + l + "')");
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+
+        const QString m = js("Messages.add('Start')").toString();
+        js("Messages.setText('" + m + "', 'In {Service}')");
+        QCOMPARE(js("Messages.preview('" + m + "')").toString(), QString("In 5:00"));
+        js("Messages.setTokenValue('" + m + "', 'Service', '5:00')");
+        js("Messages.setTokenFormat('" + m + "', 'Service', 'minute', 0)");
+        QCOMPARE(js("Messages.preview('" + m + "')").toString(), QString("In 300"));
+        js("Messages.setTokenValue('" + m + "', 'Service', '')");   // without the duration the format stays
+        QCOMPARE(js("Messages.preview('" + m + "')").toString(), QString("In 300"));
+        js("Messages.remove('" + m + "')");
+        js("Timers.remove('" + timer + "')");
     }
 
     void realBinaryStartsAndPaints()

@@ -64,6 +64,39 @@ TFmt defaultFormat()
     return f;
 }
 
+TFmt fullFormat()
+{
+    TFmt f;
+    f.set_hour(TFmt::STYLE_LONG);
+    f.set_minute(TFmt::STYLE_LONG);
+    f.set_second(TFmt::STYLE_LONG);
+    return f;
+}
+
+bool drawsTime(const TFmt &f) { return f.is_wall_clock_time() || f.hour() || f.minute() || f.second() || f.millisecond(); }
+
+QVariantMap formatMap(const TFmt &f)
+{
+    return {{"hour", int(f.hour())}, {"minute", int(f.minute())}, {"second", int(f.second())}, {"millisecond", int(f.millisecond())},
+            {"sample", format(4500, f) + QStringLiteral("  ·  ") + format(300, f)}};
+}
+
+bool setFormatUnit(TFmt *f, const QString &unit, int style)
+{
+    if (!TFmt::Style_IsValid(style)) return false;
+    TFmt n = *f;
+    const auto st = TFmt::Style(style);
+    if (unit == "hour") n.set_hour(st);
+    else if (unit == "minute") n.set_minute(st);
+    else if (unit == "second") n.set_second(st);
+    else if (unit == "millisecond") n.set_millisecond(st);
+    else return false;
+    n.set_is_wall_clock_time(false);   // that one has no units
+    if (!drawsTime(n)) return false;
+    *f = n;
+    return true;
+}
+
 QColor triggerColor(const Triggers &t, double seconds, bool countdown)
 {
     const rv::data::Slide::Element::DataLink::ColorTrigger *best = nullptr;
@@ -122,9 +155,11 @@ QString format(double seconds, const TFmt &f, bool countdown)
     }
     QString s = out.join(':');
     if (showMs) {
-        qint64 frac = ms % 1000;
-        bool longMs = f.millisecond() == TFmt::STYLE_LONG || f.millisecond() == TFmt::STYLE_REMOVE_LONG;
-        s += '.' + (longMs ? QString::number(frac / 10).rightJustified(2, '0') : QString::number(frac / 100));
+        const bool longMs = f.millisecond() == TFmt::STYLE_LONG || f.millisecond() == TFmt::STYLE_REMOVE_LONG;
+        const bool removable = f.millisecond() == TFmt::STYLE_REMOVE_SHORT || f.millisecond() == TFmt::STYLE_REMOVE_LONG;
+        const qint64 frac = rest / (longMs ? 10 : 100);   // hidden seconds are still in it
+        if (s.isEmpty()) s = QString::number(frac);
+        else if (frac || !removable) s += '.' + QString::number(frac).rightJustified(longMs ? 2 : 1, '0');
     }
     return (neg && ms > 0 ? "-" : "") + s;
 }
@@ -327,9 +362,7 @@ bool Timers::isExpired(const QString &uuid) const
 
 QString Timers::text(const QString &uuid) const
 {
-    TFmt f;
-    f.set_hour(TFmt::STYLE_LONG); f.set_minute(TFmt::STYLE_LONG); f.set_second(TFmt::STYLE_LONG);
-    return text(uuid, f);
+    return text(uuid, timermath::fullFormat());
 }
 
 QString Timers::text(const QString &uuid, const TFmt &f) const

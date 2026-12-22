@@ -58,6 +58,7 @@ public:
     Q_INVOKABLE void rename(const QString &uuid, const QString &title);
     Q_INVOKABLE void setText(const QString &uuid, const QString &text);
     Q_INVOKABLE void setTokenValue(const QString &uuid, const QString &token, const QString &value);
+    Q_INVOKABLE void setTokenFormat(const QString &uuid, const QString &token, const QString &unit, int style);   // see timermath::setFormatUnit
     Q_INVOKABLE void setClearType(const QString &uuid, int type);   // 0 manual, 1 after time, 2 after timers
     Q_INVOKABLE void setTimeToRemove(const QString &uuid, double seconds);
     Q_INVOKABLE void setVisibleOnNetwork(const QString &uuid, bool on);

@@ -114,22 +114,26 @@ Item {
                 // token values
                 Repeater {
                     model: root.msg ? root.msg.tokens : []
-                    RowLayout {
+                    ColumnLayout {
+                        id: token
                         required property var modelData
                         Layout.fillWidth: true
-                        Rectangle {
-                            radius: 8; implicitHeight: 18; implicitWidth: tk.implicitWidth + 14
-                            color: modelData.kind === "text" ? Theme.select : modelData.kind === "timer" ? Theme.live : Theme.media
-                            Text { id: tk; anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData.name; color: "white"; font.pixelSize: Theme.tiny }
+                        RowLayout {
+                            Rectangle {
+                                radius: 8; implicitHeight: 18; implicitWidth: tk.implicitWidth + 14
+                                color: token.modelData.kind === "text" ? Theme.select : token.modelData.kind === "timer" ? Theme.live : Theme.media
+                                Text { id: tk; anchors.centerIn: parent; textFormat: Text.PlainText; text: token.modelData.name; color: "white"; font.pixelSize: Theme.tiny }
+                            }
+                            ShowControlsField {
+                                Layout.fillWidth: true
+                                visible: token.modelData.kind !== "clock"
+                                placeholderText: token.modelData.kind === "timer" ? qsTr("Duration override (e.g. 5:00)") : qsTr("Value")
+                                text: token.modelData.value
+                                onEditingFinished: Messages.setTokenValue(root.selected, token.modelData.name, text)
+                            }
+                            Label2 { visible: token.modelData.kind === "clock"; text: Timers.clockText }
                         }
-                        ShowControlsField {
-                            Layout.fillWidth: true
-                            visible: modelData.kind !== "clock"
-                            placeholderText: modelData.kind === "timer" ? qsTr("Duration override (e.g. 5:00)") : qsTr("Value")
-                            text: modelData.value
-                            onEditingFinished: Messages.setTokenValue(root.selected, modelData.name, text)
-                        }
-                        Label2 { visible: modelData.kind === "clock"; text: Timers.clockText }
+                        TimerFormat { visible: token.modelData.kind === "timer"; format: token.modelData.format; onChosen: (unit, style) => Messages.setTokenFormat(root.selected, token.modelData.name, unit, style) }
                     }
                 }
                 RowLayout {

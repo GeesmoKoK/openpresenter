@@ -116,6 +116,14 @@ static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Sli
     return false;
 }
 
+// How a timer token is drawn: as v (its value now) says, else as the message says
+static rv::data::Timer::Format timerFormat(const Message &m, const Message::Token &t, const Message::TokenValue *v)
+{
+    for (const auto *x : {v, msgtext::valueFor(m, t, nullptr)})
+        if (x && x->timer().has_format() && timermath::drawsTime(x->timer().format())) return x->timer().format();
+    return timermath::defaultFormat();
+}
+
 Messages *Messages::instance()
 {
     static Messages *s = new Messages;
@@ -208,6 +216,7 @@ QVariantList Messages::list() const
             QString val = t.has_text() && v ? QString::fromStdString(v->text().value())
                         : t.has_timer() && v && v->timer().configuration().has_countdown() ? timermath::formatHms(v->timer().configuration().countdown().duration()) : QString();
             tokens << QVariantMap{{"name", msgtext::tokenName(t)}, {"kind", kind}, {"value", val},
+                                  {"format", t.has_timer() ? timermath::formatMap(timerFormat(m, t, v)) : QVariantMap()},
                                   {"timerUuid", t.has_timer() ? pro::uuid(t.timer().timer_uuid()) : QString()}};
         }
         out << QVariantMap{{"uuid", pro::uuid(m.uuid())}, {"title", QString::fromStdString(m.title())}, {"text", QString::fromStdString(m.message_text())},
@@ -268,13 +277,29 @@ void Messages::setTokenValue(const QString &uuid, const QString &token, const QS
         if (!v) { v = m->add_token_values(); *v->mutable_token_id() = t.uuid(); v->set_token_name(token.toStdString()); }
         if (t.has_text()) v->mutable_text()->set_value(value.toStdString());
         else if (t.has_timer()) {
-            if (value.trimmed().isEmpty()) v->clear_timer();
+            if (value.trimmed().isEmpty()) { if (v->timer().has_format()) v->mutable_timer()->clear_configuration(); else v->clear_timer(); }
             else {
                 auto *c = v->mutable_timer()->mutable_configuration();
                 if (auto *timer = Timers::instance()->find(pro::uuid(t.timer().timer_uuid()))) *c = timer->configuration();
                 c->mutable_countdown()->set_duration(timermath::parseDuration(value));
             }
         }
+        changed();
+        return;
+    }
+}
+
+void Messages::setTokenFormat(const QString &uuid, const QString &token, const QString &unit, int style)
+{
+    auto *m = mfind(uuid);
+    if (!m) return;
+    for (const auto &t : m->tokens()) {
+        if (!t.has_timer() || msgtext::tokenName(t) != token) continue;
+        auto *v = const_cast<Message::TokenValue *>(msgtext::valueFor(*m, t, nullptr));
+        auto f = timerFormat(*m, t, v);
+        if (!timermath::setFormatUnit(&f, unit, style)) return;
+        if (!v) { v = m->add_token_values(); *v->mutable_token_id() = t.uuid(); v->set_token_name(token.toStdString()); }
+        *v->mutable_timer()->mutable_format() = f;
         changed();
         return;
     }
@@ -316,12 +341,11 @@ QString Messages::textFor(const Message &m) const
 {
     auto it = m_active.constFind(pro::uuid(m.uuid()));
     const msgtext::Values *ov = it != m_active.cend() ? &*it : nullptr;
-    return msgtext::substitute(m, ov, [](const Message::Token &t, const Message::TokenValue *v) -> QString {
+    return msgtext::substitute(m, ov, [&m](const Message::Token &t, const Message::TokenValue *v) -> QString {
         if (t.has_clock()) return v && v->has_clock() ? timermath::clock(QDateTime::currentDateTime(), v->clock().format()) : Timers::instance()->clockText();
         QString id = pro::uuid(t.timer().timer_uuid());
         if (!Timers::instance()->find(id)) id = Timers::instance()->uuidByName(QString::fromStdString(t.timer().name()));
-        auto f = v && v->has_timer() && v->timer().has_format() ? v->timer().format() : timermath::defaultFormat();
-        return Timers::instance()->text(id, f);
+        return Timers::instance()->text(id, timerFormat(m, t, v));
     });
 }
 

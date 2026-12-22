@@ -433,6 +433,8 @@ Rectangle {
                         title: qsTr("Linked Text"); visible: !insp.stage; open: !!insp.ed.props.link
                         Combo { ed: insp.ed; label: qsTr("Shows"); key: "link"; values: [""].concat(insp.linkKinds.map(k => k.kind)); options: [qsTr("Its own text")].concat(insp.linkKinds.map(k => k.name)) }
                         Combo { ed: insp.ed; label: qsTr("Timer"); key: "link.timer"; visible: insp.ed.props.link === "timer"; values: Timers.list.map(t => t.name); options: values }
+                        TimerFormat { visible: !!insp.ed.props["link.timerFormat"]; format: insp.ed.props["link.timerFormat"]; onChosen: (unit, style) => insp.ed.setProp("link.timerFormat." + unit, style) }
+                        Txt { ed: insp.ed; label: qsTr("Color Triggers"); key: "link.triggers"; visible: !!insp.ed.props["link.timerFormat"]; placeholder: "1:00 yellow, 0:10 red" }
                         Txt { ed: insp.ed; label: qsTr("Format"); key: "link.format"; visible: insp.ed.props.link === "clock"; placeholder: "h:mm a" }
                         Combo { ed: insp.ed; label: qsTr("Object"); key: "link.element"; visible: insp.ed.props.link === "elementText"; values: insp.ed.elements.map(e => e.name); options: values }
                         Combo { ed: insp.ed; label: qsTr("Text"); key: "link.transform"; visible: insp.ed.props.link === "elementText"; options: [qsTr("As it is"), qsTr("Without line returns"), qsTr("One word per line"), qsTr("One character per line")] }
