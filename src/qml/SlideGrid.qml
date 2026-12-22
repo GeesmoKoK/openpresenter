@@ -124,7 +124,15 @@ Rectangle {
         App.trigger(path, cue, n - 1)
     }
 
-    SlidesModel { id: slides; path: root.path; itemArrangement: root.arrangementOf(root.item) }
+    SlidesModel {
+        id: slides
+        path: root.path; itemArrangement: root.arrangementOf(root.item)
+        onContentChanged: {   // the same slides stay selected when others come, go or move
+            if (root.selectedRow < 0) return
+            const list = followed(root.rows), at = followed([root.selectedRow])
+            if (String(list) !== String(root.rows) || at[0] !== root.selectedRow) root.select(list, at.length ? at[0] : list.length ? list[list.length - 1] : -1)
+        }
+    }
     Connections {   // media dropped between slides
         target: MediaPlaylists
         function onSlidesAdded(path, cues) {

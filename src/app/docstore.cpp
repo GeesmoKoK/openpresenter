@@ -29,7 +29,7 @@ void DocStore::adopt(const QString &path, const rv::data::Presentation &p)
     m_docs.insert(path, std::make_shared<rv::data::Presentation>(p));
     m_dirty.insert(path);
     m_rev[path]++;
-    emit documentChanged(path);
+    changed(path);
 }
 
 void DocStore::touch(const QString &path)
@@ -37,14 +37,14 @@ void DocStore::touch(const QString &path)
     m_dirty.insert(path);
     m_rev[path]++;
     if (m_held) m_heldTouch.insert(path);
-    else emit documentChanged(path);
+    else changed(path);
 }
 
 void DocStore::release()
 {
     m_held = false;
     const auto touched = std::exchange(m_heldTouch, {}), saved = std::exchange(m_heldSave, {});
-    for (const QString &p : touched) emit documentChanged(p);
+    for (const QString &p : touched) changed(p);
     for (const QString &p : saved) save(p);
 }
 
@@ -65,7 +65,7 @@ void DocStore::reload(const QString &path)
     m_docs.remove(path);
     m_dirty.remove(path);
     m_rev[path]++;
-    emit documentChanged(path);
+    changed(path);
 }
 
 QStringList DocStore::reloadChanged()
@@ -92,9 +92,110 @@ QString DocStore::name(const QString &path)
 
 const rv::data::PresentationSlide *DocStore::slide(const QString &path, int cue)
 {
-    auto *p = get(path);
-    if (!p || cue < 0 || cue >= p->cues_size()) return nullptr;
-    return pro::slideOf(p->cues(cue));
+    const auto *c = this->cue(path, cue);
+    return c ? pro::slideOf(*c) : nullptr;
+}
+
+static int indexOf(const rv::data::Presentation *p, const Pin &pin)
+{
+    auto is = [&](int i) { return p && i >= 0 && i < p->cues_size() && p->cues(i).uuid().string() == pin.uuid; };
+    if (is(pin.index)) return pin.index;
+    for (int i = 0; p && !pin.uuid.empty() && i < p->cues_size(); ++i) if (is(i)) return i;
+    return -1;
+}
+
+const rv::data::Cue *DocStore::cue(const QString &path, int cue)
+{
+    if (cue < Pin::First) {
+        auto *p = get(path);
+        return p && cue >= 0 && cue < p->cues_size() ? &p->cues(cue) : nullptr;
+    }
+    for (const auto &w : std::as_const(m_pins))
+        if (const PinRef pin = w.lock(); pin && pin->id == cue) {
+            const auto *p = get(pin->path);
+            const int i = indexOf(p, *pin);
+            return i < 0 ? &pin->copy : &p->cues(i);
+        }
+    return nullptr;
+}
+
+PinRef DocStore::pin(const QString &path, int cue)
+{
+    const auto *c = cue < Pin::First ? this->cue(path, cue) : nullptr;
+    if (!c) return nullptr;
+    m_pins.removeIf([](const std::weak_ptr<Pin> &w) { return w.expired(); });
+    PinRef pin;
+    for (const auto &w : std::as_const(m_pins))
+        if (const PinRef x = w.lock(); x->path == path && indexOf(get(path), *x) == cue) pin = x;
+    if (!pin) {
+        pin = std::make_shared<Pin>(Pin{m_nextPin++, path, c->uuid().string(), cue, *c});
+        m_pins << pin;
+    }
+    pin->index = cue;
+    m_recent.removeAll(pin);
+    m_recent << pin;
+    if (m_recent.size() > 8) m_recent.removeFirst();
+    return pin;
+}
+
+void DocStore::followPins(const QString &path)
+{
+    for (const auto &w : std::as_const(m_pins)) {
+        const PinRef pin = w.lock();
+        const auto *p = pin && pin->path == path ? get(path) : nullptr;
+        if (!p) continue;
+        pin->index = indexOf(p, *pin);
+        if (pin->index >= 0) pin->copy = p->cues(pin->index);
+    }
+}
+
+void OnAir::show(const QString &p, int cue, int row, const QString &a)
+{
+    auto *store = DocStore::instance();
+    path = p;
+    arrangement = a;
+    slide = store->pin(path, cue);
+    m_cue = cue;
+    const auto *doc = store->get(path);
+    m_order = doc ? pro::idsInOrder(*doc, arrangement) : QStringList();
+    m_id = slide ? pro::uuid(slide->copy.uuid()) : QString();
+    const QVector<int> cues = order();
+    row = cues.value(row, -1) == cue ? row : int(cues.indexOf(cue));
+    m_place = {row, row >= 0};
+}
+
+bool OnAir::follow()
+{
+    auto *store = DocStore::instance();
+    const auto *doc = store->get(path);
+    if (!doc) return false;   // the file is gone, or being replaced
+    store->followPins(path);
+    const QStringList now = pro::idsInOrder(*doc, arrangement);
+    const pro::Place place = pro::follow(m_order, m_place, m_id, now);
+    const int cue = slide ? slide->index : -1;
+    const bool moved = cue != m_cue || place.row != m_place.row || place.there != m_place.there;
+    m_order = now;
+    m_place = place;
+    m_cue = cue;
+    return moved;
+}
+
+QVector<int> OnAir::order() const
+{
+    QVector<int> out;
+    if (const auto *doc = DocStore::instance()->get(path))
+        for (const auto &r : pro::slidesInOrder(*doc, arrangement)) out << r.cueIndex;
+    return out;
+}
+
+int OnAir::step(int dir) const
+{
+    const auto *doc = DocStore::instance()->get(path);
+    const QVector<int> rows = order();
+    if (!doc) return -1;
+    for (int i = m_place.there ? m_place.row + dir : dir > 0 ? std::max(0, m_place.row) : m_place.row - 1; i >= 0 && i < rows.size(); i += dir)
+        if (const auto &c = doc->cues(rows[i]); c.isenabled() || !c.actions_size()) return i;
+    return -1;
 }
 
 QImage DocStore::image(const QString &file)

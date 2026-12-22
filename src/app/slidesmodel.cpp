@@ -22,6 +22,7 @@ void SlidesModel::setPath(const QString &p)
 {
     if (p == m_path) return;
     m_path = p;
+    m_ids.clear();
     rebuild();
     emit pathChanged();
 }
@@ -52,6 +53,7 @@ void SlidesModel::rebuild()
     m_rows.clear();
     m_groupIds.clear();
     m_arrangement.clear();
+    m_before = std::exchange(m_ids, {});
     if (auto *doc = DocStore::instance()->get(m_path)) {
         m_arrangement = m_item == "-" ? QString() : !m_item.isEmpty() ? m_item : pro::uuid(doc->selected_arrangement());
         // an empty arrangement id means "no arrangement": plain group order
@@ -59,11 +61,21 @@ void SlidesModel::rebuild()
         QHash<QString, QString> groupOfCue;
         for (const auto &cg : doc->cue_groups())
             for (const auto &c : cg.cue_identifiers()) groupOfCue.insert(pro::uuid(c), pro::uuid(cg.group().uuid()));
+        for (const auto &r : m_rows) m_ids << pro::uuid(doc->cues(r.cueIndex).uuid());
         for (const auto &r : m_rows) m_groupIds << groupOfCue.value(pro::uuid(doc->cues(r.cueIndex).uuid()));
     }
     endResetModel();
     emit contentChanged();
     if (m_arrangement != before) emit arrangementChanged();
+}
+
+QVariantList SlidesModel::followed(const QVariantList &rows) const
+{
+    if (m_before == m_ids || m_before.isEmpty()) return rows;
+    QVariantList out;
+    for (const QVariant &r : rows)
+        if (const pro::Place p = pro::follow(m_before, {r.toInt(), true}, m_before.value(r.toInt()), m_ids); p.there && !out.contains(p.row)) out << p.row;
+    return out;
 }
 
 int SlidesModel::rowOfCue(int cue) const

@@ -34,6 +34,7 @@ public:
     Q_INVOKABLE int cueAt(int row) const { return row >= 0 && row < m_rows.size() ? m_rows[row].cueIndex : -1; }
     Q_INVOKABLE QString ownHotKey(int cue) const { const int r = rowOfCue(cue); return r < 0 ? QString() : m_rows[r].hotKey; }
     Q_INVOKABLE int rowOfCue(int cue) const;
+    Q_INVOKABLE QVariantList followed(const QVariantList &rows) const;   // in contentChanged: where the slides of these rows are now, without those that are gone
     Q_INVOKABLE QVariantMap get(int row) const;   // every role of one row, by role name
 
 signals:
@@ -47,4 +48,5 @@ private:
     QString m_path, m_arrangement, m_item;
     QVector<pro::SlideRef> m_rows;
     QVector<QString> m_groupIds;
+    QStringList m_ids, m_before;   // cue uuids in play order, now and before the last change
 };

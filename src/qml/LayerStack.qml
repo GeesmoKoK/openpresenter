@@ -85,13 +85,13 @@ Rectangle {
             on: root.layers.slide
             TransitionHost {
                 anchors.fill: parent
-                content: Screens.audienceCue >= 0 ? { path: Screens.audiencePath, cue: Screens.audienceCue } : null
+                content: Screens.audienceSlide >= 0 ? { path: Screens.audiencePath, cue: Screens.audienceSlide } : null
                 resolver: root.slideTransition
                 delegate: LiveSlide { theme: root.layers.theme }
             }
             Text {   // Settings > General > Copyright Display
                 objectName: "copyright"
-                visible: Screens.audienceCue >= 0 && text.length > 0
+                visible: Screens.audienceSlide >= 0 && text.length > 0
                 textFormat: Text.PlainText; text: App.copyrightText
                 width: parent.width * 0.9
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.02 }
@@ -112,7 +112,7 @@ Rectangle {
             }
             TransitionHost {
                 anchors.fill: parent
-                content: Screens.announcementCue >= 0 ? { path: Screens.announcementPath, cue: Screens.announcementCue } : null
+                content: Screens.announcementSlide >= 0 ? { path: Screens.announcementPath, cue: Screens.announcementSlide } : null
                 resolver: root.slideTransition
                 delegate: LiveSlide { media: MediaEngine.announcement }
             }

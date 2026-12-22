@@ -159,6 +159,51 @@ QVector<SlideRef> slidesInOrder(const rv::data::Presentation &p, const QString &
     return out;
 }
 
+QStringList idsInOrder(const rv::data::Presentation &p, const QString &arrangementUuid)
+{
+    QStringList out;
+    for (const auto &r : slidesInOrder(p, arrangementUuid)) out << uuid(p.cues(r.cueIndex).uuid());
+    return out;
+}
+
+Place follow(const QStringList &before, Place at, const QString &id, const QStringList &after)
+{
+    if (before == after) return at;
+    const int n = int(before.size()), m = int(after.size());
+    QVector<int> to(n, -1);                       // row before -> row after
+    int a = 0, z = 0;
+    while (a < n && a < m && before[a] == after[a]) { to[a] = a; ++a; }
+    while (z < n - a && z < m - a && before[n - 1 - z] == after[m - 1 - z]) { to[n - 1 - z] = m - 1 - z; ++z; }
+    // the longest common part of what is between them
+    // ponytail: quadratic; an edit that changes more than 2000 x 2000 rows only follows its two ends
+    const int w = n - z - a, h = m - z - a;
+    if (w > 0 && h > 0 && qint64(w) * h <= 4000000) {
+        QVector<int> len((w + 1) * (h + 1), 0);
+        auto l = [&](int i, int j) -> int & { return len[i * (h + 1) + j]; };
+        for (int i = w - 1; i >= 0; --i)
+            for (int j = h - 1; j >= 0; --j) l(i, j) = before[a + i] == after[a + j] ? l(i + 1, j + 1) + 1 : std::max(l(i + 1, j), l(i, j + 1));
+        for (int i = 0, j = 0; i < w && j < h;) {
+            if (before[a + i] == after[a + j]) { to[a + i] = a + j; ++i; ++j; }
+            else if (l(i + 1, j) >= l(i, j + 1)) ++i;
+            else ++j;
+        }
+    }
+    if (at.there && at.row >= 0 && at.row < n && to[at.row] >= 0) return {to[at.row], true};
+    // taken out: the gap is before the slide that followed it
+    int gap = at.row;
+    if (at.row >= 0) {
+        gap = -1;
+        for (int i = at.row + at.there; i < n && gap < 0; ++i) gap = to[i];
+        for (int i = std::min(at.row, n) - 1; i >= 0 && gap < 0; --i) if (to[i] >= 0) gap = to[i] + 1;
+        if (gap < 0) gap = std::min(at.row, m);
+    }
+    // or it was moved, or came back (undo): the nearest one that was not there before
+    int best = -1;
+    for (int j = 0; j < m; ++j)
+        if (!id.isEmpty() && after[j] == id && !to.contains(j) && (best < 0 || std::abs(j - gap) < std::abs(best - gap))) best = j;
+    return best >= 0 ? Place{best, true} : Place{gap, false};
+}
+
 static QString rootDir(rv::data::URL::LocalRelativePath::Root r)
 {
     using R = rv::data::URL::LocalRelativePath;

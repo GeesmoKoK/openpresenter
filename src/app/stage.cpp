@@ -618,7 +618,7 @@ QString StageLayouts::feedText(const QString &file, bool *ok)
 namespace {
 struct LiveInfo {
     QString path;
-    int cue = -1, next = -1;
+    int cue = -1, next = -1, nextRow = -1;   // cue: the Pin number, next: an index
     rv::data::Presentation *doc = nullptr;
     QVector<pro::SlideRef> order;
     int pos = -1;
@@ -629,8 +629,9 @@ LiveInfo liveInfo()
     LiveInfo li;
     auto *app = AppController::instance();
     li.path = app->livePath();
-    li.cue = app->liveCue();
+    li.cue = app->liveSlide();
     li.next = app->nextCue();
+    li.nextRow = app->nextRow();
     li.doc = DocStore::instance()->get(li.path);
     if (li.doc) li.order = pro::slidesInOrder(*li.doc, app->liveArrangement());
     li.pos = app->liveRow() < li.order.size() ? app->liveRow() : -1;
@@ -798,14 +799,14 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
         else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? countdownText(dl->audio_countdown(), me->remaining("audio") / 1000.0) : QString();
         if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->remaining("audio")) / 1000.0, true);
         else if (kind == "groupName" && li.pos >= 0) text = li.order[li.pos].groupName;
-        else if (kind == "nextGroupName" && li.pos >= 0) {
+        else if (kind == "nextGroupName" && li.nextRow >= 0) {
             const bool nextSlide = dl->group_name().groupsource() == DL::GROUP_SOURCE_TYPE_NEXT_SLIDE;
-            for (int j = li.pos + 1; j < li.order.size(); ++j)
-                if (nextSlide || li.order[j].groupName != li.order[li.pos].groupName) { text = li.order[j].groupName; break; }
+            for (int j = li.nextRow; j < li.order.size(); ++j)
+                if (nextSlide || li.pos < 0 || li.order[j].groupName != li.order[li.pos].groupName) { text = li.order[j].groupName; break; }
         }
         else if (kind == "groupColor") { replace = false; if (li.pos >= 0 && li.order[li.pos].groupColor.isValid()) { e->mutable_fill()->set_enable(true); pro::setColor(e->mutable_fill()->mutable_color(), li.order[li.pos].groupColor); } }
         else if (kind == "slideLabel") {
-            const int j = dl->slide_label_text().slide_label_source() == DL::SLIDE_LABEL_SOURCE_NEXT_SLIDE ? li.pos + 1 : li.pos;
+            const int j = dl->slide_label_text().slide_label_source() == DL::SLIDE_LABEL_SOURCE_NEXT_SLIDE ? li.nextRow : li.pos;
             if (j >= 0 && j < li.order.size()) text = li.order[j].label;
         }
         else if (kind == "slideCount" && li.pos >= 0) {

@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <functional>
+#include "docstore.h"
 #include "proworkspace.pb.h"
 
 // Output system (SPEC §1.6, §2.5, §4.1–4.6, §4.26): audience/stage screens and their outputs,
@@ -28,9 +29,9 @@ class Screens : public QObject {
     Q_PROPERTY(bool stageEnabled READ stageEnabled WRITE setStageEnabled NOTIFY outputWindowsChanged)
     Q_PROPERTY(bool stageOnly READ stageOnly WRITE setStageOnly NOTIFY audienceChanged)
     Q_PROPERTY(QString audiencePath READ audiencePath NOTIFY audienceChanged)
-    Q_PROPERTY(int audienceCue READ audienceCue NOTIFY audienceChanged)
+    Q_PROPERTY(int audienceSlide READ audienceSlide NOTIFY audienceChanged)          // what to show, for a SlideView (see Pin); -1 = nothing
     Q_PROPERTY(QString announcementPath READ announcementPath NOTIFY announcementsChanged)
-    Q_PROPERTY(int announcementCue READ announcementCue NOTIFY announcementsChanged)
+    Q_PROPERTY(int announcementSlide READ announcementSlide NOTIFY announcementsChanged)
     Q_PROPERTY(QVariantMap testPattern READ testPattern WRITE setTestPattern NOTIFY testPatternChanged)
     Q_PROPERTY(QVariantMap layerSources READ layerSources NOTIFY layerSourcesChanged)
     Q_PROPERTY(bool identify MEMBER m_identify NOTIFY identifyChanged)
@@ -56,9 +57,12 @@ public:
     bool stageOnly() const { return m_stageOnly; }
     void setStageOnly(bool on);
     QString audiencePath() const { return m_audPath; }
-    int audienceCue() const { return m_audCue; }
-    QString announcementPath() const { return m_annPath; }
-    int announcementCue() const { return m_annCue; }
+    int audienceSlide() const { return m_audSlide ? m_audSlide->id : -1; }
+    int audienceCue() const { return m_audSlide ? m_audSlide->index : -1; }     // index in the document, -1 also when that slide was deleted
+    QString announcementPath() const { return m_ann.path; }
+    int announcementSlide() const { return m_ann.id(); }
+    int announcementCue() const { return m_ann.cue(); }
+    int announcementRow() const { return m_ann.row(); }
     QVariantMap testPattern() const { return m_testPattern; }
     void setTestPattern(const QVariantMap &m) { m_testPattern = m; emit testPatternChanged(); }
     QVariantMap layerSources() const { return m_layerSources; }
@@ -107,7 +111,7 @@ public:
     // ---- announcements layer (presentations whose destination is Announcements)
     Q_INVOKABLE bool isAnnouncement(const QString &path) const;
     Q_INVOKABLE void setDestination(const QString &path, bool announcements);
-    Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue, const QString &itemUuid = {}, const QString &arrangement = {});
+    Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue, const QString &itemUuid = {}, const QString &arrangement = {}, int row = -1);
     Q_INVOKABLE void nextAnnouncement() { stepAnnouncement(1); }
     Q_INVOKABLE void previousAnnouncement() { stepAnnouncement(-1); }
     void advanceAnnouncement();   // Go To Next of the live announcement is due
@@ -149,7 +153,7 @@ private:
     const rv::data::ProAudienceLook *findLook(const QString &uuid) const;
     void syncAudience();
     void stepAnnouncement(int delta);
-    void fireAnnouncement(int cue);
+    void fireAnnouncement(int cue, int row);
     void runExternal(const QString &type, const QVariantMap &params); // Actions::externalAction
 
     rv::data::ProPresenterWorkspace m_ws;
@@ -157,8 +161,9 @@ private:
     QString m_editMask;
     bool m_audienceOn = false, m_stageOn = false, // off until switched on: a first launch must not cover the operator display
          m_stageOnly = false, m_identify = false;
-    QString m_audPath, m_annPath, m_annItem, m_annArrangement;   // playlist item and arrangement it was started with
-    int m_audCue = -1, m_annCue = -1;
+    QString m_audPath, m_annItem;   // m_annItem: playlist item it was started with
+    PinRef m_audSlide;
+    OnAir m_ann;
     QVariantMap m_testPattern, m_layerSources;
     QStringList m_windowed;
     QTimer m_annTimer;

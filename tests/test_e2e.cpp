@@ -267,6 +267,44 @@ private slots:
         QTRY_VERIFY2(near(Qt::black), qPrintable(grab().pixelColor(3, 3).name()));
     }
 
+    // Slides are deleted, undone and duplicated during the song: the audience sees no difference
+    void editsLeaveTheScreenAlone()
+    {
+        const QString f = lib("Live Edit");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", f));
+        const auto gone = qScopeGuard([&] { app->clearAll(); app->setSelectedPath({}); DocStore::instance()->reload(f); DocStore::instance()->forget(f); QFile::remove(f); });   // reload: empties the undo stack
+        app->setCurrentPlaylist({});
+        select("Live Edit");
+        QQuickItem *p = item("preview");
+        click(tile(2));
+        const QString live = app->liveText(), next = app->nextText();
+        QTest::qWait(900);                                    // the transition is over
+        const QImage before = grabOf(p);
+        auto same = [&] { return app->liveText() == live && app->nextText() == next && grabOf(p) == before; };
+        clickWith(tile(0), Qt::ControlModifier);              // selects, does not trigger
+        clickWith(tile(2), Qt::ControlModifier);
+        QCOMPARE(rows(), (QVariantList{0}));
+        js("grid.command('delete')");
+        QVERIFY(same());
+        QCOMPARE(app->liveRow(), 1);
+        QTRY_VERIFY(tile(1)->property("live").toBool() && !tile(2)->property("live").toBool());
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(same());
+        QCOMPARE(app->liveRow(), 2);
+        js(QString("grid.select([4], 4); SlideOps.duplicateSlide('%1', %2)").arg(f).arg(cueOf(f, 0)));
+        QVERIFY(same());
+        QCOMPARE(app->liveRow(), 3);
+        QCOMPARE(rows(), (QVariantList{5}));                  // the same slide stays selected
+        // the live slide goes: its picture stays
+        js("grid.select([3], 3); grid.command('delete')");
+        QVERIFY(same());
+        QVERIFY(app->slideLayer());
+        js("grid.selectedRow = -1");
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveText(), next);
+        QCOMPARE(app->liveRow(), 3);
+    }
+
     void repeatedGroupsAdvance()
     {
         // V1 C V2 C: "next" after the second C must not jump back to V2

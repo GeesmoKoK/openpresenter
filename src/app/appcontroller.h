@@ -6,7 +6,7 @@
 #include <QQmlEngine>
 #include <QTimer>
 #include <QVariantList>
-#include "prodoc.h"
+#include "docstore.h"
 
 // Library, playlists and the live (output) state. Exposed to QML as the "App" singleton.
 class AppController : public QObject {
@@ -100,30 +100,33 @@ public:
     QString itemArrangement(int index) const;
     QString arrangementOf(const QString &path) const;   // of the selected or live occurrence, for pro::slidesInOrder
 
-    QString livePath() const { return m_livePath; }
-    int liveCue() const { return m_liveCue; }
-    int liveRow() const { return m_liveCue < 0 ? -1 : m_liveRow; }
+    QString livePath() const { return m_live.path; }
+    int liveCue() const { return m_live.cue(); }
+    int liveRow() const { return m_live.row(); }
+    int liveSlide() const { return m_live.id(); }   // what the outputs show: stays the same slide while its document is edited (see Pin)
+    const OnAir &live() const { return m_live; }
     QString liveText() const;
     QString nextText() const;
     int nextCue() const;
+    int nextRow() const { return m_live.step(1); }
     QString liveNotes() const;
     QString copyrightText() const;
     QString mediaSource() const { return m_mediaSource; }
     bool mediaIsVideo() const { return m_mediaIsVideo; }
     bool mediaLoop() const { return m_mediaLoop; }
     QString audioSource() const { return m_audioSource; }
-    bool slideLayer() const { return m_liveCue >= 0; }
+    bool slideLayer() const { return m_live.id() >= 0; }
     bool outputsEnabled() const { return m_outputsEnabled; }
     void setOutputsEnabled(bool e) { m_outputsEnabled = e; emit layersChanged(); }
 
     // row: position in play order; item: occurrence in the current playlist (-1: the selected one, if it is this presentation)
     Q_INVOKABLE void trigger(const QString &path, int cue, int row = -1, int item = -1);
     void triggerAs(const QString &path, int cue, int row, const QString &itemUuid, const QString &arrangement);
-    void triggerLive(int cue, int row = -1) { triggerAs(m_livePath, cue, row, m_liveUuid, m_liveArrangement); }   // another slide of what is live
+    void triggerLive(int cue, int row = -1) { triggerAs(m_live.path, cue, row, m_liveUuid, m_live.arrangement); }   // another slide of what is live
     void startSelected();        // first slide of the selection
-    QString liveArrangement() const { return m_liveArrangement; }
+    QString liveArrangement() const { return m_live.arrangement; }
     Q_INVOKABLE void next();
-    void restart() { m_liveRow = -1; emit liveChanged(); }   // the next slide is the first one again
+    void restart() { m_live.rewind(); emit liveChanged(); }   // the next slide is the first one again
     Q_INVOKABLE void previous();
     Q_INVOKABLE void triggerMedia(const QString &file, bool loop = false);
     Q_INVOKABLE void triggerAudio(const QString &file);
@@ -158,8 +161,6 @@ private:
     void watchFolders();
     void foldersChanged();       // files added, changed or removed by another program
     rv::data::Playlist *findPlaylist(const QString &uuid, rv::data::Playlist *node = nullptr);
-    QVector<int> liveOrder() const;
-    int step(int dir) const;   // next enabled row in play order, or -1
     void playlistEdited();
     void followItems();          // items moved or went away: keep the selection and the live mark on theirs
     const rv::data::PlaylistItem *itemAt(int index) const;
@@ -174,9 +175,8 @@ private:
     rv::data::PlaylistDocument m_playlists;
     QString m_playlist, m_selectedPath;
     int m_selectedItem = -1, m_liveItem = -1;
-    QString m_selectedUuid, m_liveUuid, m_liveArrangement;   // playlist item uuids; empty outside a playlist
-    QString m_livePath;
-    int m_liveCue = -1, m_liveRow = -1;
+    QString m_selectedUuid, m_liveUuid;   // playlist item uuids; empty outside a playlist
+    OnAir m_live;
     QString m_mediaSource, m_audioSource, m_stageMessage;
     bool m_mediaIsVideo = false, m_mediaLoop = false, m_outputsEnabled = true;
 };

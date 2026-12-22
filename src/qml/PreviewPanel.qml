@@ -80,7 +80,7 @@ Rectangle {
             ClearButton { objectName: "clearAudio"; iconName: "audio"; text: qsTr("Clear Audio (F5)"); layerActive: App.audioSource.length > 0; onClicked: App.clearAudio() }
             ClearButton { objectName: "clearMessages"; iconName: "messages"; text: qsTr("Clear Messages (F6)"); layerActive: Messages.anyActive; onClicked: App.clearRequested("messages") }
             ClearButton { objectName: "clearProps"; iconName: "props"; text: qsTr("Clear Props (F4)"); layerActive: Props.anyActive; onClicked: App.clearRequested("props") }
-            ClearButton { objectName: "clearAnnouncements"; iconName: "announcements"; text: qsTr("Clear Announcements (F7)"); layerColor: Theme.announce; layerActive: Screens.announcementCue >= 0 || !!MediaEngine.announcement.id; onClicked: App.clearRequested("announcements") }
+            ClearButton { objectName: "clearAnnouncements"; iconName: "announcements"; text: qsTr("Clear Announcements (F7)"); layerColor: Theme.announce; layerActive: Screens.announcementSlide >= 0 || !!MediaEngine.announcement.id; onClicked: App.clearRequested("announcements") }
             ClearButton { objectName: "clearSlide"; iconName: "slide"; text: qsTr("Clear Slide (F2)"); layerActive: App.slideLayer; onClicked: App.clearSlide() }
             ClearButton { objectName: "clearMedia"; iconName: "media"; text: qsTr("Clear Media (F3)"); layerActive: App.mediaSource.length > 0; layerColor: Theme.media; onClicked: App.clearMedia() }
             ClearButton { objectName: "clearLiveVideo"; iconName: "livevideo"; text: qsTr("Clear Live Video"); layerActive: LiveVideo.live.length > 0; layerColor: Theme.media; onClicked: App.clearRequested("livevideo") }
@@ -121,7 +121,7 @@ Rectangle {
                     ToolButtonPP { objectName: "previousAnnouncement"; iconName: "chevron"; rotation: 90; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Previous Announcement"); onClicked: Screens.previousAnnouncement() }
                     ToolButtonPP { objectName: "nextAnnouncement"; iconName: "chevron"; rotation: -90; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Next Announcement"); onClicked: Screens.nextAnnouncement() }
                     Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.textDim; font.pixelSize: Theme.tiny
-                           textFormat: Text.PlainText; text: Screens.announcementCue >= 0 ? DocStore.name(Screens.announcementPath) : qsTr("No announcement live") }
+                           textFormat: Text.PlainText; text: Screens.announcementSlide >= 0 ? DocStore.name(Screens.announcementPath) : qsTr("No announcement live") }
                 }
                 RowLayout {
                     objectName: "transportRow"

@@ -6,7 +6,7 @@
 #include "renderer.h"
 
 // Plays the builds of the live slides (SPEC §3.2.4): one shared clock, so preview and outputs stay in step.
-// next() is asked before moving to the following slide.
+// next() is asked before moving to the following slide. Slides go by their Pin number, which an edit of the document does not change.
 class Builds : public QObject {
     Q_OBJECT
 public:
@@ -29,7 +29,7 @@ private:
     QTimer m_tick;
 };
 
-// Paints one slide of a document (DocStore path + cue index), scaled to the item.
+// Paints one slide of a document (DocStore path + cue index or Pin number), scaled to the item.
 // Used by thumbnails, previews and the output windows.
 class SlideView : public QQuickPaintedItem {
     Q_OBJECT

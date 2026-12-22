@@ -174,9 +174,7 @@ void Transitions::setGlobal(const QString &which, const QVariantMap &t)
 
 QVariantMap Transitions::slideTransition(const QString &path, int cue) const
 {
-    auto *d = DocStore::instance()->get(path);
-    if (!d || cue < 0 || cue >= d->cues_size()) return {};
-    const auto *s = pro::slideOf(d->cues(cue));
+    const auto *s = DocStore::instance()->slide(path, cue);
     return s && s->has_transition() && s->transition().has_effect() ? toMap(s->transition()) : QVariantMap();
 }
 

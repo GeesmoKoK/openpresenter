@@ -33,6 +33,12 @@ struct SlideRef {
 };
 // Slides in playback order: selected (or given) arrangement, else group order, else cue order.
 QVector<SlideRef> slidesInOrder(const rv::data::Presentation &p, const QString &arrangementUuid = {});
+QStringList idsInOrder(const rv::data::Presentation &p, const QString &arrangementUuid = {});   // the same as cue uuids
+
+// A place in the play order: a row or, when its slide was taken out, the gap before that row (-1: before everything).
+struct Place { int row = -1; bool there = false; };
+// Where the place of slide `id` is after an edit that turned the order `before` into `after`. A slide may be in it several times.
+Place follow(const QStringList &before, Place at, const QString &id, const QStringList &after);
 
 // The slide carried by a cue (its first ACTION_TYPE_PRESENTATION_SLIDE action), or nullptr.
 const rv::data::PresentationSlide *slideOf(const rv::data::Cue &cue);

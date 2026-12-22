@@ -2,6 +2,7 @@
 #include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
+#include "editorops.h"
 #include "ctlconfig.h"
 #include "mediaengine.h"
 #include "themedoc.h"
@@ -200,6 +201,9 @@ Screens::Screens(QObject *parent) : QObject(parent)
     reload();
     auto *app = AppController::instance();
     connect(app, &AppController::liveChanged, this, &Screens::syncAudience);
+    auto follow = [this](const QString &p) { if (p == m_ann.path && m_ann.follow()) emit announcementsChanged(); };
+    connect(DocStore::instance(), &DocStore::documentChanged, this, follow);
+    connect(EditorOps::instance(), &EditorOps::slideEdited, this, follow);
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { // free-form mask editor
         if (m_editMask.isEmpty() || p != ctl::scratchPath("mask")) return;
         const auto *s = DocStore::instance()->slide(p, 0);
@@ -819,9 +823,9 @@ void Screens::syncAudience()
 {
     auto *app = AppController::instance();
     if (m_stageOnly) return; // audience keeps its last content
-    if (m_audPath == app->livePath() && m_audCue == app->liveCue()) return;
+    if (m_audPath == app->livePath() && m_audSlide == app->live().slide) return;
     m_audPath = app->livePath();
-    m_audCue = app->liveCue();
+    m_audSlide = app->live().slide;
     emit audienceChanged();
 }
 
@@ -848,14 +852,12 @@ void Screens::setDestination(const QString &path, bool ann)
     DocStore::instance()->save(path);
 }
 
-void Screens::triggerAnnouncement(const QString &path, int cue, const QString &itemUuid, const QString &arrangement)
+void Screens::triggerAnnouncement(const QString &path, int cue, const QString &itemUuid, const QString &arrangement, int row)
 {
     auto *d = DocStore::instance()->get(path);
     if (!d || cue < 0 || cue >= d->cues_size()) return;
-    m_annPath = path;
-    m_annCue = cue;
+    m_ann.show(path, cue, row, arrangement);
     m_annItem = itemUuid;
-    m_annArrangement = arrangement;
     emit announcementsChanged();
     // Go To Next timer drives the typical announcement loop (SPEC §4.6).
     const double secs = Actions::autoAdvanceSeconds(d->cues(cue), d->slide_show_duration());
@@ -864,37 +866,28 @@ void Screens::triggerAnnouncement(const QString &path, int cue, const QString &i
 
 void Screens::advanceAnnouncement()
 {
-    auto *d = DocStore::instance()->get(m_annPath);
-    if (!d || m_annCue < 0 || m_annCue >= d->cues_size()) return;
-    QVector<int> order; QVector<bool> on;
-    for (const auto &r : pro::slidesInOrder(*d, m_annArrangement)) { order << r.cueIndex; on << d->cues(r.cueIndex).isenabled(); }
-    const auto &c = d->cues(m_annCue);
-    int target = -1;
-    for (int i = 0; i < d->cues_size(); ++i) if (pro::uuid(d->cues(i).uuid()) == pro::uuid(c.completion_target_uuid())) target = i;
-    const auto type = c.completion_target_type() == Cue::COMPLETION_TARGET_TYPE_NONE ? Cue::COMPLETION_TARGET_TYPE_NEXT : c.completion_target_type();
-    fireAnnouncement(Actions::autoAdvanceTarget(order, on, m_annCue, type, target));
+    const auto [cue, row] = Actions::advanceTarget(m_ann);
+    fireAnnouncement(cue, row);
 }
 
 // Through App.trigger when possible, so the cue's actions run too.
-void Screens::fireAnnouncement(int cue)
+void Screens::fireAnnouncement(int cue, int row)
 {
     if (cue < 0) return;
-    if (isAnnouncement(m_annPath)) AppController::instance()->triggerAs(m_annPath, cue, -1, m_annItem, m_annArrangement);
+    const OnAir on = m_ann;
+    if (isAnnouncement(on.path)) AppController::instance()->triggerAs(on.path, cue, row, m_annItem, on.arrangement);
     else {   // a normal presentation that an action put here
-        triggerAnnouncement(m_annPath, cue, m_annItem, m_annArrangement);
-        Actions::instance()->runCue(m_annPath, cue, true);
+        triggerAnnouncement(on.path, cue, m_annItem, on.arrangement, row);
+        Actions::instance()->runCue(on.path, cue, true);
     }
 }
 
 void Screens::stepAnnouncement(int delta)
 {
-    auto *d = DocStore::instance()->get(m_annPath);
-    if (!d) return;
-    if (m_annCue >= 0 && (delta > 0 ? Builds::instance()->next(m_annPath, m_annCue) : Builds::instance()->previous(m_annPath, m_annCue))) return;
-    QVector<int> order;
-    for (const auto &r : pro::slidesInOrder(*d, m_annArrangement)) order << r.cueIndex;
-    const int i = m_annCue < 0 ? (delta > 0 ? 0 : -1) : order.indexOf(m_annCue) + delta;
-    if (i >= 0 && i < order.size()) fireAnnouncement(order[i]);
+    m_ann.follow();
+    auto *b = Builds::instance();
+    if (m_ann.slide && (delta > 0 ? b->next(m_ann.path, m_ann.id()) : b->previous(m_ann.path, m_ann.id()))) return;
+    if (const int row = m_ann.step(delta); row >= 0) fireAnnouncement(m_ann.order().at(row), row);
 }
 
 void Screens::runExternal(const QString &type, const QVariantMap &m)
@@ -919,8 +912,9 @@ void Screens::runExternal(const QString &type, const QVariantMap &m)
         if (t != Action::StageLayoutType::SLIDE_TARGET_NO_CHANGE) setStageOnly(t == Action::StageLayoutType::SLIDE_TARGET_STAGE_ONLY);
     } else if (type == "announcementsClear") clearAnnouncements();
     else if (type == "announcementsPresentation") {
-        m_annPath = m["path"].toString();
-        m_annCue = -1;
+        m_ann = {};
+        m_ann.path = m["path"].toString();
+        m_annItem.clear();
         stepAnnouncement(1);
     }
 }
@@ -929,8 +923,9 @@ void Screens::clearAnnouncements()
 {
     m_annTimer.stop();
     MediaEngine::instance()->clearAnnouncement();
-    if (m_annCue < 0) return;
-    m_annCue = -1;
+    m_ann.rewind();
+    if (!m_ann.slide) return;
+    m_ann.slide.reset();
     emit announcementsChanged();
 }
 

@@ -369,7 +369,7 @@ Actions::Actions(QObject *parent) : QObject(parent)
     connect(&m_advance, &QTimer::timeout, this, &Actions::advance);
     connect(MediaEngine::instance(), &MediaEngine::mediaEnded, this, [this](const QString &file) { onMediaEnded(file, false); });
     auto announcement = [](const QString &file, bool audio) {
-        if (auto *s = Screens::instance(); waitsFor(s->announcementPath(), s->announcementCue(), file, audio)) s->advanceAnnouncement();
+        if (auto *s = Screens::instance(); waitsFor(s->announcementPath(), s->announcementSlide(), file, audio)) s->advanceAnnouncement();
     };
     connect(MediaEngine::instance(), &MediaEngine::announcementEnded, this, [announcement](const QString &file) { announcement(file, false); });
     connect(MediaEngine::instance(), &MediaEngine::audioEnded, this, [this, app, announcement] {
@@ -386,25 +386,34 @@ Actions::Actions(QObject *parent) : QObject(parent)
 void Actions::advance()
 {
     auto *app = AppController::instance();
-    auto *doc = DocStore::instance()->get(m_advancePath);
-    if (!doc || app->livePath() != m_advancePath || app->liveCue() != m_advanceCue) { cancelAutoAdvance(); return; }
-    QVector<int> order; QVector<bool> enabled;
-    for (const auto &r : pro::slidesInOrder(*doc, app->liveArrangement())) { order << r.cueIndex; enabled << doc->cues(r.cueIndex).isenabled(); }
-    const auto &cue = doc->cues(m_advanceCue);
-    auto type = cue.completion_target_type() == rv::data::Cue::COMPLETION_TARGET_TYPE_NONE ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : cue.completion_target_type();
-    int explicitCue = -1;
-    for (int i = 0; i < doc->cues_size(); ++i) if (pro::uuid(doc->cues(i).uuid()) == pro::uuid(cue.completion_target_uuid())) explicitCue = i;
-    int target = autoAdvanceTarget(order, enabled, m_advanceCue, type, explicitCue);
+    const bool still = app->livePath() == m_advancePath && app->liveSlide() == m_advanceSlide;
     cancelAutoAdvance();
-    if (target >= 0) app->triggerLive(target);
+    if (!still) return;
+    if (const auto [cue, row] = advanceTarget(app->live()); cue >= 0) app->triggerLive(cue, row);
+}
+
+std::pair<int, int> Actions::advanceTarget(const OnAir &live)
+{
+    using C = rv::data::Cue;
+    auto *doc = DocStore::instance()->get(live.path);
+    const auto *cue = DocStore::instance()->cue(live.path, live.id());   // also of a slide that was deleted while on air
+    if (!doc || !cue) return {-1, -1};
+    const auto type = cue->completion_target_type() == C::COMPLETION_TARGET_TYPE_NONE ? C::COMPLETION_TARGET_TYPE_NEXT : cue->completion_target_type();
+    const QVector<int> order = live.order();
+    if (type == C::COMPLETION_TARGET_TYPE_NEXT) { const int row = live.step(1); return {order.value(row, -1), row}; }   // a slide may be in the order twice
+    QVector<bool> enabled;
+    for (int i : order) enabled << doc->cues(i).isenabled();
+    int target = -1;
+    for (int i = 0; i < doc->cues_size(); ++i) if (pro::uuid(doc->cues(i).uuid()) == pro::uuid(cue->completion_target_uuid())) target = i;
+    return {autoAdvanceTarget(order, enabled, live.cue(), type, target), -1};
 }
 
 // Cues that go on "after action": the end of the slide's own video or audio, whichever the cue names (or the first one).
 bool Actions::waitsFor(const QString &path, int at, const QString &file, bool audio)
 {
-    auto *doc = DocStore::instance()->get(path);
-    if (!doc || at < 0 || at >= doc->cues_size()) return false;
-    const auto &cue = doc->cues(at);
+    const auto *c = DocStore::instance()->cue(path, at);
+    if (!c) return false;
+    const auto &cue = *c;
     using C = rv::data::Cue;
     if (cue.completion_target_type() == C::COMPLETION_TARGET_TYPE_NONE || cue.completion_action_type() != C::COMPLETION_ACTION_TYPE_AFTER_ACTION) return false;
     const QString playing = QFileInfo(file).fileName();
@@ -420,9 +429,9 @@ bool Actions::waitsFor(const QString &path, int at, const QString &file, bool au
 void Actions::onMediaEnded(const QString &file, bool audio)
 {
     auto *app = AppController::instance();
-    if (!waitsFor(app->livePath(), app->liveCue(), file, audio)) return;
+    if (!waitsFor(app->livePath(), app->liveSlide(), file, audio)) return;
     m_advancePath = app->livePath();
-    m_advanceCue = app->liveCue();
+    m_advanceSlide = app->liveSlide();
     advance();
 }
 
@@ -458,13 +467,15 @@ int Actions::autoAdvanceTarget(const QVector<int> &order, const QVector<bool> &e
 void Actions::scheduleAdvance(const QString &path, int cue)
 {
     if (Screens::instance()->isAnnouncement(path)) return; // the announcements layer runs its own timer
+    auto *app = AppController::instance();
+    if (app->livePath() != path || app->liveCue() != cue) return;   // an action of the slide has started another one
     cancelAutoAdvance();
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
     double s = autoAdvanceSeconds(doc->cues(cue), doc->slide_show_duration());
     if (s <= 0) return;
     m_advancePath = path;
-    m_advanceCue = cue;
+    m_advanceSlide = app->liveSlide();
     m_advanceTotal = s;
     m_advanceClock.start();
     m_advance.start(int(s * 1000));

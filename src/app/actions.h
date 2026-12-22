@@ -6,6 +6,7 @@
 #include <QVariantMap>
 #include "action.pb.h"
 #include "cue.pb.h"
+#include "docstore.h"
 
 // Runtime action engine (SPEC §4.17) + Go To Next auto-advance (§3.1.4).
 // Every enabled action of a triggered cue runs after its own delay_time. Actions whose target
@@ -59,6 +60,9 @@ public:
     static double autoAdvanceSeconds(const rv::data::Cue &cue, double slideShowDuration);
     static int autoAdvanceTarget(const QVector<int> &order, const QVector<bool> &enabled, int current, rv::data::Cue::CompletionTargetType type, int explicitCue = -1);
 
+    // {cue, row} that follows what is on air when its time is over; cue -1 = none, row -1 = its first row
+    static std::pair<int, int> advanceTarget(const OnAir &live);
+
     double autoAdvanceRemaining() const;
     double autoAdvanceTotal() const { return m_advanceTotal; }
 
@@ -83,5 +87,5 @@ private:
     QElapsedTimer m_advanceClock;
     double m_advanceTotal = 0;
     QString m_advancePath;
-    int m_advanceCue = -1;
+    int m_advanceSlide = -1;   // Pin number
 };

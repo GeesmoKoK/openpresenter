@@ -350,6 +350,36 @@ private slots:
         QVERIFY(lit({{0, half}}) > 0 && lit({{0, half}}) < lit({}) / 2);
     }
 
+    // where the slide on air is after an edit of the play order: * is its row, | the gap that it left
+    void followsAPlaceInTheOrder()
+    {
+        const struct { const char *before, *id, *after; } cases[] = {
+            {"abC*de", "C", "bC*de"}, {"abC*de", "C", "aabC*de"}, {"abC*de", "C", "abC*Cde"}, {"abC*de", "C", "deC*ab"},
+            {"abC*de", "C", "ab|de"}, {"ab|de", "C", "abC*de"}, {"ab|de", "C", "b|de"}, {"ab|de", "C", "abx|de"}, {"abC*", "C", "ab|"}, {"C*ab", "C", "|ab"},
+            {"abC*de", "C", "ab|e"}, {"abC*", "C", "xy|z"},
+            {"aCbC*d", "C", "abC*d"}, {"aCbC*d", "C", "CaCbC*d"}, {"aC*bCd", "C", "a|bCd"}, {"a|bCd", "C", "aC*bCd"}, {"aCbC*", "C", "aCbC*C"}, {"aCbC*", "C", "C*aCb"}, {"", "C", "C*a"},
+        };
+        for (const auto &c : cases) {
+            auto parse = [](const char *t, pro::Place *at) {
+                QStringList l;
+                for (const char *p = t; *p; ++p) {
+                    if (*p == '*') *at = {int(l.size()) - 1, true};
+                    else if (*p == '|') *at = {int(l.size()), false};
+                    else l << QString(QChar(*p));
+                }
+                return l;
+            };
+            pro::Place at, want;
+            const QStringList before = parse(c.before, &at), after = parse(c.after, &want);
+            const pro::Place got = pro::follow(before, at, c.id, after);
+            QVERIFY2(got.row == want.row && got.there == want.there, qPrintable(QString("%1 -> %2: %3 %4").arg(c.before, c.after).arg(got.row).arg(got.there)));
+        }
+        QStringList longer;
+        for (int i = 0; i < 5000; ++i) longer << QString::number(i);
+        QStringList turned(longer.crbegin(), longer.crend());
+        QCOMPARE(pro::follow(longer, {10, true}, "10", turned).row, 4989);   // too many rows to compare: still found
+    }
+
     void createSaveReload()
     {
         auto p = pro::newPresentation("Nueva");

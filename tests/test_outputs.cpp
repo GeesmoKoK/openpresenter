@@ -11,6 +11,11 @@
 #include "appcontroller.h"
 #include "capture.h"
 #include "docstore.h"
+#include "editorops.h"
+#include "importers.h"
+#include "reflow.h"
+#include "slideops.h"
+#include "slidesmodel.h"
 #include "livevideo.h"
 #include "slidemedia.h"
 #include "rtf.h"
@@ -260,6 +265,261 @@ private slots:
         s->clearAnnouncements();
         QTest::qWait(150);
         QCOMPARE(s->announcementCue(), -1);   // clearing stops the loop
+    }
+
+    // The slide on air is that slide, not a number: edits of its presentation change neither the outputs nor what Next means.
+    void editsKeepTheLiveSlide()
+    {
+        auto *app = AppController::instance();
+        auto *s = Screens::instance();
+        auto *act = Actions::instance();
+        auto *ed = EditorOps::instance();
+        auto *store = DocStore::instance();
+        SlideOps ops;
+        const QString f = g_tmp->filePath("live-edit.pro");
+        auto p = pro::newPresentation("Live edit");
+        for (const char *t : {"one", "two", "three", "four", "five"}) pro::addTextSlide(p, t);
+        QVERIFY(pro::savePresentation(f, p));
+        auto cueOf = [&](const QString &text) { const auto *d = store->get(f); for (int i = 0; i < d->cues_size(); ++i) if (pro::slideText(pro::slideOf(d->cues(i))->base_slide()) == text) return i; return -1; };
+        auto shown = [&] { const auto *x = store->slide(s->audiencePath(), s->audienceSlide()); return x ? pro::slideText(x->base_slide()) : QString(); };
+        act->addToSlide(f, 2, Actions::newAction("clear"));     // clears nothing that is asked about here
+        {
+            QVariantMap m = act->slideActions(f, 2)[0].toMap();
+            m["layer"] = int(rv::data::Action::ClearType::CLEAR_TARGET_LAYER_AUDIO);
+            act->setSlideActions(f, 2, {m});
+        }
+        app->trigger(f, 2);
+        QSignalSpy audience(s, &Screens::audienceChanged), ran(act, &Actions::actionRun), triggered(app, &AppController::cueTriggered);
+        // the outputs are asked while others are told of the change too
+        QStringList seen;
+        const auto watch = connect(store, &DocStore::documentChanged, this, [&] { seen << shown() + "/" + app->liveText() + "/" + app->nextText(); });
+        const auto watch2 = connect(app, &AppController::liveChanged, this, [&] { seen << shown() + "/" + app->liveText() + "/" + app->nextText(); });
+        const QString good = "three/three/four";
+        auto check = [&](int cue, int row) { return app->liveCue() == cue && app->liveRow() == row && shown() + "/" + app->liveText() + "/" + app->nextText() == good; };
+
+        ed->beginSlideOp(f); ops.deleteSlide(f, 0); ed->endSlideOp();
+        QVERIFY(check(1, 1));
+        ed->undo();
+        QVERIFY(check(2, 2));
+        ed->redo();
+        QVERIFY(check(1, 1));
+        ed->undo();
+        ops.duplicateSlide(f, 0);                               // makes a group; the copy is the last cue
+        QVERIFY(check(2, 3));
+        ops.deleteSlide(f, store->get(f)->cues_size() - 1);
+        QVERIFY(check(2, 2));
+        ops.copySlides(f, {0, 1});
+        ops.pasteSlides(f, 0);
+        QVERIFY(check(2, 4));
+        store->reload(f);
+        QVERIFY(check(2, 4));
+        ops.deleteSlides(f, {5, 6});
+        {   // Reflow notifies the document only when it saves; the live slide is right at once
+            ReflowModel r;
+            r.setPath(f);
+            QVERIFY(r.merge(1) >= 0);
+            QVERIFY(check(1, 1));
+            QVERIFY(r.split(0, 3));
+            QVERIFY(app->liveRow() == 2 && app->liveCue() == cueOf("three"));
+            QTest::qWait(600);                                  // saved and notified
+            QVERIFY(app->liveRow() == 2 && app->liveCue() == cueOf("three"));
+        }
+        QCOMPARE(QSet<QString>(seen.begin(), seen.end()), QSet<QString>{good});
+        QCOMPARE(audience.size(), 0);                           // nothing for the outputs to do: no transition either
+        QCOMPARE(ran.size(), 0);
+        QCOMPARE(triggered.size(), 0);
+
+        // its text is still edited live
+        disconnect(watch); disconnect(watch2);
+        ops.setText(f, cueOf("three"), "THREE");
+        QCOMPARE(shown(), QString("THREE"));
+        QCOMPARE(app->liveText(), QString("THREE"));
+
+        // the live slide itself goes: its picture stays, Next and Previous are its neighbours
+        ed->beginSlideOp(f); ops.deleteSlide(f, app->liveCue()); ed->endSlideOp();
+        QVERIFY(app->slideLayer());
+        QCOMPARE(app->liveCue(), -1);
+        QCOMPARE(app->liveRow(), -1);
+        QCOMPARE(shown(), QString("THREE"));
+        QCOMPARE(app->liveText(), QString("THREE"));
+        QCOMPARE(app->nextText(), QString("four"));
+        ops.deleteSlide(f, 0);                                  // edits go on
+        QCOMPARE(app->nextText(), QString("four"));
+        QCOMPARE(audience.size(), 0);
+        app->previous();
+        QCOMPARE(app->liveText(), QString("two"));
+        app->next();
+        QCOMPARE(app->liveText(), QString("four"));
+        // and it comes back with undo
+        ops.deleteSlide(f, cueOf("two"));
+        app->next();
+        QCOMPARE(app->liveText(), QString("five"));
+        ed->beginSlideOp(f); ops.deleteSlide(f, app->liveCue()); ed->endSlideOp();
+        QCOMPARE(app->nextCue(), -1);
+        ed->undo();
+        QCOMPARE(app->liveCue(), cueOf("five"));
+        QVERIFY(app->liveRow() >= 0);
+        app->previous();
+        QCOMPARE(app->liveText(), QString("four"));
+        // cleared: the place still follows
+        app->clearSlide();
+        QVERIFY(!app->slideLayer());
+        ops.addSlide(f, "new", -1);
+        app->next();
+        QCOMPARE(app->liveText(), QString("five"));
+        app->clearAll();
+    }
+
+    // a slide that plays twice: the occurrence on air stays the one on air
+    void editsKeepTheLiveOccurrence()
+    {
+        auto *app = AppController::instance();
+        auto *store = DocStore::instance();
+        LibraryOps lib;
+        SlideOps ops;
+        const QString f = g_tmp->filePath("live-twice.pro");
+        auto p = pro::newPresentation("Twice");
+        QStringList g;
+        for (const char *t : {"verse 1", "chorus", "verse 2", "ending"}) {
+            auto *cg = p.add_cue_groups()->mutable_group();
+            pro::newUuid(cg->mutable_uuid());
+            cg->set_name(t);
+            g << pro::uuid(cg->uuid());
+            pro::addTextSlide(p, t, g.last());
+        }
+        QVERIFY(pro::savePresentation(f, p));
+        const QString arr = lib.newArrangement(f, "A", false);
+        lib.setArrangementGroups(f, arr, {g[0], g[1], g[2], g[1], g[3]});
+        app->trigger(f, 1, 3);
+        QCOMPARE(app->nextText(), QString("ending"));
+        lib.setArrangementGroups(f, arr, {g[1], g[0], g[1], g[2], g[1], g[3]});      // a chorus more at the start
+        QCOMPARE(app->liveRow(), 4);
+        QCOMPARE(app->nextText(), QString("ending"));
+        lib.setArrangementGroups(f, arr, {g[0], g[2], g[1], g[3]});
+        QCOMPARE(app->liveRow(), 2);
+        lib.setArrangementGroups(f, arr, {g[0], g[1], g[2], g[1], g[3]});
+        QCOMPARE(app->liveRow(), 3);
+        app->trigger(f, 1, 1);
+        lib.setArrangementGroups(f, arr, {g[0], g[2], g[1], g[3]});                  // this chorus is gone, the other one is not
+        QCOMPARE(app->liveText(), QString("chorus"));
+        QCOMPARE(app->liveRow(), -1);
+        QCOMPARE(app->nextText(), QString("verse 2"));
+        lib.setArrangementGroups(f, arr, {g[0], g[1], g[2], g[1], g[3]});            // put back
+        QCOMPARE(app->liveRow(), 1);
+        // Go To Next follows the occurrence too, and the edit does not stop it
+        Actions::instance()->setGoToNext(f, 1, 0.2, "next");
+        app->trigger(f, 1, 3);
+        ops.duplicateSlide(f, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(app->liveText(), QString("ending"), 3000);
+        // the slide with the running time is deleted: it goes on to the one after it
+        app->trigger(f, 1, app->live().order().indexOf(1));
+        ops.deleteSlide(f, 1);
+        QCOMPARE(app->liveText(), QString("chorus"));
+        QTRY_COMPARE_WITH_TIMEOUT(app->liveText(), QString("verse 2"), 3000);
+        app->clearAll();
+    }
+
+    // a click's builds go on with the same slide
+    void editsKeepTheBuilds()
+    {
+        auto *app = AppController::instance();
+        SlideOps ops;
+        const QString f = g_tmp->filePath("live-builds.pro");
+        auto p = pro::newPresentation("Builds");
+        for (const char *t : {"one", "two", "three"}) pro::addTextSlide(p, t);
+        auto *e = pro::mutableSlideOf(p.mutable_cues(1))->mutable_base_slide()->mutable_elements(0);
+        auto *b = e->mutable_build_in();
+        pro::newUuid(b->mutable_uuid());
+        *b->mutable_elementuuid() = e->element().uuid();
+        b->set_start(rv::data::Slide::Element::Build::START_ON_CLICK);
+        QVERIFY(pro::savePresentation(f, p));
+        app->trigger(f, 1);
+        app->next();                                             // the build
+        QCOMPARE(app->liveCue(), 1);
+        ops.deleteSlide(f, 0);
+        QHash<int, render::ElementAnim> anim;
+        QVERIFY(Builds::instance()->frame(f, app->liveSlide(), &anim));
+        QCOMPARE(anim.size(), 1);
+        app->previous();                                         // the build again, not the slide before
+        QCOMPARE(app->liveText(), QString("two"));
+        app->next();
+        QCOMPARE(app->liveText(), QString("two"));
+        app->next();
+        QCOMPARE(app->liveText(), QString("three"));
+        app->clearAll();
+    }
+
+    void editsKeepTheAnnouncement()
+    {
+        auto *app = AppController::instance();
+        auto *s = Screens::instance();
+        auto *act = Actions::instance();
+        auto *store = DocStore::instance();
+        SlideOps ops;
+        const QString f = g_tmp->filePath("live-ann.pro");
+        auto p = pro::newPresentation("Loop");
+        for (const char *t : {"one", "two", "three", "four"}) pro::addTextSlide(p, t);
+        QVERIFY(pro::savePresentation(f, p));
+        s->setDestination(f, true);
+        for (int i = 0; i < 4; ++i) act->setGoToNext(f, i, 0.3, i == 3 ? "first" : "next");
+        auto shown = [&] { const auto *x = store->slide(s->announcementPath(), s->announcementSlide()); return x ? pro::slideText(x->base_slide()) : QString(); };
+        app->trigger(f, 1);
+        QSignalSpy triggered(app, &AppController::cueTriggered);
+        const int slide = s->announcementSlide();
+        ops.deleteSlide(f, 0);
+        QCOMPARE(shown(), QString("two"));
+        QCOMPARE(s->announcementSlide(), slide);
+        QCOMPARE(s->announcementCue(), 0);
+        QCOMPARE(triggered.size(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(shown(), QString("three"), 3000);      // the loop runs on
+        ops.deleteSlide(f, s->announcementCue());
+        QCOMPARE(shown(), QString("three"));
+        QCOMPARE(s->announcementCue(), -1);
+        QTRY_COMPARE_WITH_TIMEOUT(shown(), QString("four"), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(shown(), QString("two"), 3000);        // the first one now
+        s->clearAnnouncements();
+        QVERIFY(shown().isEmpty());
+        s->nextAnnouncement();
+        QCOMPARE(shown(), QString("two"));
+        s->clearAnnouncements();
+    }
+
+    void stageOnlyKeepsTheAudienceSlide()
+    {
+        auto *app = AppController::instance();
+        auto *s = Screens::instance();
+        SlideOps ops;
+        const QString f = g_tmp->filePath("live-stage.pro");
+        auto p = pro::newPresentation("Stage");
+        for (const char *t : {"one", "two", "three"}) pro::addTextSlide(p, t);
+        QVERIFY(pro::savePresentation(f, p));
+        auto shown = [&] { const auto *x = DocStore::instance()->slide(s->audiencePath(), s->audienceSlide()); return x ? pro::slideText(x->base_slide()) : QString(); };
+        app->trigger(f, 1);
+        s->setStageOnly(true);
+        app->trigger(f, 2);
+        ops.deleteSlide(f, 0);
+        QCOMPARE(shown(), QString("two"));
+        QCOMPARE(app->liveText(), QString("three"));
+        ops.deleteSlide(f, 0);
+        QCOMPARE(shown(), QString("two"));
+        s->setStageOnly(false);
+        QCOMPARE(shown(), QString("three"));
+        app->clearAll();
+    }
+
+    void editsKeepTheSelection()
+    {
+        SlideOps ops;
+        const QString f = g_tmp->filePath("live-select.pro");
+        auto p = pro::newPresentation("Select");
+        for (const char *t : {"one", "two", "three"}) pro::addTextSlide(p, t);
+        QVERIFY(pro::savePresentation(f, p));
+        SlidesModel m;
+        m.setPath(f);
+        ops.deleteSlide(f, 0);
+        QCOMPARE(m.followed({0, 1, 2}), (QVariantList{0, 1}));
+        ops.addSlide(f, "new", 0);
+        QCOMPARE(m.followed({0, 1}), (QVariantList{0, 2}));
     }
 
     // Media, clear and transport actions of an announcement slide stay on the announcements layer.

@@ -1,6 +1,7 @@
 #include "appcontroller.h"
 #include "notifications.h"
 #include "docstore.h"
+#include "editorops.h"
 #include "mediacue.h"
 #include "actions.h"
 #include "keymap.h"
@@ -36,7 +37,13 @@ AppController::AppController(QObject *parent) : QObject(parent)
     connect(&m_rescan, &QTimer::timeout, this, &AppController::foldersChanged);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_rescan, qOverload<>(&QTimer::start));
     connect(Prefs::instance(), &Prefs::changed, this, [this](const QString &k) { if (k.isEmpty() || k.startsWith("ccli/")) emit liveChanged(); });
-    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) { if (p == m_livePath) emit liveChanged(); });
+    connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) {
+        if (p != m_live.path) return;
+        m_live.follow();
+        emit liveChanged();
+    });
+    // edits that are saved (and notified) a moment later: the next slide must be right at once
+    connect(EditorOps::instance(), &EditorOps::slideEdited, this, [this](const QString &p) { if (p == m_live.path && m_live.follow()) emit liveChanged(); });
     connect(this, &AppController::liveChanged, this, &AppController::followItems);
     connect(this, &AppController::playlistsChanged, this, &AppController::followItems);
 }
@@ -495,9 +502,8 @@ void AppController::setPlaylistItemArrangement(int index, const QString &arr)
         for (const auto &a : doc->arrangements())
             if (pro::uuid(a.uuid()) == arr.toUpper()) p->set_arrangement_name(a.name());
     if (pro::uuid(pl->items().items(index).uuid()) == m_liveUuid) {   // what is on air keeps its slide, at its place in the new order
-        const int cue = liveOrder().value(m_liveRow, -1);
-        m_liveArrangement = itemArrangement(index);
-        m_liveRow = int(liveOrder().indexOf(cue));
+        m_live.arrangement = itemArrangement(index);
+        m_live.follow();
         emit liveChanged();
     }
     playlistEdited();
@@ -552,7 +558,7 @@ QString AppController::itemArrangement(int index) const
 
 QString AppController::arrangementOf(const QString &path) const
 {
-    return path == m_selectedPath ? itemArrangement(m_selectedItem) : path == m_livePath ? m_liveArrangement : QString();
+    return path == m_selectedPath ? itemArrangement(m_selectedItem) : path == m_live.path ? m_live.arrangement : QString();
 }
 
 void AppController::followItems()
@@ -564,8 +570,8 @@ void AppController::followItems()
         if (!m_liveUuid.isEmpty() && id == m_liveUuid) live = i;
     }
     // started from the library or another playlist: mark its first occurrence
-    for (int i = 0; live < 0 && !m_livePath.isEmpty() && itemAt(i); ++i)
-        if (const auto &it = *itemAt(i); it.has_presentation() && pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")}) == m_livePath) live = i;
+    for (int i = 0; live < 0 && !m_live.path.isEmpty() && itemAt(i); ++i)
+        if (const auto &it = *itemAt(i); it.has_presentation() && pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")}) == m_live.path) live = i;
     if (live != m_liveItem) { m_liveItem = live; emit liveItemChanged(); }
     if (m_selectedUuid.isEmpty() || sel == m_selectedItem) return;
     m_selectedItem = sel;
@@ -574,24 +580,6 @@ void AppController::followItems()
 }
 
 // ---------------------------------------------------------------- live
-
-QVector<int> AppController::liveOrder() const
-{
-    QVector<int> out;
-    if (auto *doc = DocStore::instance()->get(m_livePath))
-        for (const auto &r : pro::slidesInOrder(*doc, m_liveArrangement)) out << r.cueIndex;
-    return out;
-}
-
-int AppController::step(int dir) const
-{
-    auto *doc = DocStore::instance()->get(m_livePath);
-    const QVector<int> order = liveOrder();
-    if (!doc || (m_liveRow < 0 && dir < 0)) return -1;
-    for (int i = m_liveRow + dir; i >= 0 && i < order.size(); i += dir)
-        if (const auto &c = doc->cues(order[i]); c.isenabled() || !c.actions_size()) return i;
-    return -1;
-}
 
 // Non-slide actions (media, audio, clear, timers, props...) run in the Actions engine, which listens to cueTriggered.
 void AppController::trigger(const QString &path, int cue, int row, int item)
@@ -613,19 +601,16 @@ void AppController::triggerAs(const QString &path, int cue, int row, const QStri
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
     m_selectionMoved = false;
-    Builds::instance()->start(path, cue);
+    const PinRef slide = DocStore::instance()->pin(path, cue);
+    Builds::instance()->start(path, slide->id);
     if (doc->content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS) { // own layer (SPEC §4.6)
-        Screens::instance()->triggerAnnouncement(path, cue, itemUuid, arrangement);
+        Screens::instance()->triggerAnnouncement(path, cue, itemUuid, arrangement, row);
         emit cueTriggered(path, cue);
         return;
     }
     m_liveUuid = itemUuid;
-    m_liveArrangement = arrangement;
     m_cueNext = false;
-    m_livePath = path;
-    m_liveCue = cue;
-    const QVector<int> order = liveOrder();
-    m_liveRow = order.value(row, -1) == cue ? row : int(order.indexOf(cue));
+    m_live.show(path, cue, row, arrangement);
     doc->mutable_last_date_used()->set_seconds(QDateTime::currentSecsSinceEpoch());
     emit liveChanged();
     emit layersChanged();
@@ -634,24 +619,25 @@ void AppController::triggerAs(const QString &path, int cue, int row, const QStri
 
 int AppController::nextCue() const
 {
-    return liveOrder().value(step(1), -1);
+    return m_live.order().value(m_live.step(1), -1);
 }
 
 void AppController::next()
 {
     if (m_cueNext) { triggerItem(m_selectedItem); return; }
-    if (auto *scr = Screens::instance(); scr->isAnnouncement(m_selectedPath) && m_livePath != m_selectedPath) {
-        if (scr->announcementPath() == m_selectedPath && scr->announcementCue() >= 0) scr->nextAnnouncement();
+    if (auto *scr = Screens::instance(); scr->isAnnouncement(m_selectedPath) && m_live.path != m_selectedPath) {
+        if (scr->announcementPath() == m_selectedPath && scr->announcementSlide() >= 0) scr->nextAnnouncement();
         else startSelected();
         return;
     }
     // nothing live, or another item was selected (Up/Down, click): start the selected one at its first slide
-    if (!m_selectedPath.isEmpty() && (m_livePath.isEmpty() || (m_selectionMoved && (m_livePath != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
+    if (!m_selectedPath.isEmpty() && (m_live.path.isEmpty() || (m_selectionMoved && (m_live.path != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
         startSelected();
         return;
     }
-    if (m_liveCue >= 0 && Builds::instance()->next(m_livePath, m_liveCue)) return; // On Click builds come before the next slide
-    if (int row = step(1); row >= 0) { triggerLive(liveOrder().at(row), row); return; }
+    m_live.follow();   // a file that was replaced is read again without a signal
+    if (m_live.slide && Builds::instance()->next(m_live.path, m_live.id())) return; // On Click builds come before the next slide
+    if (int row = m_live.step(1); row >= 0) { triggerLive(m_live.order().at(row), row); return; }
     // end of presentation: continue with the next presentation of the playlist
     QVariantList items = playlistItems();
     for (int i = (m_selectedItem >= 0 ? m_selectedItem : m_liveItem) + 1; i < items.size(); ++i) {
@@ -666,41 +652,42 @@ void AppController::next()
 
 void AppController::previous()
 {
-    if (m_liveCue >= 0 && Builds::instance()->previous(m_livePath, m_liveCue)) return;
-    if (int row = step(-1); row >= 0) triggerLive(liveOrder().at(row), row);
+    m_live.follow();
+    if (m_live.slide && Builds::instance()->previous(m_live.path, m_live.id())) return;
+    if (int row = m_live.step(-1); row >= 0) triggerLive(m_live.order().at(row), row);
 }
 
 QString AppController::liveText() const
 {
-    auto *s = DocStore::instance()->slide(m_livePath, m_liveCue);
+    auto *s = DocStore::instance()->slide(m_live.path, m_live.id());
     return s ? pro::slideText(s->base_slide()) : QString();
 }
 
 QString AppController::nextText() const
 {
-    auto *s = DocStore::instance()->slide(m_livePath, nextCue());
+    auto *s = DocStore::instance()->slide(m_live.path, nextCue());
     return s ? pro::slideText(s->base_slide()) : QString();
 }
 
 QString AppController::liveNotes() const
 {
-    auto *s = DocStore::instance()->slide(m_livePath, m_liveCue);
+    auto *s = DocStore::instance()->slide(m_live.path, m_live.id());
     return s ? rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) : QString();
 }
 
 QString AppController::copyrightText() const
 {
     auto *prefs = Prefs::instance();
-    auto *doc = DocStore::instance()->get(m_livePath);
-    if (m_liveCue < 0 || !doc || !doc->has_ccli() || !doc->ccli().display() || !prefs->value("ccli/display").toBool()) return {};
+    auto *doc = DocStore::instance()->get(m_live.path);
+    if (!m_live.slide || !doc || !doc->has_ccli() || !doc->ccli().display() || !prefs->value("ccli/display").toBool()) return {};
     const QString when = prefs->value("ccli/when", "First Slide").toString();
-    const bool first = m_liveRow == 0, last = m_liveRow == liveOrder().size() - 1;
+    const bool first = m_live.first(), last = m_live.last();
     if (!(when == "All Slides" || (when.contains("First") && first) || (when.contains("Last") && last))) return {};
     const auto &c = doc->ccli();
     auto q = [](const std::string &s) { return QString::fromStdString(s); };
     QString t = prefs->value("ccli/template", Prefs::copyrightTemplate()).toString();
     const std::pair<const char *, QString> tokens[] = {
-        {"{title}", c.song_title().empty() ? DocStore::instance()->name(m_livePath) : q(c.song_title())}, {"{author}", q(c.author())},
+        {"{title}", c.song_title().empty() ? DocStore::instance()->name(m_live.path) : q(c.song_title())}, {"{author}", q(c.author())},
         {"{artist}", q(c.artist_credits().empty() ? c.author() : c.artist_credits())}, {"{publisher}", q(c.publisher())},
         {"{year}", c.copyright_year() ? QString::number(c.copyright_year()) : QString()},
         {"{song}", c.song_number() ? QString::number(c.song_number()) : QString()}, {"{license}", prefs->value("ccli/license").toString()}};
@@ -725,7 +712,7 @@ void AppController::triggerAudio(const QString &file)
 
 void AppController::clearSlide()
 {
-    m_liveCue = -1;
+    m_live.slide.reset();
     emit liveChanged();
     emit layersChanged();
     emit clearRequested("slide");
@@ -747,7 +734,7 @@ void AppController::clearAudio()
 
 void AppController::clearAll()
 {
-    m_liveCue = -1;
+    m_live.slide.reset();
     m_mediaSource.clear();
     m_audioSource.clear();
     emit liveChanged();
