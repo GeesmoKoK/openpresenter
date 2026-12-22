@@ -80,7 +80,7 @@ Rectangle {
             ClearButton { objectName: "clearAudio"; iconName: "audio"; text: qsTr("Clear Audio (F5)"); layerActive: App.audioSource.length > 0; onClicked: App.clearAudio() }
             ClearButton { objectName: "clearMessages"; iconName: "messages"; text: qsTr("Clear Messages (F6)"); layerActive: Messages.anyActive; onClicked: App.clearRequested("messages") }
             ClearButton { objectName: "clearProps"; iconName: "props"; text: qsTr("Clear Props (F4)"); layerActive: Props.anyActive; onClicked: App.clearRequested("props") }
-            ClearButton { objectName: "clearAnnouncements"; iconName: "announcements"; text: qsTr("Clear Announcements (F7)"); layerColor: Theme.announce; layerActive: Screens.announcementCue >= 0; onClicked: App.clearRequested("announcements") }
+            ClearButton { objectName: "clearAnnouncements"; iconName: "announcements"; text: qsTr("Clear Announcements (F7)"); layerColor: Theme.announce; layerActive: Screens.announcementCue >= 0 || !!MediaEngine.announcement.id; onClicked: App.clearRequested("announcements") }
             ClearButton { objectName: "clearSlide"; iconName: "slide"; text: qsTr("Clear Slide (F2)"); layerActive: App.slideLayer; onClicked: App.clearSlide() }
             ClearButton { objectName: "clearMedia"; iconName: "media"; text: qsTr("Clear Media (F3)"); layerActive: App.mediaSource.length > 0; layerColor: Theme.media; onClicked: App.clearMedia() }
             ClearButton { objectName: "clearLiveVideo"; iconName: "livevideo"; text: qsTr("Clear Live Video"); layerActive: LiveVideo.live.length > 0; layerColor: Theme.media; onClicked: App.clearRequested("livevideo") }
@@ -89,7 +89,7 @@ Rectangle {
         // transport
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 64
+            Layout.preferredHeight: root.transportLayer === "announcements" ? 88 : 64   // not by what plays: a loop would move the panels below
             color: Theme.panelAlt
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 4
@@ -100,6 +100,7 @@ Rectangle {
                         model: [{ k: "media", t: qsTr("Presentation") }, { k: "announcements", t: qsTr("Announcements") }, { k: "audio", t: qsTr("Audio") }]
                         AbstractButton {
                             implicitHeight: 18; implicitWidth: tt.implicitWidth + 12
+                            objectName: "transport-" + modelData.k
                             onClicked: root.transportLayer = modelData.k
                             background: Rectangle { radius: 3; color: root.transportLayer === modelData.k ? Theme.controlPressed : "transparent" }
                             contentItem: Text { id: tt; text: modelData.t; color: Theme.textDim; font.pixelSize: Theme.tiny; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
@@ -117,18 +118,23 @@ Rectangle {
                 RowLayout {   // announcements are slides: step through them
                     visible: root.transportLayer === "announcements"
                     spacing: 2
-                    ToolButtonPP { iconName: "back15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Previous Announcement"); onClicked: Screens.previousAnnouncement() }
-                    ToolButtonPP { iconName: "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Next Announcement"); onClicked: Screens.nextAnnouncement() }
+                    ToolButtonPP { objectName: "previousAnnouncement"; iconName: "chevron"; rotation: 90; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Previous Announcement"); onClicked: Screens.previousAnnouncement() }
+                    ToolButtonPP { objectName: "nextAnnouncement"; iconName: "chevron"; rotation: -90; showLabel: false; implicitWidth: 26; implicitHeight: 22; ToolTip.text: qsTr("Next Announcement"); onClicked: Screens.nextAnnouncement() }
                     Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.textDim; font.pixelSize: Theme.tiny
                            textFormat: Text.PlainText; text: Screens.announcementCue >= 0 ? DocStore.name(Screens.announcementPath) : qsTr("No announcement live") }
                 }
                 RowLayout {
-                    visible: root.transportLayer !== "announcements"
+                    objectName: "transportRow"
+                    visible: !announcements || MediaEngine.announcement.video === true
                     spacing: 2
                     readonly property bool audio: root.transportLayer === "audio"
+                    readonly property bool announcements: root.transportLayer === "announcements"
+                    readonly property bool playing: audio ? MediaEngine.audioPlaying : announcements ? MediaEngine.announcementPlaying : MediaEngine.playing
+                    readonly property real position: audio ? MediaEngine.audioPosition : announcements ? MediaEngine.announcementPosition : MediaEngine.position
+                    readonly property real duration: audio ? MediaEngine.audioDuration : announcements ? MediaEngine.announcementDuration : MediaEngine.duration
                     ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.seek(root.transportLayer, 0) }
                     ToolButtonPP { iconName: "back15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.skip(root.transportLayer, -15000) }
-                    ToolButtonPP { objectName: "playPause"; iconName: (parent.audio ? MediaEngine.audioPlaying : MediaEngine.playing) ? "pause" : "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.togglePlay(root.transportLayer) }
+                    ToolButtonPP { objectName: "playPause"; iconName: parent.playing ? "pause" : "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.togglePlay(root.transportLayer) }
                     ToolButtonPP { iconName: "fwd15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.skip(root.transportLayer, 15000) }
                     ToolButtonPP {
                         objectName: "goToEnd"
@@ -146,15 +152,16 @@ Rectangle {
                             }
                         }
                     }
-                    Text { textFormat: Text.PlainText; text: root.fmt(parent.audio ? MediaEngine.audioPosition : MediaEngine.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    Text { textFormat: Text.PlainText; text: root.fmt(parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                     Slider {
+                        objectName: "transportSlider"
                         Layout.fillWidth: true
                         implicitHeight: 16
-                        from: 0; to: Math.max(1, parent.audio ? MediaEngine.audioDuration : MediaEngine.duration)
-                        value: parent.audio ? MediaEngine.audioPosition : MediaEngine.position
+                        from: 0; to: Math.max(1, parent.duration)
+                        value: parent.position
                         onMoved: MediaEngine.seek(root.transportLayer, value)
                     }
-                    Text { textFormat: Text.PlainText; text: "-" + root.fmt((parent.audio ? MediaEngine.audioDuration - MediaEngine.audioPosition : MediaEngine.duration - MediaEngine.position)); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    Text { textFormat: Text.PlainText; text: "-" + root.fmt(parent.duration - parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                 }
             }
         }

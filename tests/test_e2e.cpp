@@ -3030,6 +3030,48 @@ private slots:
         QTRY_COMPARE(corner(), QString("#000000"));
     }
 
+    void announcementsTransport()
+    {
+        const QString ff = QStandardPaths::findExecutable("ffmpeg"), f = tmp->filePath("lobby.mp4"), ann = lib("Blank Slides");
+        if (ff.isEmpty()) QSKIP("ffmpeg is not installed");
+        QProcess::execute(ff, {"-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=320x180:r=25:d=20", "-pix_fmt", "yuv420p", f});
+        QVERIFY(QFile::exists(f));
+        auto *s = Screens::instance();
+        auto *act = Actions::instance();
+        QVariantMap video = Actions::newAction("media");
+        video["file"] = f;
+        const int first = cueOf(ann, 0);
+        act->addToSlide(ann, first, video);
+        s->setDestination(ann, true);
+        const auto restore = qScopeGuard([&] { app->clearAll(); click(item("transport-media")); s->setDestination(ann, false); act->setSlideActions(ann, first, {}); });
+        click(item("transport-announcements"));
+        QVERIFY(!item("transportRow")->isVisible());        // no video: only previous and next
+        QVERIFY(item("nextAnnouncement")->isVisible());
+        app->setCurrentPlaylist({});
+        select("Blank Slides");
+        click(tile(0));
+        QTRY_VERIFY(item("transportRow")->isVisible());
+        QVERIFY(item("previousAnnouncement")->isVisible() && item("nextAnnouncement")->isVisible());
+        auto value = [&] { return item("transportSlider")->property("value").toReal(); };
+        QTRY_VERIFY(value() > 200);
+        if (win->rendererInterface()->graphicsApi() != QSGRendererInterface::Software)     // which draws no video
+            QTRY_VERIFY(grabOf(item("preview")).pixelColor(3, 3).red() > 200);
+        QVERIFY(item("transportSlider")->property("to").toReal() > 19000);
+        QTest::qWait(50);                                    // the row has its place
+        click(item("playPause"));
+        QTRY_VERIFY(!js("MediaEngine.announcementPlaying").toBool());
+        const qreal at = value();
+        QTest::qWait(300);
+        QCOMPARE(value(), at);
+        click(item("transportSlider"));                      // to the middle
+        QTRY_VERIFY2(qAbs(value() - 10000) < 1500, qPrintable(QString::number(value())));
+        QCOMPARE(js("MediaEngine.position").toInt(), 0);     // the presentation's transport has nothing
+        click(item("playPause"));
+        QTRY_VERIFY(js("MediaEngine.announcementPlaying").toBool());
+        click(item("nextAnnouncement"));
+        QTRY_COMPARE(s->announcementCue(), cueOf(ann, 1));
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");
