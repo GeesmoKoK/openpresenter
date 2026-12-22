@@ -3510,6 +3510,38 @@ private slots:
         QTRY_VERIFY(now()["is_playing"].toBool());
     }
 
+    void deletingAPlaylistAsks()
+    {
+        auto has = [&](const QString &u) { for (const auto &p : app->playlists()) if (p.toMap()["uuid"] == u) return true; return false; };
+        QObject *dialog = win->findChild<QObject *>("deletePlaylistDialog");
+        QVERIFY(dialog);
+        auto remove = [&](const QString &u) {   // the Delete of the context menu
+            js("(function() { for (const o of library.resources) if (o.popup && o.hasOwnProperty('uuid') && o.hasOwnProperty('folder')) { o.uuid = '" + u + "'; "
+               "for (let i = 0; i < o.count; ++i) { const it = o.itemAt(i); if (it && it.text === 'Delete') it.triggered() } } })()");
+        };
+        const QString empty = app->createPlaylist("Nothing in it");
+        remove(empty);
+        QVERIFY(!has(empty) && !dialog->property("visible").toBool());
+
+        const QString folder = app->createPlaylist("Year %1", true), pl = app->createPlaylist("Easter <b>%1</b>", false, folder);
+        app->addToPlaylist(lib("It Is Well"), -1, pl);
+        app->addToPlaylist(lib("Holy Holy Holy"), -1, pl);
+        remove(pl);
+        QVERIFY(has(pl));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(dialog->property("text").toString(), QString::fromUtf8("Delete the playlist “Easter <b>%1</b>”? Items: 2."));
+        shot(win, "delete-playlist");
+        QMetaObject::invokeMethod(dialog, "reject");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(app->itemsOf(pl).size(), 2);
+        remove(folder);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QCOMPARE(dialog->property("text").toString(), QString::fromUtf8("Delete the folder “Year %1”? Playlists: 1, items: 2."));
+        QMetaObject::invokeMethod(dialog, "accept");
+        QVERIFY(!has(folder) && !has(pl));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");

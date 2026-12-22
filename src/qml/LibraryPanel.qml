@@ -55,6 +55,18 @@ Rectangle {
         return i
     }
     function rename(title, text, fn) { renameDialog.title = title; renameField.text = text; renameDialog.apply = fn; renameDialog.open() }
+    // There is no way back from it: ask first, unless nothing would be lost
+    function deletePlaylist(uuid) {
+        const i = App.playlists.findIndex(p => p.uuid === uuid)
+        if (i < 0) return
+        const p = App.playlists[i]
+        let lists = 0, items = p.count
+        for (let j = i + 1; j < App.playlists.length && App.playlists[j].depth > p.depth; ++j) { items += App.playlists[j].count; if (!App.playlists[j].folder) ++lists }
+        if (!lists && !items) { App.deletePlaylist(uuid); return }
+        deleteList.uuid = uuid
+        deleteList.text = p.folder ? qsTr("Delete the folder “%3”? Playlists: %1, items: %2.").arg(lists).arg(items).arg(p.name) : qsTr("Delete the playlist “%2”? Items: %1.").arg(items).arg(p.name)
+        deleteList.open()
+    }
     function fail(text) { errorText.text = text; errorDialog.open() }
     function fmtDate(d) { return d ? Qt.formatDate(d, Locale.ShortFormat) : "" }
     function cell(doc, key) {
@@ -456,7 +468,7 @@ Rectangle {
         MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Playlist"), playlistMenu.name, t => App.renamePlaylist(playlistMenu.uuid, t)) }
         MenuItem { text: qsTr("Hot Key…"); enabled: !playlistMenu.folder; onTriggered: hotKeys.ask(playlistMenu.name, (App.playlists.find(p => p.uuid === playlistMenu.uuid) || {}).hotKey || "", (k) => App.setPlaylistHotKey(playlistMenu.uuid, k)) }
         MenuItem { text: qsTr("Duplicate"); onTriggered: LibraryOps.duplicatePlaylist(playlistMenu.uuid) }
-        MenuItem { text: qsTr("Delete"); onTriggered: App.deletePlaylist(playlistMenu.uuid) }
+        MenuItem { text: qsTr("Delete"); onTriggered: root.deletePlaylist(playlistMenu.uuid) }
         Menu {
             title: qsTr("Move to")
             MenuItem { text: qsTr("Top Level"); onTriggered: LibraryOps.movePlaylist(playlistMenu.uuid, "") }
@@ -566,6 +578,17 @@ Rectangle {
         standardButtons: Dialog.Yes | Dialog.No
         Label { textFormat: Text.PlainText; text: qsTr("Move the library “%1” and its presentations to the trash?").arg(deleteLib.name) }
         onAccepted: if (!LibraryOps.deleteLibrary(name)) root.fail(qsTr("The library “%1” could not be moved to the trash. Its files were kept.").arg(name))
+    }
+    Dialog {
+        id: deleteList
+        objectName: "deletePlaylistDialog"
+        property string uuid
+        property string text
+        title: qsTr("Delete Playlist")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+        standardButtons: Dialog.Yes | Dialog.No
+        Label { width: 320; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: deleteList.text + "\n" + qsTr("This cannot be undone. The presentations and media files stay.") }
+        onAccepted: App.deletePlaylist(uuid)
     }
     Dialog {
         id: errorDialog
