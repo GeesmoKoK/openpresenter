@@ -1,7 +1,7 @@
 # Audit round 03: OpenPresenter vs ProPresenter
 
 Date: 2026-12-22. Binary: `build/openpresenter` as it was, not rebuilt. Fixtures: `tests/fixtures/pro7/*.pro`.
-Screenshots, scripts and the runner are in `/tmp/claude-1000/s/368714180874/scratchpad/audit3/` (called `audit3/` below).
+Screenshots, scripts and the runner are in `scratch/audit3/` (called `audit3/` below).
 Runs used `QT_QPA_PLATFORM=offscreen`, `--screenshot`, and their own root, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
 
 ```

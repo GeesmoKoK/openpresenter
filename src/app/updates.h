@@ -45,7 +45,7 @@ public:
 
     // Only assets under `downloads` that carry a checksum are kept. An invalid answer gives a null version.
     static Release parse(const QByteArray &json, const QString &downloads);
-    static QString packageKind();          // appimage | rpm | deb | setup, or empty: built from source
+    static QString packageKind();          // appimage | rpm | setup, or empty: built from source
 
 signals:
     void changed();

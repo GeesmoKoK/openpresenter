@@ -35,6 +35,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Presentation timeline (record and play back), also for announcements
 - [ ] Timeline chasing an incoming timecode (LTC/MTC)
 - [ ] NDI/SDI/Syphon: need proprietary SDKs or hardware. Out of reach here; listed disabled, with the reason
+- [ ] Web objects are kept in the document but not drawn (needs Qt WebEngine)
 
 ## C. Workflow
 - [x] Hot keys for slides, groups, playlists; Key Mappings window (menu commands, macros, props, timers, groups, clear groups)
@@ -49,7 +50,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Reflow keeps slides without text (a line "---")
 - [x] Print (PDF, printed from the system viewer), Clean Up Media (lists, asks, moves to trash), collapsed sidebar, menu items without action; Copy/Paste Text Style, Paste and Match Style
 - [x] Network API (/v1 REST) and a web control page; off by default, 127.0.0.1 unless LAN access + password, commands need X-OpenPresenter-Request. Not done: TCP/IP API, chunked streams, thumbnails, Remote/Stage App protocols, Network Link
-- [x] README with Linux/macOS/Windows build steps (macOS/Windows not tried); no `"file://" + path` left
+- [x] README with build steps; CI builds and tests on Linux and Windows (macOS not tried); no `"file://" + path` left
 - [x] End-to-end tests driving the real app on the fixtures (tests/test_e2e.cpp, ctest "e2e")
 
 ## Never verified

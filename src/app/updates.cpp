@@ -22,7 +22,7 @@ constexpr qint64 kMaxAnswer = 4 << 20, kMaxDownload = qint64(1) << 30;
 
 QString suffix(const QString &package)
 {
-    return package == "appimage" ? ".AppImage" : package == "rpm" ? ".rpm" : package == "deb" ? ".deb" : package == "setup" ? "-setup.exe" : QString();
+    return package == "appimage" ? ".AppImage" : package == "rpm" ? ".rpm" : package == "setup" ? "-setup.exe" : QString();
 }
 
 QNetworkRequest request(const QUrl &url)
@@ -55,7 +55,7 @@ QString Updates::packageKind()
     return QFileInfo::exists(QCoreApplication::applicationDirPath() + "/unins000.exe") ? "setup" : "";
 #elif defined(Q_OS_LINUX)
     if (qEnvironmentVariableIsSet("APPIMAGE")) return "appimage";
-    QFile f(QCoreApplication::applicationDirPath() + "/../package-type");   // written by the .rpm and .deb
+    QFile f(QCoreApplication::applicationDirPath() + "/../package-type");   // written by the .rpm
     return f.open(QIODevice::ReadOnly) ? QString::fromLatin1(f.read(16)).trimmed() : QString();
 #else
     return {};

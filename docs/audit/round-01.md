@@ -4,7 +4,7 @@
 # Audit round 01: Ambón vs ProPresenter
 
 Date: 2026-12-22. Binary: `build/ambon` as it was, not rebuilt. Fixtures: `tests/fixtures/pro7/*.pro`.
-Screenshots are in `/tmp/claude-1000/s/368714180874/scratchpad/audit1/`. Run it with:
+Screenshots are in `scratch/audit1/`. Run it with:
 `AMBON_ROOT=<root> XDG_CONFIG_HOME=<cfg> QT_LOGGING_RULES="qml.debug=true" build/ambon --open ... --screenshot ...`.
 Without `qml.debug=true` this machine hides `console.log` from `--eval`.
 Keys and clicks were sent from `--eval` with a QtTest `TestCase` (see "How to reproduce" in each finding).

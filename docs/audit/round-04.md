@@ -2,7 +2,7 @@
 
 Date: 2026-12-22. Binary: `build/openpresenter` as it was, not rebuilt. Fixtures: `tests/fixtures/pro7/*.pro`,
 `tests/fixtures/bible`. Test media made with ffmpeg: a 20 s video with silent sound, two silent WAVs, one PNG.
-Screenshots and the runner are in `/tmp/claude-1000/s/368714180874/scratchpad/audit4/` (called `audit4/` below).
+Screenshots and the runner are in `scratch/audit4/` (called `audit4/` below).
 Runs used `QT_QPA_PLATFORM=offscreen`, `--screenshot`, and their own root, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
 
 ```

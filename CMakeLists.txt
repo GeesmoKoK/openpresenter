@@ -3,10 +3,23 @@ project(OpenPresenter VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 Multimedia ShaderTools Test)
-find_package(Protobuf REQUIRED)
+option(OPENPRESENTER_BUNDLED_PROTOBUF "Download and link a static Protocol Buffers instead of the system's" OFF)
+option(OPENPRESENTER_DEPLOY "Make 'cmake --install' copy Qt next to the program (release packages)" OFF)
+if(OPENPRESENTER_BUNDLED_PROTOBUF)
+  include(FetchContent)
+  set(protobuf_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(protobuf_INSTALL OFF CACHE BOOL "" FORCE)
+  set(protobuf_WITH_ZLIB OFF CACHE BOOL "" FORCE)
+  set(protobuf_MSVC_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(protobuf GIT_REPOSITORY https://github.com/protocolbuffers/protobuf.git
+    GIT_TAG f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c GIT_SUBMODULES "")   # v21.12, the last one without Abseil
+  FetchContent_MakeAvailable(protobuf)
+else()
+  find_package(Protobuf REQUIRED)
+endif()
+set(CMAKE_AUTOMOC ON)
 qt_standard_project_setup(REQUIRES 6.8)
 
 # ProPresenter file schemas (subset needed for documents, playlists and workspace config)
@@ -56,8 +69,19 @@ target_compile_definitions(openpresenter_app PUBLIC OPENPRESENTER_VERSION="${PRO
 target_link_libraries(openpresenter_app PUBLIC openpresenter_core Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Multimedia ZLIB::ZLIB)
 
 qt_add_executable(openpresenter src/main.cpp)
+qt_add_resources(openpresenter "icon" PREFIX "/openpresenter" BASE src FILES src/icon.png)
+if(WIN32)
+  target_sources(openpresenter PRIVATE packaging/windows/openpresenter.rc)
+endif()
 target_link_libraries(openpresenter PRIVATE openpresenter_app)
 set_target_properties(openpresenter PROPERTIES WIN32_EXECUTABLE ON MACOSX_BUNDLE ON)
+
+install(TARGETS openpresenter RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+if(OPENPRESENTER_DEPLOY)
+  set_target_properties(openpresenter PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+  qt_generate_deploy_qml_app_script(TARGET openpresenter OUTPUT_SCRIPT deploy_script NO_TRANSLATIONS)
+  install(SCRIPT ${deploy_script})
+endif()
 
 enable_testing()
 add_executable(test_core tests/test_core.cpp)

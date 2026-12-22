@@ -1,5 +1,6 @@
 #include <QCommandLineParser>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlExpression>
@@ -28,12 +29,16 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setOrganizationName("OpenPresenter");
     app.setApplicationName("OpenPresenter");
+    app.setApplicationVersion(OPENPRESENTER_VERSION);
+    app.setDesktopFileName("openpresenter");
+    app.setWindowIcon(QIcon(":/openpresenter/icon.png"));
     Prefs::migrateSettings();   // settings of the app's former name, copied once
     QQuickStyle::setStyle("Basic");
 
     // Automation hooks used by tests and the UI audit loop.
     QCommandLineParser cli;
     cli.addHelpOption();
+    cli.addVersionOption();
     QCommandLineOption open("open", "Select a .pro document.", "file");
     QCommandLineOption mode("mode", "show|edit|reflow|bible", "mode");
     QCommandLineOption trigger("trigger", "Trigger slide row N of the selected document.", "row");

@@ -1,18 +1,78 @@
-# OpenPresenter
+<p align="center"><img src="src/icon.png" width="112" alt=""></p>
+<h1 align="center">OpenPresenter</h1>
+<p align="center">Free, open-source presentation software for churches and live events.<br>
+Lyrics, Bible verses, media, timers, messages and stage screens, for Linux and Windows.</p>
+<p align="center">
+<a href="https://github.com/GeesmoKoK/openpresenter/releases/latest"><b>Download</b></a> ·
+<a href="#what-it-does">What it does</a> ·
+<a href="#build-from-source">Build</a> ·
+<a href="docs/GAPS.md">What is missing</a></p>
 
-A free presentation program for churches and live events: lyrics, Bible verses, media, timers, messages and
-stage screens. It opens and writes ProPresenter 7 documents (`.pro`) and works in a similar way.
-It is an independent program, not made or approved by the makers of ProPresenter.
+![The main window in Show mode: library, slides, live preview and timers](docs/images/show.png)
 
-Written in C++20 with Qt 6 (QML) and Protocol Buffers.
+OpenPresenter runs the screens of a service or an event. One operator window controls what the audience sees, what the
+people on stage see, and the media, timers and messages that go with it.
 
-## Build
+It opens and writes **ProPresenter 7** documents (`.pro`), playlists and workspace files, and works in a similar way, so
+a team that knows ProPresenter can find its way around with its own songs. Parts of a document that OpenPresenter does
+not understand are kept as they are.
+
+> **Early version (0.1).** It has a large automated test suite, but it has not been through many real services yet, and
+> its files have not been checked in the original program. Keep a copy of your library, and rehearse with it before you
+> rely on it. OpenPresenter is an independent project, not made, approved or supported by the makers of ProPresenter.
+
+## What it does
+
+- **Slides:** groups, arrangements, playlists, hot keys, slide number + Enter, continuous playlists, multi-selection
+- **Editor:** text, shapes, media and live video; gradients, strokes, shadows, builds, themes, chords, undo
+- **Quick text work:** Reflow for a whole song as plain text, and Quick Edit during the show
+- **Bible:** USFM, OSIS, Zefania and JSON translations, several side by side, search by passage or words
+- **Media:** videos, images and audio with in and out points, speed, fades, effects and playback markers
+- **Live control:** timers, messages, props, macros, clear groups, a calendar, and a timeline that replays a show
+- **Screens:** several audience screens with their own looks and masks, edge blending, and an editor for stage layouts
+- **Import:** ProPresenter 6 and 7, PowerPoint (`.pptx`), plain text, and bundles with their media
+- **Remote control:** a web page and an HTTP API, [off by default](docs/API.md)
+- **Capture:** record the output to disk
+
+[docs/GAPS.md](docs/GAPS.md) lists what is missing: NDI and SDI, streaming, LTC/MTC timecode, and a few others.
+
+![The editor: slides, canvas and inspector](docs/images/edit.png)
+
+## Install
+
+Get the files from the [latest release](https://github.com/GeesmoKoK/openpresenter/releases/latest). They include
+everything the program needs, and are for 64-bit Intel and AMD computers.
+
+| System | File | How |
+|---|---|---|
+| Windows 10 and 11 | `OpenPresenter-…-x64-setup.exe` | Run it. It is not signed, so Windows shows a warning: More info ▸ Run anyway |
+| Fedora, RHEL 10, openSUSE | `OpenPresenter-…-x86_64.rpm` | `sudo dnf install ./OpenPresenter-*.rpm` (openSUSE: `sudo zypper install --allow-unsigned-rpm ./OpenPresenter-*.rpm`) |
+| Other Linux (Ubuntu 22.04, Debian 12, Mint, Arch… or newer) | `OpenPresenter-…-x86_64.AppImage` | Make it executable and run it. No installation |
+
+`SHA256SUMS` in each release has the checksums.
+
+There is no macOS package. The code uses only portable Qt and should build there, but nobody has tried it yet.
+
+### Updates
+
+When it opens, OpenPresenter asks GitHub whether there is a newer version and, if so, offers to download and install it.
+Nothing is downloaded or installed until you accept, and the download is checked against the checksum that GitHub publishes.
+Turn this off in **Settings ▸ General ▸ Automatically check for updates**.
+
+### Privacy
+
+No account, no crash reports, no analytics. The update check is the only connection to the internet that the program makes.
+
+## Your files
+
+The workspace is `Documents/ProPresenter`. Choose another folder in Settings ▸ Library & Media, or set `OPENPRESENTER_ROOT`.
+Files that you delete, or that Clean Up Media removes, go to the system trash.
+
+## Build from source
 
 You need CMake 3.21+, a C++20 compiler, Ninja, Qt 6.8 or newer (with Qt Multimedia and Qt Shader Tools),
-Protocol Buffers (library and `protoc`) and zlib.
-
-**Only the Linux build is tested (Fedora 43, Qt 6.10).** The macOS and Windows steps should work, because the
-code uses only portable Qt, but nobody has run them yet. MIDI output works only on Linux.
+Protocol Buffers (library and `protoc`) and zlib. Add `-DOPENPRESENTER_BUNDLED_PROTOBUF=ON` to let CMake fetch and build
+Protocol Buffers for you.
 
 ### Linux
 
@@ -39,7 +99,7 @@ cmake --build build
 ./build/openpresenter
 ```
 
-### macOS (not tested)
+### macOS (not tried yet)
 
 ```sh
 xcode-select --install
@@ -49,83 +109,54 @@ cmake --build build
 open build/openpresenter.app
 ```
 
-### Windows (not tested)
+### Windows
 
-1. Install Visual Studio 2022 with "Desktop development with C++".
-2. Install Qt 6.8 or newer (MSVC 2022 64-bit) with the Qt online installer. Tick Qt Multimedia and Qt Shader Tools.
-3. Install [vcpkg](https://vcpkg.io), then `vcpkg install protobuf:x64-windows zlib:x64-windows`.
-4. In an "x64 Native Tools Command Prompt" (change the paths to yours):
+Install Visual Studio 2022 with "Desktop development with C++", Qt 6.8 or newer (MSVC 2022 64-bit, with Qt Multimedia and
+Qt Shader Tools) and [vcpkg](https://vcpkg.io). Then, in an "x64 Native Tools Command Prompt" (change the paths to yours):
 
 ```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-  -DCMAKE_PREFIX_PATH=C:\Qt\6.10.0\msvc2022_64 ^
-  -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
+vcpkg install zlib:x64-windows-static-md
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON ^
+  -DCMAKE_PREFIX_PATH=C:\Qt\6.10.1\msvc2022_64 -DZLIB_ROOT=C:\vcpkg\installed\x64-windows-static-md
 cmake --build build
-C:\Qt\6.10.0\msvc2022_64\bin\windeployqt --qmldir src\qml build\openpresenter.exe
-build\openpresenter.exe
+cmake --install build --prefix C:\OpenPresenter
+C:\OpenPresenter\bin\openpresenter.exe
 ```
 
-## Tests
+MIDI output works only on Linux for now. [The build workflow](.github/workflows/build.yml) is the exact recipe of the
+release packages.
+
+### Tests
 
 ```sh
 ctest --test-dir build --output-on-failure
 ```
 
-They need no screen, and use temporary folders for documents and settings. The `e2e` test drives the real
-main window with clicks and keys.
+They need no screen, and use temporary folders for documents and settings. The `e2e` test drives the real main window
+with clicks and keys. On Linux, `tests/wayland.sh build` runs it again inside a hidden Wayland session.
 
-## Your files
+## How it is made
 
-The workspace is `Documents/ProPresenter`. Choose another folder in Settings ▸ Library & Media, or set `OPENPRESENTER_ROOT`.
-Files that you delete, or that Clean Up Media removes, go to the system trash.
+C++20 and Qt 6 (QML), with Protocol Buffers for the documents.
 
-### Renamed from Ambón
-
-The program used to be called Ambón. On the first start, if OpenPresenter has no settings yet, it copies the old
-`Ambon` settings and its configuration and data folders. The old ones are left as they were.
-For one release the old names still work: the `AMBON_*` environment variables (such as `AMBON_ROOT`) when the
-`OPENPRESENTER_*` one is not set, and the API header `X-Ambon-Request` next to `X-OpenPresenter-Request`.
-
-## Web control and API
-
-Off by default. Turn it on in Settings ▸ Network, then open `http://127.0.0.1:50001/`, or View ▸ Web Control.
-
-- Without LAN access, only the computer that runs OpenPresenter can connect.
-- LAN access works only when a password is set. After that every request needs it (HTTP Basic, any user name).
-- The connection is not encrypted. Use LAN access only on a network you trust.
-- Answers contain names, states and the text of the live and next slides, never file paths or whole documents.
-
-Commands from scripts need the header `X-OpenPresenter-Request: 1` (or a password).
-
-`{id}` is a uuid, a name (percent-encoded) or a position from 0. Commands answer `204`, everything else is JSON.
-All of them are `GET` unless noted.
-
-| Path | |
+| Folder | |
 |---|---|
-| `/version` | |
-| `/v1/trigger/next`, `previous`, `media/next`, `media/previous`, `audio/next` | |
-| `/v1/libraries`, `/v1/library/{id}` | lists |
-| `/v1/library/{id}/{presentation}/trigger`, `…/{presentation}/{slide}/trigger` | |
-| `/v1/presentation/active`, `focused`, `{uuid}`, `slide_index` | |
-| `/v1/presentation/{active, focused or uuid}/{slide}/trigger` | |
-| `/v1/playlists`, `/v1/playlist/{id}`, `/v1/playlist/{id}/trigger`, `/v1/playlist/{id}/{item}/trigger` | |
-| `/v1/clear/layer/{layer}` | `slide` `media` `props` `messages` `announcements` `audio` `video_input` |
-| `/v1/clear/groups`, `/v1/clear/group/{id}/trigger` | |
-| `/v1/macros`, `/v1/macro/{id}/trigger` | |
-| `/v1/props`, `/v1/prop/{id}/trigger`, `clear` | |
-| `/v1/messages`, `/v1/message/{id}/trigger`, `clear` | `POST` a trigger with `[{"name": "Token", "text": {"text": "Value"}}]` to fill in tokens |
-| `/v1/timers`, `/v1/timers/current`, `/v1/timers/{start, stop or reset}` | |
-| `/v1/timer/{id}/{start, stop or reset}`, `/v1/timer/{id}/increment/{seconds}` | |
-| `/v1/looks`, `/v1/look/current`, `/v1/look/{id}/trigger` | |
-| `/v1/stage/message` | `GET`, `PUT` a JSON string, `DELETE` |
-| `/v1/stage/layouts`, `screens`, `layout_map`, `/v1/stage/screen/{id}/layout/{id}` | |
-| `/v1/status/slide`, `layers`, `screens` | |
-| `/v1/status/audience_screens`, `stage_screens` | `GET`, `PUT` `true` or `false` |
-| `/v1/transport/{presentation or audio}/play`, `pause`, `current`, `skip_backward/{s}`, `skip_forward/{s}`, `go_to_end` | |
-| `/v1/transport/{presentation or audio}/time` | `GET`, `PUT` seconds |
-| `/v1/find_my_mouse` | |
+| `src/core` | Documents, rich text and slide drawing |
+| `src/app` | Library, playlists, media engine, screens, show controls, network |
+| `src/qml` | The interface |
+| `proto` | The document schemas |
+| `tests` | Unit and end-to-end tests |
+| `docs` | [How it should behave](docs/SPEC.md), [what is missing](docs/GAPS.md), [the API](docs/API.md), and audits that compare it with the original |
 
-## Documentation
+Most of the code was written with an AI assistant (Claude), directed and tested by the author.
 
-- `docs/SPEC.md`: how the program should behave
-- `docs/GAPS.md`: what is done and what is missing
+## Contributing
+
+Bug reports with steps to repeat them are the most useful help, above all from real services, from Windows, and from
+documents that look different here than in ProPresenter. Remove private data from a document before you attach it, and do
+not attach songs that you may not share. For code, add a test and run `ctest` before you open a pull request.
+
+## Licence
+
+[GPL-3.0-or-later](LICENSE). Third-party parts and their licences are in [THIRD-PARTY.md](THIRD-PARTY.md).
+ProPresenter is a trademark of Renewed Vision, LLC, used here only to describe compatibility.

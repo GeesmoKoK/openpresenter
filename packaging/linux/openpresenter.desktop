@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenPresenter
+Comment=Lyrics, Bible verses, media and stage screens for live events
+Exec=openpresenter
+Icon=openpresenter
+Categories=AudioVideo;Presentation;
+Terminal=false
+StartupWMClass=openpresenter
