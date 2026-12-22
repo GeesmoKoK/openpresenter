@@ -16,13 +16,16 @@ mkdir -p "$tree/share/licenses"; cp "$src/LICENSE" "$src/THIRD-PARTY.md" "$tree/
 qt=$(qtpaths --query QT_INSTALL_PREFIX)
 cp "$qt"/plugins/platforms/libq{wayland*,offscreen}.so "$tree/plugins/platforms/"
 cp -r "$qt"/plugins/wayland-{shell-integration,graphics-integration-client,decoration-client} "$tree/plugins/"
-cp -P "$qt"/lib/libQt6{WaylandClient,WaylandEglClientHwIntegration}.so.6* "$tree/lib/"
 drop=$work/not-shipped; mkdir "$drop"   # for boards without a desktop, and for debugging QML
 for d in egldeviceintegrations qmltooling generic; do [ ! -d "$tree/plugins/$d" ] || mv "$tree/plugins/$d" "$drop/"; done
 
 for f in "$tree"/plugins/sqldrivers/*; do [[ ! -e $f || $f == *sqlite.so ]] || mv "$f" "$drop/"; done   # clients of database servers
 # What the system must have: every library that ours name and we do not ship (the GTK theme plugin is optional)
-needed=$(find "$tree" -type f \( -name '*.so*' -o -name openpresenter \) ! -name 'libqgtk3.so' -exec objdump -p {} + 2>/dev/null | awk '/NEEDED/ {print $2}' | sort -u)
+names() { find "$tree" -type f \( -name '*.so*' -o -name openpresenter \) ! -name 'libqgtk3.so' -exec objdump -p {} + 2>/dev/null | awk '/NEEDED/ {print $2}' | sort -u; }
+for again in 1 2 3; do   # the Qt libraries of the plugins added above, and those that they need
+    for l in $(names); do case $l in libQt6*) [ -e "$tree/lib/$l" ] || cp -L "$qt/lib/$l" "$tree/lib/";; esac; done
+done
+needed=$(names)
 requires=
 for l in $needed; do
     [ -e "$tree/lib/$l" ] && continue

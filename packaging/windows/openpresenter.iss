@@ -1,8 +1,8 @@
-; iscc /DVer=0.1.0 /DTree=<installed tree> /DOut=<output dir> openpresenter.iss
+; iscc /DAppVer=0.1.0 /DTree=<installed tree> /DOut=<output dir> openpresenter.iss
 [Setup]
 AppId={{6B0C5A4E-2D5B-4B57-9C0F-0F5B1B7C6E21}
 AppName=OpenPresenter
-AppVersion={#Ver}
+AppVersion={#AppVer}
 AppPublisherURL=https://github.com/GeesmoKoK/openpresenter
 DefaultDirName={autopf}\OpenPresenter
 DefaultGroupName=OpenPresenter
@@ -17,10 +17,10 @@ UninstallDisplayIcon={app}\bin\openpresenter.exe
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#Out}
-OutputBaseFilename=OpenPresenter-{#Ver}-x64-setup
+OutputBaseFilename=OpenPresenter-{#AppVer}-x64-setup
 
 [Files]
-Source: "{#Tree}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "{#Tree}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion; Excludes: "vc_redist*.exe,\plugins\qmltooling,\plugins\generic"
 Source: "..\..\LICENSE"; DestDir: "{app}"
 Source: "..\..\THIRD-PARTY.md"; DestDir: "{app}"
 

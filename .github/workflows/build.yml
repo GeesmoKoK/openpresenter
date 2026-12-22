@@ -20,7 +20,7 @@ jobs:
             libxcb-randr0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libdbus-1-3 libnss3 fonts-noto-core fonts-liberation
       - uses: jurplel/install-qt-action@v4
         with: { version: "${{ env.QT }}", modules: qtmultimedia qtshadertools qtimageformats, cache: true }
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON -DOPENPRESENTER_PP22=ON
       - run: cmake --build build -- -k 0
       - run: ctest --test-dir build --output-on-failure -j3
       - run: |
@@ -41,7 +41,7 @@ jobs:
         with: { version: "${{ env.QT }}", arch: win64_msvc2022_64, modules: qtmultimedia qtshadertools qtimageformats, cache: true }
       - run: vcpkg install zlib:x64-windows-static-md
       - run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON -DOPENPRESENTER_PP22=ON
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
       - run: cmake --build build -- -k 0
       - run: ctest --test-dir build --output-on-failure -j3
@@ -49,17 +49,37 @@ jobs:
         shell: bash
         env: { QT_QPA_PLATFORM: offscreen }
         run: |
-          for t in core library editor outputs controls e2e; do
+          for t in core library pp22 editor outputs controls e2e; do
             a=; [ $t = e2e ] && a="$PWD/build/openpresenter.exe"
             build/test_$t.exe $a -o $t.txt,txt >/dev/null 2>&1 || true
             echo "== $t"; grep -E -A5 "^(FAIL|QFATAL|Totals)|^   Loc" $t.txt || true
           done
       - run: |
           cmake --install build --prefix "$PWD/build/tree"
+          Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" build\tree\bin   # the C++ runtime: its own installer needs an administrator
+          if (-not (Test-Path build\tree\bin\msvcp140.dll)) { throw "no C++ runtime" }
           $ver = (Select-String -Path CMakeLists.txt -Pattern '^project\(OpenPresenter VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVer=$ver" "/DTree=$PWD\build\tree" "/DOut=$PWD\dist" packaging\windows\openpresenter.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$ver" "/DTree=$PWD\build\tree" "/DOut=$PWD\dist" packaging\windows\openpresenter.iss
           if ($LASTEXITCODE) { exit 1 }
+      - name: Install it and start it
+        run: |
+          $dir = "$env:RUNNER_TEMP\installed"; $env:OPENPRESENTER_ROOT = "$env:RUNNER_TEMP\library"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"   # without the Qt of this machine
+          'QT_PLUGIN_PATH', 'QML2_IMPORT_PATH', 'QT_ROOT_DIR' | ForEach-Object { Remove-Item "env:$_" -ErrorAction Ignore }
+          Start-Process -Wait (Get-Item dist\*-setup.exe) "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /DIR=`"$dir`" /LOG=`"$env:RUNNER_TEMP\setup.log`""
+          Start-Sleep 8
+          $app = Get-Process openpresenter -ErrorAction Ignore
+          if (-not $app) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "the installer did not start the program" }
+          $app | Stop-Process; Start-Sleep 1
+          New-Item -ItemType Directory shot | Out-Null
+          $p = Start-Process -PassThru "$dir\bin\openpresenter.exe" "--screenshot `"$PWD\shot\windows.png`" --size 1400x860"
+          if (-not $p.WaitForExit(60000)) { $p | Stop-Process; throw "the program did not end" }
+          if (-not (Test-Path shot\windows.png)) { throw "no picture" }
+          Start-Process -Wait "$dir\bin\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES"; Start-Sleep 3
+          if (Test-Path "$dir\bin\openpresenter.exe") { throw "not uninstalled" }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-picture, path: shot }
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/*, if-no-files-found: error }
 
