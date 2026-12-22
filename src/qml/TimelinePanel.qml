@@ -19,7 +19,7 @@ Rectangle {
     property real zoom: 1                  // 1 = the whole timeline fits
     readonly property real pps: (view.width - 20) * zoom / duration
     readonly property var tracks: [qsTr("Slides"), qsTr("Media"), qsTr("Audio"), qsTr("Actions")]
-    readonly property var tints: [Theme.live, Theme.media, Theme.ok, Theme.select]
+    readonly property var tints: [Theme.live, Theme.media, Theme.on, Theme.select]
 
     // with timecode on: offset + position as HH:MM:SS:FF (30 frames), as the reference timecode reads
     function clock(s) {
@@ -30,6 +30,13 @@ Rectangle {
     function seconds(text) { return text.trim().split(":").reduce((a, p) => a * 60 + (parseFloat(p) || 0), 0) }
     // edits go through the undo stack of the document
     function edit(f) { EditorOps.beginSlideOp(path); try { f() } finally { EditorOps.endSlideOp() } }
+
+    function setAudio(file) { edit(() => Timeline.set(path, "audio", file)) }
+    function dropAudio(d) {   // the timeline has one track: the first audio file
+        const f = d.hasUrls ? d.urls.map(String).find(u => u.startsWith("file:") && App.isAudioFile(u)) : undefined
+        if (f) setAudio(f); else d.accepted = false
+    }
+    DropArea { anchors.fill: parent; keys: ["text/uri-list"]; onDropped: (d) => root.dropAudio(d) }   // beside the tracks
 
     ColumnLayout {
         anchors.fill: parent
@@ -61,7 +68,7 @@ Rectangle {
                            ToolTip.visible: hovered; ToolTip.text: qsTr("Shows the position as timecode from the offset. Following an incoming timecode signal is not available.") }
                 ShowControlsField { visible: root.st.timecode === true; Layout.preferredWidth: 74; text: { const o = root.st.offset || 0; const p = (n) => ("0" + Math.floor(n)).slice(-2); return p(o / 3600) + ":" + p(o / 60 % 60) + ":" + p(o % 60) }
                                     onEditingFinished: Timeline.set(root.path, "offset", root.seconds(text)) }
-                Button { implicitHeight: 22; font.pixelSize: Theme.small; text: root.st.audio ? "♪ " + Theme.plain(root.st.audio).replace(/&/g, "&&") : qsTr("Audio…"); onClicked: root.st.audio ? Timeline.set(root.path, "audio", "") : audioDialog.open()
+                Button { implicitHeight: 22; font.pixelSize: Theme.small; text: root.st.audio ? "♪ " + Theme.plain(root.st.audio).replace(/&/g, "&&") : qsTr("Audio…"); onClicked: root.st.audio ? root.setAudio("") : audioDialog.open()
                          ToolTip.visible: hovered; ToolTip.text: root.st.audio ? qsTr("Remove the timeline's audio track") : qsTr("Audio that plays with the timeline") }
                 Item { Layout.fillWidth: true }
                 Slider { implicitWidth: 90; from: 1; to: 20; value: root.zoom; onMoved: root.zoom = value; ToolTip.visible: hovered; ToolTip.text: qsTr("Zoom") }
@@ -108,9 +115,17 @@ Rectangle {
                         anchors.fill: parent
                         onDropped: (d) => {
                             if (d.formats.indexOf("application/x-openpresenter-media") >= 0) root.edit(() => d.getDataAsString("application/x-openpresenter-media").split(",").forEach((i, n) => Timeline.addMedia(root.path, Number(i), d.x / root.pps + n)))   // several: a second apart
-                            else d.accepted = false
+                            else root.dropAudio(d)
                         }
                         Rectangle { visible: parent.containsDrag; x: parent.drag.x; width: 2; height: parent.height; color: Theme.media }
+                    }
+                    Rectangle {   // the timeline's own audio, under the audio cues
+                        objectName: "timelineAudio"
+                        visible: !!root.st.audio
+                        y: 18 + 2 * view.rowH + 3; width: root.duration * root.pps; height: view.rowH - 6
+                        radius: 3; color: Qt.alpha(Theme.on, 0.25); border.color: Theme.on
+                        Text { x: Math.min(view.contentX, parent.width / 2) + 6; width: Math.max(0, parent.width - x - 6); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.st.audio || ""; color: Theme.text; font.pixelSize: Theme.tiny }
+                        MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: audioMenu.popup() }
                     }
                     Repeater {
                         model: root.cues
@@ -171,8 +186,15 @@ Rectangle {
             Repeater { model: [[0, qsTr("All")], [5, qsTr("Slide")], [2, qsTr("Media")], [1, qsTr("Audio")], [4, qsTr("Props")], [7, qsTr("Messages")]]
                        MenuItem { text: modelData[1]; onTriggered: root.edit(() => Timeline.addAction(root.path, { type: "clear", enabled: true, layer: modelData[0] }, insertMenu.time)) } }
         }
+        MenuItem { text: qsTr("Audio…"); onTriggered: audioDialog.open() }
         MenuSeparator {}
         MenuItem { text: qsTr("Delete All Cues"); enabled: root.cues.length > 0; onTriggered: root.edit(() => Timeline.clear(root.path)) }
+    }
+    Menu {
+        id: audioMenu
+        objectName: "timelineAudioMenu"
+        MenuItem { text: qsTr("Replace…"); onTriggered: audioDialog.open() }
+        MenuItem { text: qsTr("Remove"); onTriggered: root.setAudio("") }
     }
     Menu {
         id: cueMenu
@@ -180,5 +202,5 @@ Rectangle {
         MenuItem { text: qsTr("Move to Playhead"); onTriggered: root.edit(() => Timeline.move(root.path, cueMenu.cue.index, root.st.position)) }
         MenuItem { text: qsTr("Delete"); onTriggered: root.edit(() => Timeline.remove(root.path, cueMenu.cue.index)) }
     }
-    FileDialog { id: audioDialog; title: qsTr("Audio for the Timeline"); nameFilters: [qsTr("Audio (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.aif *.aiff)")]; onAccepted: Timeline.set(root.path, "audio", String(selectedFile)) }
+    FileDialog { id: audioDialog; title: qsTr("Audio for the Timeline"); nameFilters: [qsTr("Audio (*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.aif *.aiff)")]; onAccepted: root.setAudio(String(selectedFile)) }
 }
