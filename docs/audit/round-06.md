@@ -122,3 +122,9 @@ Announcement layer and the Audio layer.
 - ProPresenter pages on the announcements layer mostly ask for sign-in; F1 should be checked on a real ProPresenter if
   one is ever at hand.
 - learn.renewedvision.com did not resolve.
+
+## Repairs
+All four are repaired, with tests: F1 `announcementMedia`, `announcementVideoLoop`, `announcementMediaHasItsOwnLayer`; F2 `timerFormats`,
+`timerFormatChoices`; U1 `searchResultsDragIntoAPlaylist`; U2 `announcementsTransport`. Also: the show keys work from an output
+window (`outputWindowsRunTheShow`), and stage countdowns and playback markers can follow the video of the announcements.
+Left: the network API has no transport for announcements; no setting for audio while an announcement video plays.

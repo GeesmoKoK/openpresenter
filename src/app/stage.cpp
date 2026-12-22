@@ -700,10 +700,17 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             const auto &m = dl->stage_message();
             if (m.should_flash() && !text.isEmpty() && flash) { e->mutable_fill()->set_enable(true); *e->mutable_fill()->mutable_color() = m.flash_color(); }
         }
-        else if (kind == "videoCountdown") text = app->mediaIsVideo() && me->duration() > 0 ? countdownText(dl->video_countdown(), me->remaining("media") / 1000.0) : QString();
+        else if (kind == "videoCountdown") {
+            const auto &vc = dl->video_countdown();
+            const bool ann = vc.video_countdown_source() == DL::VideoCountdown::VIDEO_COUNTDOWN_SOURCE_ANNOUNCEMENT;
+            if ((ann ? me->announcementDuration() : app->mediaIsVideo() ? me->duration() : 0) > 0) {
+                const double left = me->remaining(ann ? "announcements" : "media") / 1000.0;
+                text = countdownText(vc, left);
+                color = timermath::triggerColor(vc.color_triggers(), left, true);
+            } else text.clear();
+        }
         else if (kind == "audioCountdown") text = me->audioDuration() > 0 ? countdownText(dl->audio_countdown(), me->remaining("audio") / 1000.0) : QString();
-        if (kind == "videoCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->video_countdown().color_triggers(), (me->remaining("media")) / 1000.0, true);
-        else if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->remaining("audio")) / 1000.0, true);
+        if (kind == "audioCountdown" && !text.isEmpty()) color = timermath::triggerColor(dl->audio_countdown().color_triggers(), (me->remaining("audio")) / 1000.0, true);
         else if (kind == "groupName" && li.pos >= 0) text = li.order[li.pos].groupName;
         else if (kind == "nextGroupName" && li.pos >= 0) {
             const bool nextSlide = dl->group_name().groupsource() == DL::GROUP_SOURCE_TYPE_NEXT_SLIDE;
@@ -771,9 +778,10 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             const auto &mt = dl->playback_marker_text();
             using ID = DL::PlaybackMarkerIdentifier;
             const auto &id = mt.identifier();
-            const double pos = me->position() / 1000.0;
+            const bool ann = id.destination() == ID::PLAYBACK_MARKER_DESTINATION_ANNOUNCEMENT;
+            const double pos = (ann ? me->announcementPosition() : me->position()) / 1000.0;
             QVariantMap mk;
-            const QVariantList marks = id.destination() == ID::PLAYBACK_MARKER_DESTINATION_PRESENTATION ? me->current().value("markers").toList() : QVariantList();
+            const QVariantList marks = id.destination() == ID::PLAYBACK_MARKER_DESTINATION_PRESENTATION ? me->current().value("markers").toList() : ann ? me->announcement().value("markers").toList() : QVariantList();
             for (const auto &v : marks) {      // sorted by time
                 const QVariantMap m = v.toMap();
                 const double at = m["time"].toDouble();

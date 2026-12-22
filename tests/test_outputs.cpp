@@ -494,6 +494,21 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(me->announcementPosition(), at);
         QCOMPARE(s->announcementCue(), a);
+        for (const bool lobby : {true, false}) {   // a countdown on a stage screen follows the one it names
+            rv::data::Slide stage;
+            auto *el = stage.add_elements();
+            el->mutable_element()->mutable_text()->set_rtf_data(rtf::replaceText({}, "x").toStdString());
+            using VC = rv::data::Slide::Element::DataLink::VideoCountdown;
+            auto *vc = el->add_data_links()->mutable_video_countdown();
+            vc->set_video_countdown_source(lobby ? VC::VIDEO_COUNTDOWN_SOURCE_ANNOUNCEMENT : VC::VIDEO_COUNTDOWN_SOURCE_PRESENTATION);
+            vc->mutable_timer_format()->set_millisecond(rv::data::Timer::Format::STYLE_LONG);   // hundredths
+            const auto left = [&] { return me->remaining(lobby ? "announcements" : "media") / 10; };
+            const qint64 before = left();
+            StageLayouts::resolve(&stage);
+            const int shown = rtf::toPlainText(QByteArray::fromStdString(stage.elements(0).element().text().rtf_data())).trimmed().toInt();
+            if (lobby) QCOMPARE(shown, int(before));   // paused
+            else QVERIFY2(shown > 0 && shown <= 200, qPrintable(QString::number(shown)));
+        }
         me->togglePlay("announcements");
         QTRY_COMPARE_WITH_TIMEOUT(s->announcementCue(), b, 5000);     // the video ended
         QTRY_COMPARE_WITH_TIMEOUT(s->announcementCue(), a, 3000);     // the time was over

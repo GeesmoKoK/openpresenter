@@ -48,12 +48,13 @@ everything the program needs, and are for 64-bit Intel and AMD computers.
 | System | File | How |
 |---|---|---|
 | Windows 10 and 11 | `OpenPresenter-…-x64-setup.exe` | Run it. It is not signed, so Windows shows a warning: More info ▸ Run anyway |
+| macOS 13 or newer, Apple silicon (test version) | `OpenPresenter-…-arm64.dmg` | Drag it to Applications. It is not signed by Apple: open it once, then System Settings ▸ Privacy & Security ▸ Open Anyway |
 | Fedora, RHEL 10, openSUSE | `OpenPresenter-…-x86_64.rpm` | `sudo dnf install ./OpenPresenter-*.rpm` (openSUSE: `sudo zypper install --allow-unsigned-rpm ./OpenPresenter-*.rpm`) |
 | Other Linux (Ubuntu 22.04, Debian 12, Mint, Arch… or newer) | `OpenPresenter-…-x86_64.AppImage` | Make it executable and run it. No installation |
 
 `SHA256SUMS` in each release has the checksums.
 
-There is no macOS package. The code uses only portable Qt and should build there, but nobody has tried it yet.
+The macOS package is built and tested automatically, but nobody has used it by hand yet. There is none for Intel Macs. On macOS the program tells you about a new version, and you install it yourself.
 
 ### Updates
 
@@ -104,7 +105,7 @@ cmake --build build
 ./build/openpresenter
 ```
 
-### macOS (not tried yet)
+### macOS
 
 ```sh
 xcode-select --install
