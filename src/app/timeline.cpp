@@ -210,7 +210,7 @@ void Timeline::toggle(const QString &path)
     if (doc->timeline().has_audio_action()) {
         AudioPlaylists::instance()->playAction(doc->timeline().audio_action());
         r.audio = true;
-        if (r.pos > 0) MediaEngine::instance()->seek("audio", qint64(r.pos * 1000));
+        if (r.pos > 0) MediaEngine::instance()->seekAudioCue(r.pos);
     }
     if (!m_timer.isActive()) { m_clock.start(); m_timer.start(); }
     changed();
@@ -232,7 +232,7 @@ void Timeline::seek(const QString &path, double seconds)
     if (!doc) return;
     Run &r = run(path);
     r.pos = std::clamp(seconds, 0.0, std::max(0.0, doc->timeline().duration()));
-    if (r.audio) MediaEngine::instance()->seek("audio", qint64(r.pos * 1000));
+    if (r.audio) MediaEngine::instance()->seekAudioCue(r.pos);
     changed();
 }
 
@@ -260,7 +260,7 @@ void Timeline::advance()
             if (!r.playing) continue; // a cue stopped it
             if (doc->timeline().loop() && end > 0.1) {
                 r.pos = 0;
-                if (r.audio) MediaEngine::instance()->seek("audio", 0);
+                if (r.audio) MediaEngine::instance()->seekAudioCue(0);
             } else { stop(r.path); r.pos = end; }
             continue;
         }

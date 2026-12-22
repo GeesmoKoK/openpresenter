@@ -28,6 +28,8 @@ class KeyMap : public QObject {
     Q_PROPERTY(bool commandsEnabled MEMBER m_commands NOTIFY enabledChanged)   // focus not in a text field
     Q_PROPERTY(QString number READ number NOTIFY numberChanged)                // slide number being typed: Enter goes to it
     Q_PROPERTY(bool peek MEMBER m_peek NOTIFY peekChanged)                     // ~ held down: Easy view
+    // The keyboard is on the main window, not on a tool window (whose `active` says the same for both: one belongs to the other)
+    Q_PROPERTY(bool mainFocused READ mainFocused NOTIFY mainFocusedChanged)
 public:
     static KeyMap *instance();
     static KeyMap *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
@@ -47,10 +49,13 @@ public:
     QString number() const { return m_number; }
     Q_INVOKABLE int takeNumber();   // on Enter: the number typed (0 = no slide has it), -1 = none
 
+    bool mainFocused() const;
     bool handle(int key, Qt::KeyboardModifiers mods);   // true if something was triggered
     bool eventFilter(QObject *o, QEvent *e) override;
 
 signals:
+    void pressed(QPointF scene);   // any mouse press on the main window, before the item under it gets it
+    void mainFocusedChanged();
     void changed();
     void enabledChanged();
     void peekChanged();

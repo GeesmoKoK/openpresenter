@@ -304,7 +304,9 @@ Each tab has a "+" at top right to add an item [KB]. Detailed behaviour in §4.
   (dedicated playlist of inputs), user media playlists, playlist folders, smart playlists [KB].
 - **Content view**: grid of media cue thumbnails (or list view). Video cues show duration; live cue
   highlighted; missing media shows grey thumbnail / "?" [KB].
-- **Footer**: "+" (New Playlist, New Playlist Folder, New Smart Playlist, Import Media… [KB]);
+- **Selection**: Ctrl/Shift-click selects several cues without triggering, Ctrl+A selects all; plain click
+  triggers [KB says several can be selected; the keys are INF]. Menu, Delete, drag and Inspector act on them.
+- **Footer**: with the outline closed, a drop-down names the current list and opens the others [KB]; "+" (New Playlist, New Playlist Folder, New Smart Playlist, Import Media… [KB]);
   **global media transition** (purple icon + duration) [KB]; **filter field** (filters by name) [KB];
   grid/list toggle; thumbnail size slider [KB].
 - Right-click media cue: Inspector…, Scaling ▸ (Fit / Fill / Stretch / Scale + Blur) [KB],
@@ -817,6 +819,8 @@ All share the editor shell of §3.2 (navigator + object list + canvas + inspecto
 ### 3.6 Media Inspector [KB/PROTO]
 
 Opened by right-click ▸ Inspector on a media cue (Media Bin, Audio Bin, slide action, Shape ▸ Fill).
+For audio only Information, Properties (Type, Playback Behavior, In/Out, Fades, Play Rate, Duration, Delay) and
+Audio apply, with a waveform to scrub [KB].
 Left: preview with elapsed/remaining, playback markers on the scrubber, transport. Multi-select →
 drop-down at top-left to choose the item. Tabs (icon tabs, top-right; only relevant ones shown):
 
@@ -1141,7 +1145,9 @@ Text tab ▸ Linked Text sources (also Shape ▸ Fill sources where relevant):
 
 ### 4.13 Audio Bin [KB/PROTO]
 
-- Playlists (left, folders allowed), track list (right) with name, duration, artist [INF].
+- Playlists (left, folders allowed) with track count and total time, track list (right) with name, duration,
+  artist; stereo level meters of what is playing [KB].
+- Right-click ▸ Inspector… opens the Media Inspector on the track (§3.6) [KB].
 - Per track: type **Tune** (music; cleared by "Music") vs **Sound Effect** (cleared by "Audio
   Effects") [KB/PROTO MediaActionAudioType]; playback behaviour Stop / Loop / Loop for count / Loop
   for time; next behaviour (none / next / random / first) [PROTO CompletionTargetType].

@@ -17,6 +17,8 @@
 #include <QSettings>
 #include "mediacue.h"
 #include "mediaeffects.h"
+#include "audiobin.h"
+#include "ctlconfig.h"
 #include "mediaengine.h"
 #include "mediaplaylists.h"
 #include "screens.h"
@@ -336,11 +338,11 @@ private slots:
         for (const char *n : {"one", "two", "three"}) { const QString f = g_tmp->filePath(QString(n) + ".png"); QImage(8, 8, QImage::Format_RGB32).save(f); names << f; }
         b->addFiles({QUrl::fromLocalFile(names[0]), QUrl::fromLocalFile(names[1]), QUrl::fromLocalFile(names[2]), QUrl("https://example.com/x.png")});
         QTRY_COMPARE(b->items().size(), 3);
-        b->moveItem(0, 2);
+        b->moveItems({0}, 2);
         b->setItem(1, "foreground", true);
-        b->moveToPlaylist(0, c);
+        b->moveToPlaylist({0}, c);
         b->setItem(99, "foreground", true);  // out of range: ignored
-        b->moveItem(-1, 5);
+        b->moveItems({-1}, 5);
         QCOMPARE(b->items().size(), 2);
         rv::data::PlaylistDocument d;
         QFile f(g_tmp->filePath("root/Configuration/Media"));
@@ -397,6 +399,284 @@ private slots:
         QCOMPARE(me->current()["channel"].toInt(), 1 - ch);
         QTRY_VERIFY_WITH_TIMEOUT(me->current().isEmpty(), 4000);
         QVERIFY(AppController::instance()->mediaSource().isEmpty());
+    }
+
+    static QString wav(const QString &name, double seconds, float left = 0)   // stereo, silent unless `left`
+    {
+        const quint32 rate = 8000, frames = quint32(rate * seconds), n = frames * 4;
+        QByteArray b;
+        QDataStream d(&b, QIODevice::WriteOnly);
+        d.setByteOrder(QDataStream::LittleEndian);
+        d.writeRawData("RIFF", 4); d << quint32(36 + n); d.writeRawData("WAVEfmt ", 8);
+        d << quint32(16) << quint16(1) << quint16(2) << rate << rate * 4 << quint16(4) << quint16(16);
+        d.writeRawData("data", 4); d << n;
+        for (quint32 i = 0; i < frames; ++i) d << qint16(32767 * left * std::sin(i * 0.35)) << qint16(0);
+        const QString file = g_tmp->filePath(name);
+        QFile f(file);
+        return f.open(QIODevice::WriteOnly) && f.write(b) == b.size() ? file : QString();
+    }
+    static rv::data::Action soundCue(const QString &file, const QVariantMap &values)
+    {
+        rv::data::Action a;
+        pro::newUuid(a.mutable_uuid());
+        a.set_type(rv::data::Action::ACTION_TYPE_MEDIA);
+        a.mutable_media()->mutable_audio();
+        pro::setFileUrl(a.mutable_media()->mutable_element()->mutable_url(), file);
+        for (const auto &[k, v] : values.asKeyValueRange()) mediacue::set(&a, k, v);
+        return a;
+    }
+
+    void audioCueFields()
+    {
+        // as the original writes one, with things that are not shown here
+        auto a = soundCue(wav("fields.wav", 0.1), {});
+        auto *el = a.mutable_media()->mutable_element();
+        el->mutable_metadata()->set_artist("Somebody");
+        auto *props = el->mutable_audio()->mutable_audio();
+        props->set_volume(0.8);
+        props->add_audio_channels()->set_volume(0.3);
+        el->mutable_audio()->mutable_transport()->set_play_rate(1);
+        el->mutable_audio()->mutable_transport()->set_end_point(9);
+        const std::string before = a.SerializeAsString();
+        const QVariantMap want{{"in", 1.5}, {"out", 7.25}, {"rate", 1.25}, {"volume", 0.4}, {"delay", 2.0}, {"fadeIn", true}, {"fadeInDuration", 0.5}, {"fadeOut", true}, {"fadeOutDuration", 3.0},
+                               {"behavior", 2}, {"loopCount", 4}, {"loopTime", 30.0}, {"sound", true}};
+        for (const auto &[k, v] : want.asKeyValueRange()) QVERIFY2(mediacue::set(&a, k, v), qPrintable(k));
+        QVERIFY(!mediacue::set(&a, "scaling", "fill") && !mediacue::set(&a, "in", qQNaN()));
+        rv::data::Action b;
+        QVERIFY(b.ParseFromString(a.SerializeAsString()));
+        const QVariantMap m = mediacue::toMap(b);
+        QVERIFY(m["audio"].toBool() && !m["video"].toBool());
+        for (const auto &[k, v] : want.asKeyValueRange()) QVERIFY2(m[k] == v, qPrintable(k));
+        const auto &t = b.media().element().audio().transport();   // where the original keeps them
+        QCOMPARE(t.in_point(), 1.5);
+        QCOMPARE(t.out_point(), 7.25);
+        QCOMPARE(b.media().element().audio().audio().volume(), 0.4);
+        QCOMPARE(b.media().audio().times_to_loop(), 4u);
+        QCOMPARE(b.media().element().audio().audio().audio_channels(0).volume(), 0.3);
+        QVERIFY(!b.media().element().has_video() && !b.media().element().has_image());
+        for (const auto &[k, v] : QVariantMap{{"in", 0}, {"out", 0}, {"rate", 1}, {"volume", 0.8}, {"delay", 0}, {"fadeIn", false}, {"fadeInDuration", 0}, {"fadeOut", false}, {"fadeOutDuration", 0},
+                                              {"behavior", 0}, {"sound", false}}.asKeyValueRange()) mediacue::set(&b, k, v);
+        b.mutable_media()->mutable_audio()->clear_times_to_loop(); b.mutable_media()->mutable_audio()->clear_loop_time();
+        b.mutable_media()->mutable_element()->mutable_audio()->mutable_transport()->clear_times_to_loop();
+        b.mutable_media()->mutable_element()->mutable_audio()->mutable_transport()->clear_loop_time();
+        QVERIFY(b.SerializeAsString() == before);
+        // one that says nothing about its sound plays at full volume and normal speed
+        const QVariantMap plain = mediacue::toMap(soundCue(wav("fields.wav", 0.1), {}));
+        QCOMPARE(plain["volume"].toDouble(), 1.0);
+        QCOMPARE(plain["rate"].toDouble(), 1.0);
+    }
+
+    void audioCuePlayback()
+    {
+        const QString f = wav("cue.wav", 3);
+        auto *me = MediaEngine::instance();
+        QAudioOutput *out = me->audioSources()[2].second;
+        QSignalSpy ended(me, &MediaEngine::audioEnded);
+        struct Run { qint64 ms, lo = 1e9, hi = 0; };
+        auto play = [&](const QVariantMap &values) {
+            ended.clear();
+            me->playSound(soundCue(f, values), false);
+            (void)QTest::qWaitFor([&] { return me->audioPlaying(); });
+            Run r;
+            QElapsedTimer t;
+            t.start();
+            while (ended.isEmpty() && t.elapsed() < 6000) { QTest::qWait(5); r.lo = std::min(r.lo, me->audioPosition()); r.hi = std::max(r.hi, me->audioPosition()); }
+            r.ms = t.elapsed();
+            return r;
+        };
+        auto fits = [&](const Run &r, qint64 ms, qint64 lo, qint64 hi) {
+            const bool ok = ended.size() == 1 && r.ms > ms - 250 && r.ms < ms + 700 && r.lo >= lo - 60 && r.hi <= hi + 200;
+            if (!ok) qWarning() << ended.size() << r.ms << r.lo << r.hi;
+            return ok;
+        };
+        QVERIFY(fits(play({{"in", 1.0}, {"out", 1.6}}), 600, 1000, 1600));
+        QVERIFY(!me->audioPlaying());
+        QVERIFY(fits(play({{"in", 0.5}, {"out", 2.5}, {"rate", 2.5}}), 800, 500, 2500));
+        QVERIFY(fits(play({{"in", 1.0}, {"out", 1.5}, {"behavior", 2}, {"loopCount", 2}}), 1000, 1000, 1500));
+        QVERIFY(fits(play({{"in", 1.0}, {"out", 1.5}, {"behavior", 3}, {"loopTime", 1}}), 1000, 1000, 1500));   // the pass that runs when the time is over is played to its end
+        QVERIFY(fits(play({{"in", 2.4}}), 600, 2400, 3000));   // no out point: the end of the file
+        // play after the end starts again at the in point
+        me->togglePlay("audio");
+        QTRY_VERIFY(me->audioPlaying() && me->audioPosition() >= 2400 && me->audioPosition() < 2900);
+
+        // volume: the operator's, the cue's and the fades together (the file is silent)
+        me->setAudioVolume(0.5);
+        const auto fading = soundCue(f, {{"volume", 0.5}, {"fadeIn", true}, {"fadeInDuration", 1.0}, {"fadeOut", true}, {"fadeOutDuration", 0.8}});
+        me->playSound(fading, false);
+        QTRY_VERIFY(me->audioPlaying());
+        QVERIFY2(out->volume() < 0.1, qPrintable(QString::number(out->volume())));
+        QTRY_VERIFY(out->volume() > 0.05 && out->volume() < 0.2);
+        QTRY_COMPARE(out->volume(), 0.25f);
+        QCOMPARE(me->audioVolume(), 0.5);
+        me->toEnd("audio", 1000);
+        QTRY_VERIFY(out->volume() < 0.15);
+        QTRY_COMPARE(ended.size(), 1);
+
+        // edits reach a cue on air; transport stays inside the points
+        auto loop = soundCue(f, {{"behavior", 1}});
+        me->playSound(loop, false);
+        QTRY_VERIFY(me->audioPlaying());
+        QTRY_COMPARE(out->volume(), 0.5f);
+        mediacue::set(&loop, "volume", 0.2);
+        mediacue::set(&loop, "in", 1.0);
+        mediacue::set(&loop, "out", 2.0);
+        me->refreshCue(loop);
+        QTRY_COMPARE(out->volume(), 0.1f);
+        me->togglePlay("audio");
+        me->toEnd("audio", 90000);   // longer than the clip
+        QTRY_COMPARE(me->audioPosition(), 1000);
+        me->toEnd("audio", 400);
+        QTRY_COMPARE(me->audioPosition(), 1600);
+        QCOMPARE(me->remaining("audio"), 400);
+        me->skip("audio", -15000);
+        QTRY_COMPARE(me->audioPosition(), 1000);
+        // a sound effect plays over it, with its own settings
+        me->togglePlay("audio");
+        QTRY_VERIFY(me->audioPlaying());
+        ended.clear();
+        QElapsedTimer t;
+        me->playSound(soundCue(f, {{"sound", true}, {"in", 1.0}, {"out", 1.5}}), true);
+        QTRY_VERIFY(me->effectPlaying());
+        t.start();
+        QTRY_VERIFY(!me->effectPlaying());
+        QVERIFY2(t.elapsed() < 1200, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(me->audioPlaying() && ended.isEmpty());
+        AppController::instance()->clearAudio();
+        QVERIFY(!me->audioPlaying());
+        me->setAudioVolume(1);
+    }
+
+    void audioMeters()
+    {
+        const QString f = wav("tone.wav", 3, 0.5f);
+        auto *me = MediaEngine::instance();
+        const auto src = me->audioSources()[2];
+        QObject heardContext;
+        auto left = [&] { return me->audioPeaks()[0].toDouble(); };
+        // on the real output, muted: the tap is put in while it plays and hears the tone, the meter shows what the operator hears
+        src.second->setMuted(true);
+        me->playSound(soundCue(f, {{"behavior", 1}}), false);
+        QTRY_VERIFY(me->audioPlaying());
+        QVERIFY(!src.first->audioBufferOutput());   // nobody looks: nothing is measured
+        float heard = 0;
+        connect(me->tap(2), &QAudioBufferOutput::audioBufferReceived, &heardContext, [&heard](const QAudioBuffer &b) { for (qsizetype i = 0; i < b.sampleCount(); ++i) heard = std::max(heard, b.constData<float>()[i]); });
+        me->setMetering(true);
+        QTRY_VERIFY(heard > 0.45f && heard < 0.55f);
+        QTest::qWait(80);
+        QCOMPARE(left(), 0.0);
+        AppController::instance()->clearAudio();
+        src.second->setMuted(false);
+        // decoded for the meters, sent to no speaker
+        src.first->setAudioOutput(nullptr);
+        me->hold(2, MediaEngine::Recorder, true);
+        me->playSound(soundCue(f, {{"behavior", 1}}), false);
+        QSignalSpy shown(me, &MediaEngine::audioPeaksChanged);
+        QTRY_VERIFY2(qAbs(left() - 0.5) < 0.05, qPrintable(QString::number(left())));
+        QVERIFY(me->audioPeaks()[1].toDouble() < 0.001);
+        // as heard: after the volume
+        me->setAudioVolume(0.2);
+        QTRY_VERIFY2(qAbs(left() - 0.1) < 0.02, qPrintable(QString::number(left())));
+        src.second->setMuted(true);
+        QTRY_COMPARE(left(), 0.0);
+        src.second->setMuted(false);
+        QTRY_VERIFY(left() > 0.05);
+        shown.clear();
+        QTest::qWait(500);
+        QVERIFY2(shown.size() <= 15, qPrintable(QString::number(shown.size())));
+        // Capture listens to the same tap and leaves it to the meters
+        me->hold(2, MediaEngine::Recorder, false);
+        QCOMPARE(src.first->audioBufferOutput(), me->tap(2));
+        me->togglePlay("audio");
+        QTRY_COMPARE(left(), 0.0);
+        QVERIFY(!src.first->audioBufferOutput());
+        me->setMetering(false);
+        AppController::instance()->clearAudio();
+        me->setAudioVolume(1);
+        src.first->setAudioOutput(src.second);
+    }
+
+    void audioBinCues()
+    {
+        const QString f = wav("bin.wav", 2), g = wav("other.wav", 1);
+        auto *ab = AudioPlaylists::instance();
+        auto *me = MediaEngine::instance();
+        const QString one = ab->createPlaylist("Walk-in"), empty = ab->createPlaylist("Empty");
+        ab->setCurrentPlaylist(one);
+        ab->addFiles({QUrl::fromLocalFile(f), QUrl::fromLocalFile(g)});
+        auto row = [&](const QString &id) { for (const auto &p : ab->playlists()) if (p.toMap()["uuid"] == id) return p.toMap(); return QVariantMap(); };
+        QTRY_VERIFY(row(one)["known"].toBool());
+        QCOMPARE(row(one)["count"].toInt(), 2);
+        QCOMPARE(row(one)["duration"].toLongLong(), 3000);
+        QCOMPARE(row(empty)["duration"].toLongLong(), 0);
+        ab->setTrack(0, "in", 0.5);
+        ab->setTrack(0, "out", 1.0);
+        ab->setTrack(1, "rate", 2);
+        QCOMPARE(row(one)["duration"].toLongLong(), 1000);
+        QCOMPARE(ab->tracks()[0].toMap()["duration"].toLongLong(), 500);
+        QCOMPARE(ab->tracks()[0].toMap()["length"].toDouble(), 2.0);
+        ab->setTrack(0, "name", "Intro");
+        rv::data::PlaylistDocument d;
+        QVERIFY(ctl::load("Audio", d));
+        const auto &it = d.root_node().playlists().playlists(0).items().items(0);
+        QCOMPARE(it.name(), std::string("Intro"));
+        QCOMPARE(it.cue().actions(0).media().element().audio().transport().out_point(), 1.0);
+        // the out point ends the track: the next one follows
+        ab->setBehavior("next");
+        ab->play(0);
+        const QString second = ab->tracks()[1].toMap()["uuid"].toString();
+        QTRY_COMPARE_WITH_TIMEOUT(ab->playingTrack(), second, 2000);
+        AppController::instance()->clearAudio();
+        // the delay; clearing meanwhile cancels it
+        ab->setBehavior("stop");
+        ab->setTrack(0, "delay", 0.3);
+        ab->play(0);
+        AppController::instance()->clearAudio();
+        QTest::qWait(400);
+        QVERIFY(AppController::instance()->audioSource().isEmpty());
+        ab->play(0);
+        QVERIFY(ab->playingTrack().isEmpty());
+        QTRY_VERIFY(me->audioPlaying());
+        QTRY_VERIFY(ab->playingTrack().isEmpty());   // over
+        AppController::instance()->clearAudio();
+        ab->deletePlaylist(one); ab->deletePlaylist(empty);
+    }
+
+    void mediaItemsTogether()
+    {
+        auto *b = MediaPlaylists::instance();
+        const QString other = b->createPlaylist("Other"), pl = b->createPlaylist("Many");
+        QVariantList files;
+        for (char c : QByteArray("abcdef")) { const QString f = g_tmp->filePath(QString("m_%1.png").arg(c)); QImage(8, 8, QImage::Format_RGB32).save(f); files << QUrl::fromLocalFile(f); }
+        b->addFiles(files);
+        QTRY_COMPARE(b->items().size(), 6);
+        auto names = [&] { QString s; for (const auto &i : b->items()) s += i.toMap()["name"].toString().back(); return s; };
+        const QString id = b->items()[4].toMap()["id"].toString();
+        b->moveItems({3, 0}, 4);          // down: after it
+        QCOMPARE(names(), QString("bceadf"));
+        b->moveItems({4, 5}, 0);          // up: before it
+        QCOMPARE(names(), QString("dfbcea"));
+        b->moveItems({0, 1}, 1);          // onto itself
+        b->moveItems({9, -1}, 0);
+        QCOMPARE(names(), QString("dfbcea"));
+        QCOMPARE(b->items()[4].toMap()["id"].toString(), id);
+        b->setItems({0, 2, 77}, {{"foreground", true}, {"scaling", "stretch"}});
+        for (int i = 0; i < 6; ++i) QCOMPARE(b->items()[i].toMap()["foreground"].toBool(), i == 0 || i == 2);
+        b->duplicateItems({0, 1});
+        QCOMPARE(names(), QString("dfdfbcea"));
+        QSet<QString> ids;
+        for (const auto &i : b->items()) ids << i.toMap()["id"].toString() << i.toMap()["uuid"].toString();
+        QCOMPARE(ids.size(), 16);
+        b->removeItems({3, 2, 3});
+        QCOMPARE(names(), QString("dfbcea"));
+        b->moveToPlaylist({5, 0, 2}, other);
+        QCOMPARE(names(), QString("fce"));
+        b->setCurrent(other);
+        QCOMPARE(names(), QString("dba"));
+        const QString folder = b->createPlaylist("Shut", "folder"), inside = b->createPlaylist("Inside", "playlist", folder);
+        b->toggleExpanded(folder);
+        auto has = [](const QVariantList &l, const QString &id) { return std::any_of(l.begin(), l.end(), [&](const QVariant &p) { return p.toMap()["uuid"] == id; }); };
+        QVERIFY(!has(b->playlists(), inside) && has(b->allPlaylists(), inside) && !has(b->allPlaylists(), folder));
+        for (const QString &u : {other, pl, folder}) b->deletePlaylist(u);
     }
 
     void videoInsideSlides()

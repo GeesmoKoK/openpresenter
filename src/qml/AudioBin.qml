@@ -11,6 +11,7 @@ Item {
     property bool outlineOpen: width > 300
     function addItem() { AudioPlaylists.createPlaylist(qsTr("Audio Playlist %1").arg(AudioPlaylists.playlists.length + 1)) }
     function fmt(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
+    function total(ms) { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600); return h ? h + ":" + ("0" + Math.floor(s / 60) % 60).slice(-2) + ":" + ("0" + s % 60).slice(-2) : fmt(ms) }
 
     ColumnLayout {
         anchors.fill: parent
@@ -30,12 +31,21 @@ Item {
                     model: AudioPlaylists.playlists
                     delegate: Rectangle {
                         required property var modelData
-                        width: lists.width; height: Theme.rowHeight
+                        width: lists.width; height: modelData.folder ? Theme.rowHeight : 34
                         color: AudioPlaylists.currentPlaylist === modelData.uuid ? Theme.highlight : "transparent"
                         Row {
                             x: 6 + modelData.depth * 10; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                             Icon { name: modelData.folder ? "folder" : "playlist"; size: 12; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                            Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.pixelSize: Theme.small; width: lists.width - 30 - modelData.depth * 10; elide: Text.ElideRight }
+                            Column {
+                                width: lists.width - 30 - modelData.depth * 10
+                                Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.pixelSize: Theme.small; width: parent.width; elide: Text.ElideRight }
+                                Text {   // how many tracks and how long, each played once; "…" while files are still being read
+                                    objectName: "audioListTotal"
+                                    visible: !modelData.folder
+                                    text: modelData.count + (modelData.count ? " · " + root.total(modelData.duration) + (modelData.known ? "" : "…") : "")
+                                    color: Theme.textDim; font.pixelSize: Theme.tiny; width: parent.width; elide: Text.ElideRight
+                                }
+                            }
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -77,7 +87,7 @@ Item {
                         Text { visible: text.length > 0; text: ({ loop: "↻", count: "↻×" + trow.modelData.amount, time: "↻ " + trow.modelData.amount + "s" })[trow.modelData.playback] || ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
                         Text { visible: !trow.modelData.playing && trow.modelData.duration > 0; text: root.fmt(trow.modelData.duration); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
                         Text { text: trow.modelData.sound ? qsTr("SFX") : ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
-                        Text { visible: trow.modelData.playing; text: root.fmt(MediaEngine.audioPosition) + " / " + root.fmt(MediaEngine.audioDuration); color: "white"; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                        Text { visible: trow.modelData.playing; text: root.fmt((MediaEngine.audioPosition - (trow.modelData.in || 0) * 1000) / (trow.modelData.rate || 1)) + " / " + root.fmt(trow.modelData.duration); color: "white"; font.pixelSize: Theme.tiny; font.family: "monospace" }
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -86,6 +96,8 @@ Item {
                     }
                     Menu {
                         id: tMenu
+                        objectName: "audioTrackMenu"
+                        MenuItem { text: qsTr("Inspector…"); onTriggered: Screens.openWindow("mediaInspector:audio:" + trow.index) }
                         MenuItem { text: qsTr("Play"); onTriggered: AudioPlaylists.play(trow.index) }
                         MenuItem { text: qsTr("Tune"); checkable: true; checked: !trow.modelData.sound; onTriggered: AudioPlaylists.setTrackSound(trow.index, false) }
                         MenuItem { text: qsTr("Sound Effect"); checkable: true; checked: trow.modelData.sound; onTriggered: AudioPlaylists.setTrackSound(trow.index, true) }
@@ -110,6 +122,23 @@ Item {
                     anchors.centerIn: parent; width: parent.width - 20; visible: tracks.count === 0
                     text: AudioPlaylists.playlists.length ? qsTr("Drop audio files here or use + below") : qsTr("Click + above to create an audio playlist")
                     color: Theme.textDisabled; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                }
+            }
+        }
+        // level of the Audio layer as it is heard (after volume and fades), left and right, on a 60 dB scale
+        Column {
+            id: meters
+            objectName: "audioMeters"
+            Layout.fillWidth: true; Layout.margins: 3
+            spacing: 2
+            Binding { target: MediaEngine; property: "metering"; value: meters.visible && root.Window.visibility !== Window.Minimized && root.Window.visibility !== Window.Hidden }
+            Repeater {
+                model: 2
+                Rectangle {
+                    required property int index
+                    readonly property real db: MediaEngine.audioPeaks[index] > 0 ? 20 * Math.log10(MediaEngine.audioPeaks[index]) : -60
+                    width: meters.width; height: 4; radius: 1; color: Theme.control
+                    Rectangle { objectName: "audioLevel"; width: parent.width * Math.max(0, 1 + parent.db / 60); height: parent.height; radius: 1; color: parent.db > -3 ? Theme.err : parent.db > -12 ? Theme.warn : Theme.on }
                 }
             }
         }

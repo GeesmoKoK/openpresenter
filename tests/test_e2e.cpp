@@ -21,6 +21,7 @@
 #include "keymapping.pb.h"
 #include "livevideo.h"
 #include "macros.h"
+#include "mediaengine.h"
 #include "mediaplaylists.h"
 #include "networkapi.h"
 #include "settings.h"
@@ -740,7 +741,8 @@ private slots:
     {
         QTcpSocket s;
         s.connectToHost(host, quint16(Prefs::instance()->value("network/port").toInt()));
-        if (!QTest::qWaitFor([&] { return s.state() == QAbstractSocket::ConnectedState; }, 2000)) return "no connection";
+        (void)QTest::qWaitFor([&] { return s.state() == QAbstractSocket::ConnectedState || s.state() == QAbstractSocket::UnconnectedState; }, 2000);   // refused: no need to wait
+        if (s.state() != QAbstractSocket::ConnectedState) return "no connection";
         s.write(raw);
         (void)QTest::qWaitFor([&] { return s.state() == QAbstractSocket::UnconnectedState; }, 5000);
         return s.readAll();
@@ -772,7 +774,21 @@ private slots:
         QVERIFY(net->lan());
         QVERIFY(!prefs->value("network/passwordHash").toString().contains("sesame"));
         const QByteArray good = "Authorization: Basic " + QByteArray("x:sesame").toBase64() + "\r\n";
-        for (const char *path : {"/", "/version", "/v1/macros", "/v1/trigger/next"}) QVERIFY(get(path).startsWith("HTTP/1.1 401"));
+        {   // together: each refusal takes a second, on purpose
+            QElapsedTimer t;
+            t.start();
+            std::vector<std::unique_ptr<QTcpSocket>> asked;
+            for (const char *path : {"/", "/version", "/v1/macros", "/v1/trigger/next"}) {
+                asked.push_back(std::make_unique<QTcpSocket>());
+                asked.back()->connectToHost("127.0.0.1", port);
+                asked.back()->write(QByteArray("GET ") + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nX-OpenPresenter-Request: 1\r\n\r\n");
+            }
+            for (auto &s : asked) {
+                QTRY_COMPARE(s->state(), QAbstractSocket::UnconnectedState);
+                QVERIFY(s->readAll().startsWith("HTTP/1.1 401"));
+            }
+            QVERIFY(t.elapsed() >= 900);
+        }
         QCOMPARE(app->liveCue(), -1);
         QVERIFY(get("/v1/macros", "Authorization: Basic " + QByteArray("x:wrong").toBase64() + "\r\n").startsWith("HTTP/1.1 401"));
         QTest::qWait(350);
@@ -1607,15 +1623,28 @@ private slots:
             for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) if (i.pixel(x, y) != empty.pixel(x, y)) (x < i.width() / 2 ? n.rx() : n.ry())++;
             return n;
         };
-        js(singleton + ".transition = Transitions.types.length ? {type: 'wipe', name: 'Wipe', duration: 2, direction: 'right'} : {}");
-        js(singleton + ".show('" + id + "')");
-        QPoint n;
-        QTRY_VERIFY2((n = sides()).x() > 0 && n.y() == 0, qPrintable(QString("%1 %2").arg(n.x()).arg(n.y())));   // half way: only the left part
-        QTRY_VERIFY_WITH_TIMEOUT(sides().y() > 0, 8000);
-        QTRY_VERIFY_WITH_TIMEOUT(sides().x() == sides().y() || qAbs(sides().x() - sides().y()) < sides().x() / 3, 8000);
-        js(singleton + ".hide('" + id + "')");
-        QTRY_VERIFY2((n = sides()).x() == 0 && n.y() > 0, qPrintable(QString("%1 %2").arg(n.x()).arg(n.y())));   // and off the same way
-        QTRY_COMPARE_WITH_TIMEOUT(sides(), QPoint(), 8000);
+        QImage full;
+        QString missed;
+        auto wipe = [&](double seconds) {   // in and out; false when `missed`
+            missed.clear();
+            js(singleton + ".transition = {type: 'wipe', name: 'Wipe', duration: " + QString::number(seconds) + ", direction: 'right'}");
+            for (const bool in : {true, false}) {
+                js(singleton + (in ? ".show('" : ".hide('") + id + "')");
+                bool half = false;   // in: first only the left part is there; out: only the right part is left
+                QPoint n;
+                QElapsedTimer clock;
+                clock.start();
+                do { n = sides(); half |= in ? n.x() > 0 && n.y() == 0 : n.x() == 0 && n.y() > 0; } while (clock.elapsed() < seconds * 1000 + 200);
+                if (!half) missed += in ? "in: never half way. " : "out: never half way. ";
+                if (in) {
+                    (void)QTest::qWaitFor([&] { full = grabOf(p); QTest::qWait(200); return grabOf(p) == full; });
+                    n = sides();
+                    if (!n.x() || qAbs(n.x() - n.y()) >= n.x() / 3) missed += "in: not whole at the end. ";
+                } else if (!QTest::qWaitFor([&] { return sides() == QPoint(); })) missed += "out: something is left. ";
+            }
+            return missed.isEmpty();
+        };
+        QVERIFY2(wipe(0.5) || wipe(2), qPrintable(missed));   // a busy machine may miss the middle of a short one
 
         // every effect (one player for both layers) moves something between nothing and the slide, in both directions
         const bool shaders = win->rendererInterface()->graphicsApi() != QSGRendererInterface::Software;   // offscreen has none: tests/wayland.sh does
@@ -1623,21 +1652,24 @@ private slots:
         const QVariantList types = js("Transitions.types.map(t => t.type)").toList();
         for (const QVariant &t : types) {
             if (t == "cut" || tab != "props" || (!shaders && needShaders.contains(t.toString()))) continue;
-            js(singleton + ".transition = {type: '" + t.toString() + "', duration: 0.5, color: '#3D8EF7', direction: 'left'}");
-            QImage full;
-            for (const bool in : {true, false}) {
-                QSet<QByteArray> seen;
-                int grabs = 0;
-                const QImage start = grabOf(p);
-                js(singleton + (in ? ".show('" : ".hide('") + id + "')");
-                QElapsedTimer clock;
-                clock.start();
-                while (clock.elapsed() < 650) { ++grabs; const QImage i = grabOf(p); seen << QByteArray(reinterpret_cast<const char *>(i.constBits()), i.sizeInBytes()); }
-                const QImage end = grabOf(p);
-                QVERIFY2(start != end, qPrintable(t.toString()));
-                if (!in) QCOMPARE(end, empty);
-                QVERIFY2(seen.size() > 2, qPrintable(QString("%1 %2: %3 pictures of %4").arg(t.toString(), in ? "in" : "out").arg(seen.size()).arg(grabs)));
-            }
+            QString wrong;
+            auto play = [&](double seconds) {   // in and out; false when `wrong`
+                wrong.clear();
+                js(singleton + ".transition = {type: '" + t.toString() + "', duration: " + QString::number(seconds) + ", color: '#3D8EF7', direction: 'left'}");
+                for (const bool in : {true, false}) {
+                    QSet<QByteArray> seen;
+                    int grabs = 0;
+                    js(singleton + (in ? ".show('" : ".hide('") + id + "')");
+                    QElapsedTimer clock;
+                    clock.start();
+                    QImage end;   // looks until the time is over and the whole slide, or nothing, is there
+                    do { ++grabs; end = grabOf(p); seen << QByteArray(reinterpret_cast<const char *>(end.constBits()), end.sizeInBytes()); } while (clock.elapsed() < 2000 && (end != (in ? full : empty) || clock.elapsed() < seconds * 1000));
+                    if (end != (in ? full : empty)) wrong += t.toString() + (in ? " in: not the whole slide at the end. " : " out: something is left. ");
+                    if (seen.size() <= 2) wrong += QString("%1 %2: %3 pictures of %4. ").arg(t.toString(), in ? "in" : "out").arg(seen.size()).arg(grabs);
+                }
+                return wrong.isEmpty();
+            };
+            QVERIFY2(play(0.12) || play(0.6), qPrintable(wrong));   // a busy machine may miss the middle of a short one
         }
         js(singleton + ".transition = {}; " + singleton + ".remove('" + id + "')");
     }
@@ -2245,6 +2277,347 @@ private slots:
         Actions::instance()->setSlideActions(f, cue, {});
         js("Macros.remove('" + one + "')");
         QTRY_COMPARE(tile(0)->property("actions").toList().size(), 0);
+    }
+
+    // ---- bins
+    QList<QQuickItem *> all(const QString &name, QQuickItem *from = nullptr)
+    {
+        if (!from) from = win->contentItem();
+        QList<QQuickItem *> l;
+        if (from->objectName() == name && from->isVisible()) l << from;
+        for (QQuickItem *c : from->childItems()) l += all(name, c);
+        return l;
+    }
+    QQuickItem *cell(const QString &name)
+    {
+        for (auto *i : all("mediaCell")) if (i->property("modelData").toMap()["name"] == name) return i;
+        return nullptr;
+    }
+    static QObject *entry(QObject *menu, const QString &text)   // the row of an open or closed menu
+    {
+        for (int i = 0; menu && i < menu->property("count").toInt(); ++i) {
+            QQuickItem *it = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, it), Q_ARG(int, i));
+            if (it && it->property("text").toString() == text) return it;
+        }
+        return nullptr;
+    }
+    static bool choose(QObject *menu, const QStringList &path)
+    {
+        for (const QString &t : path) {
+            QObject *it = entry(menu, t);
+            if (!it || !it->property("enabled").toBool()) return false;
+            if (t == path.last()) { QMetaObject::invokeMethod(menu, "close"); return QMetaObject::invokeMethod(it, "triggered"); }
+            menu = it->property("subMenu").value<QObject *>();
+        }
+        return false;
+    }
+    QString picked() { QStringList l; for (const auto &i : js("mediaBin.selection").toList()) l << i.toMap()["name"].toString(); return l.join(","); }
+    QString binNames() { QStringList l; for (const auto &i : MediaPlaylists::instance()->items()) l << i.toMap()["name"].toString(); return l.join(","); }
+    bool fillBin(const QString &playlist)
+    {
+        auto *bin = MediaPlaylists::instance();
+        js("toolbar.mediaBinOpen = true; mediaBin.content = false; mediaBin.inputs = false; mediaBin.listView = false; mediaBin.thumb = 90");
+        bin->setCurrent(bin->createPlaylist(playlist));
+        QVariantList files;
+        QDir().mkpath(tmp->filePath("set"));
+        for (const char *n : {"s1", "s2", "s3", "s4", "s5"}) {
+            const QString f = tmp->filePath(QString("set/%1.png").arg(n));
+            QImage i(32, 18, QImage::Format_RGB32);
+            i.fill(QColor::fromHsv(60 * n[1] % 360, 200, 200));
+            i.save(f);
+            files << QUrl::fromLocalFile(f);
+        }
+        bin->addFiles(files);
+        return QTest::qWaitFor([&] { return bin->items().size() == 5 && cell("s5") != nullptr; });
+    }
+
+    // F2: modifiers select without going on air; commands are for the selection
+    void severalCuesCanBeSelected()
+    {
+        auto *bin = MediaPlaylists::instance();
+        useMaster(lib("Amazing Grace"));
+        select("Amazing Grace");
+        QVERIFY(fillBin("Set"));
+        clickWith(cell("s2"), Qt::ControlModifier);
+        clickWith(cell("s4"), Qt::ControlModifier);
+        QCOMPARE(picked(), QString("s2,s4"));
+        QVERIFY(app->mediaSource().isEmpty());
+        clickWith(cell("s2"), Qt::ControlModifier);
+        QCOMPARE(picked(), QString("s4"));
+        clickWith(cell("s2"), Qt::ShiftModifier);
+        QCOMPARE(picked(), QString("s2,s3,s4"));
+        QVERIFY(app->mediaSource().isEmpty());
+        QVERIFY(item("mediaSelectionCount")->isVisible());
+        shot(win, "binselection");
+        click(cell("s1"));            // alone: selects and shows
+        QCOMPARE(picked(), QString("s1"));
+        QVERIFY(app->mediaSource().endsWith("s1.png"));
+        app->clearAll();
+
+        // Ctrl+A is for the bin while it has the focus, for the slides otherwise
+        js("grid.selectedRow = -1");
+        key(Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(picked(), QString("s1,s2,s3,s4,s5"));
+        QVERIFY(rows().isEmpty());
+        clickWith(tile(0), Qt::ControlModifier);
+        key(Qt::Key_A, Qt::ControlModifier);
+        QVERIFY(rows().size() > 1);
+        js("grid.selectedRow = -1");
+
+        // hidden by the filter: left alone
+        js("mediaBin.filter = 's3'");
+        QCOMPARE(picked(), QString("s3"));
+        js("mediaBin.filter = ''");
+
+        // menu: on a cue of the selection it is for all of them, on another one for that alone
+        QObject *menu = win->findChild<QObject *>("mediaCueMenu");
+        QVERIFY(menu);
+        clickWith(cell("s1"), Qt::ControlModifier);   // off
+        clickWith(cell("s2"), Qt::ControlModifier);
+        QCOMPARE(picked(), QString("s3,s4,s5"));
+        clickWith(cell("s4"), {}, Qt::RightButton);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QVERIFY(!entry(menu, "Rename…")->property("enabled").toBool());
+        QVERIFY(choose(menu, {"Layer", "Foreground"}));
+        auto count = [&](const char *k, const QVariant &v) { int n = 0; for (const auto &i : bin->items()) n += i.toMap()[k] == v; return n; };
+        QCOMPARE(count("foreground", true), 3);
+        QCOMPARE(picked(), QString("s3,s4,s5"));
+        QTRY_VERIFY(!menu->property("visible").toBool() && cell("s1"));
+        clickWith(cell("s1"), {}, Qt::RightButton);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QCOMPARE(picked(), QString("s1"));
+        QVERIFY(choose(menu, {"Scaling", "Stretch to Fill"}));
+        QCOMPARE(count("scaling", "stretch"), 1);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+
+        // the inspector lists the selected ones, and stays on its cue when others go
+        clickWith(cell("s3"), Qt::ControlModifier);
+        clickWith(cell("s5"), Qt::ControlModifier);
+        clickWith(cell("s5"), {}, Qt::RightButton);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QVERIFY(choose(menu, {"Inspector…"}));
+        QTRY_VERIFY(titled("Media Inspector — s5"));
+        QQuickWindow *w = titled("Media Inspector — s5");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *box = item("inspectorItems", w->contentItem());
+        QVERIFY(box);
+        QCOMPARE(box->property("count").toInt(), 3);
+        QCOMPARE(box->property("displayText").toString(), QString("s5"));
+        shot(w, "inspector");
+        bin->removeItems({1});   // s2
+        QCOMPARE(w->title(), QString("Media Inspector — s5"));
+        QCOMPARE(picked(), QString("s1,s3,s5"));
+        QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 0)));
+        QCOMPARE(w->title(), QString("Media Inspector — s1"));
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+
+        // dragged: all of them, in the order of the bin
+        const QString mime = js("mediaBin.targets(MediaPlaylists.items[1]).map(i => i.index).join()").toString();
+        QCOMPARE(mime, QString("0,1,3"));
+        QMimeData cues;
+        cues.setData("application/x-openpresenter-media", mime.toLatin1());
+        const QString f = lib("Amazing Grace");
+        const int n = DocStore::instance()->get(f)->cues_size();
+        drop(tile(1), &cues);        // on a slide: a slide each, like files
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), n + 3);
+        QStringList made;
+        for (const QVariant &r : rows()) made << bin->slideMedia(f, cueOf(f, r.toInt()))["name"].toString();
+        QCOMPARE(made.join(","), QString("s1,s3,s5"));
+        js("EditorOps.undo()");
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), n);
+
+        // Delete in the bin deletes there, never slides
+        grabFocus(cell("s4"));
+        QCOMPARE(picked(), QString("s1,s3,s4,s5"));
+        clickWith(cell("s1"), Qt::ControlModifier);
+        clickWith(cell("s5"), Qt::ControlModifier);
+        key(Qt::Key_X, Qt::ControlModifier);
+        QCOMPARE(binNames(), QString("s1,s3,s4,s5"));
+        key(Qt::Key_Delete);
+        QCOMPARE(binNames(), QString("s1,s5"));
+        QCOMPARE(picked(), QString());
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), n);
+
+        // to another playlist
+        const QString here = bin->current(), other = bin->createPlaylist("Elsewhere");
+        bin->setCurrent(here);
+        cues.setData("application/x-openpresenter-media", "0,1");
+        QQuickItem *outline = item("mediaOutline");
+        int at = 0;
+        for (const auto &p : outline->property("model").toList()) { if (p.toMap()["uuid"] == other) break; ++at; }
+        QMetaObject::invokeMethod(outline, "positionViewAtIndex", Q_ARG(int, at), Q_ARG(int, 0));
+        QQuickItem *place = nullptr;
+        QTRY_VERIFY((QMetaObject::invokeMethod(outline, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, place), Q_ARG(int, at)), place != nullptr));
+        QTRY_VERIFY(outline->mapRectToScene(outline->boundingRect()).contains(place->mapToScene(QPointF(10, place->height() / 2))));
+        drop(place, &cues);
+        QTRY_COMPARE(binNames(), QString());
+        bin->setCurrent(other);
+        QCOMPARE(binNames(), QString("s1,s5"));
+        bin->deletePlaylist(other);
+        bin->deletePlaylist(here);
+        js("mediaBin.thumb = 150");
+    }
+    void grabFocus(QQuickItem *i) { clickWith(i, Qt::ControlModifier); }
+
+    // U1: the outline folded away
+    void mediaBinNavigator()
+    {
+        auto *bin = MediaPlaylists::instance();
+        js("toolbar.mediaBinOpen = true; mediaBin.content = false; mediaBin.inputs = false");
+        const QString folder = bin->createPlaylist("Shut", "folder"), a = bin->createPlaylist("Loops & <b>more</b>", "playlist", folder), b = bin->createPlaylist("Stills");
+        bin->toggleExpanded(folder);
+        QVERIFY(!item("mediaNavigator")->isVisible());
+        js("mediaBin.outlineOpen = false");
+        QQuickItem *box = item("mediaNavigator");
+        QTRY_VERIFY(box->isVisible());
+        QCOMPARE(box->property("displayText").toString(), QString("Stills"));
+        auto pick = [&](const QString &name) {
+            const int i = box->property("model").toStringList().indexOf(name);
+            if (i >= 0) { box->setProperty("currentIndex", i); QMetaObject::invokeMethod(box, "activated", Q_ARG(int, i)); }
+            return i >= 0;
+        };
+        shot(win, "binfolded");
+        QVERIFY(pick("Video Inputs"));
+        QTRY_VERIFY(item("liveVideoGrid")->isVisible());
+        QVERIFY(pick("Content"));
+        QTRY_VERIFY(item("contentGrid")->isVisible());
+        QVERIFY(!pick("Shut"));
+        QVERIFY(pick("Loops & <b>more</b>"));   // in a closed folder
+        QCOMPARE(bin->current(), a);
+        QTRY_VERIFY(item("mediaGrid")->isVisible());
+        js("mediaBin.outlineOpen = true");
+        QTRY_VERIFY(!box->isVisible());
+        bin->deletePlaylist(folder);
+        bin->deletePlaylist(b);
+    }
+
+    // F1, U2, U3: a track of the Audio Bin in the inspector, what the lists say, the meters
+    void audioBinInspector()
+    {
+        js("Actions.showTab('audio')");
+        const QString wav = silence(tmp->filePath("root/Media/long.wav"), 4000);
+        const QString list = js("AudioPlaylists.createPlaylist('Walk-in')").toString();
+        js("AudioPlaylists.addFiles(['" + wav + "', '" + wav + "'])");
+        QTRY_COMPARE(js("AudioPlaylists.tracks[1].duration").toInt(), 4000);
+        auto total = [&] { QStringList l; for (auto *i : all("audioListTotal")) l << i->property("text").toString(); return l; };
+        QTRY_VERIFY2(total().contains("2 · 0:08"), qPrintable(total().join("|")));
+        QQuickItem *track = labelled("long", item("showControls"));
+        QTRY_VERIFY(track && settled(track));
+        track = labelled("long", item("showControls"));
+        clickWith(track, {}, Qt::RightButton);
+        QObject *menu = nullptr;
+        QTRY_VERIFY(([&] { for (QQuickItem *p = labelled("long", item("showControls")); p && !menu; p = p->parentItem()) menu = p->findChild<QObject *>("audioTrackMenu", Qt::FindDirectChildrenOnly); return menu && menu->property("opened").toBool(); })());
+        QVERIFY(app->audioSource().isEmpty());
+        QVERIFY(choose(menu, {"Inspector…"}));
+        QTRY_VERIFY(titled("Media Inspector — long"));
+        QQuickWindow *w = titled("Media Inspector — long");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        w->setProperty("tab", 1);
+        QTRY_VERIFY(labelled("Fade In / Out", w->contentItem()) && labelled("Play Rate", w->contentItem()));
+        QVERIFY(!labelled("Scaling", w->contentItem()) && !labelled("Alignment", w->contentItem()) && !labelled("End Behavior", w->contentItem()));
+        QVERIFY(!labelled("Effects", w->contentItem())->isEnabled());
+        shot(w, "audioinspector");
+        for (const char *c : {"set('in', 1)", "set('out', 3)", "set('rate', 2)", "set('fadeIn', true)", "set('volume', 0.5)", "set('delay', 0)"}) {
+            QQmlExpression e(qmlContext(w), w, c);
+            e.evaluate();
+            QVERIFY2(!e.hasError(), qPrintable(e.error().toString()));
+        }
+        QCOMPARE(js("AudioPlaylists.tracks[0].in + ' ' + AudioPlaylists.tracks[0].out + ' ' + AudioPlaylists.tracks[0].volume").toString(), QString("1 3 0.5"));
+        QCOMPARE(js("AudioPlaylists.tracks[0].duration").toInt(), 1000);
+        QTRY_VERIFY(total().contains("2 · 0:05"));
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+        // the meters measure only while they can be seen
+        QTRY_VERIFY(js("MediaEngine.metering").toBool());
+        js("AudioPlaylists.play(0)");
+        QTRY_VERIFY(js("MediaEngine.audioPlaying").toBool());
+        QVERIFY(js("MediaEngine.audioPosition").toInt() >= 900);
+        QCOMPARE(all("audioLevel").size(), 2);
+        QCOMPARE(all("audioLevel")[0]->width(), 0.0);
+        {   // a tone that goes to no speaker: decoded for the meters only
+            const auto src = MediaEngine::instance()->audioSources()[2];
+            app->clearAll();
+            src.first->setAudioOutput(nullptr);
+            const QString tone = tmp->filePath("root/Media/tone.wav");
+            QVERIFY(QFile::copy(wav, tone) || QFile::exists(tone));
+            QFile f(tone);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QByteArray b = f.readAll();
+            for (qsizetype i = 44; i + 1 < b.size(); i += 2) { const qint16 v = qint16(8000 * std::sin(i * 0.2)); memcpy(b.data() + i, &v, 2); }
+            f.seek(0);
+            f.write(b);
+            f.close();
+            MediaEngine::instance()->hold(2, MediaEngine::Recorder, true);   // without a speaker the tap has to be there from the start
+            app->triggerAudio(tone);
+            QTRY_VERIFY(all("audioLevel")[0]->width() > item("audioMeters")->width() / 2);
+            shot(win, "audiobin");
+            MediaEngine::instance()->hold(2, MediaEngine::Recorder, false);
+            app->clearAll();
+            src.first->setAudioOutput(src.second);
+        }
+        js("Actions.showTab('timers')");
+        QTRY_VERIFY(!js("MediaEngine.metering").toBool());
+        app->clearAll();
+        js("AudioPlaylists.deletePlaylist('" + list + "')");
+    }
+
+    // F3
+    void goToEndOffset()
+    {
+        const QString wav = silence(tmp->filePath("root/Media/long.wav"), 4000);
+        QObject *menu = win->findChild<QObject *>("goToEndMenu");
+        QVERIFY(menu);
+        QCOMPARE(menu->property("count").toInt(), 5);
+        QVERIFY(entry(menu, "-0 seconds")->property("checked").toBool());
+        clickWith(item("goToEnd"), {}, Qt::RightButton);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        shot(win, "gotoend");
+        QVERIFY(choose(menu, {"-10 seconds"}));
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QVERIFY(entry(menu, "-10 seconds")->property("checked").toBool() && !entry(menu, "-0 seconds")->property("checked").toBool());
+        QCOMPARE(Prefs::instance()->value("transport/secondsFromEnd").toInt(), 10);
+        app->triggerAudio(wav);
+        QTRY_VERIFY(js("MediaEngine.audioPlaying").toBool());
+        js("MediaEngine.togglePlay('audio'); MediaEngine.seek('audio', 2000)");
+        QTRY_COMPARE(js("MediaEngine.audioPosition").toInt(), 2000);
+        click(labelled("Audio", win->contentItem()));   // the transport's layer
+        click(item("goToEnd"));                          // the clip is shorter than that: its start
+        QTRY_COMPARE(js("MediaEngine.audioPosition").toInt(), 0);
+        QVERIFY(choose(menu, {"-0 seconds"}));
+        QCOMPARE(Prefs::instance()->value("transport/secondsFromEnd").toInt(), 0);
+        js("MediaEngine.toEnd('audio', 1000)");
+        QTRY_COMPARE(js("MediaEngine.audioPosition").toInt(), 3000);
+        click(labelled("Presentation", win->contentItem()));
+    }
+
+    // the main window is behind a tool window: its edit shortcuts leave the presentation alone
+    void toolWindowsKeepTheirKeys()
+    {
+        const QString f = lib("Plain Song");
+        select("Plain Song");
+        clickWith(tile(0), Qt::ControlModifier);
+        const int n = DocStore::instance()->get(f)->cues_size();
+        key(Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), n + 1);
+        js("Screens.openWindow('looks')");
+        QTRY_VERIFY(QGuiApplication::focusWindow() && QGuiApplication::focusWindow()->title().contains("Look"));
+        QWindow *w = QGuiApplication::focusWindow();
+        const QByteArray before = QByteArray::fromStdString(DocStore::instance()->get(f)->SerializeAsString());
+        const auto selected = rows();
+        for (Qt::Key k : {Qt::Key_Z, Qt::Key_X, Qt::Key_D, Qt::Key_V, Qt::Key_A, Qt::Key_Y}) QTest::keyClick(w, k, Qt::ControlModifier);
+        QTest::keyClick(w, Qt::Key_Delete);
+        QVERIFY(QByteArray::fromStdString(DocStore::instance()->get(f)->SerializeAsString()) == before);
+        QCOMPARE(rows(), selected);
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+        focusSlides();
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), n);
     }
 
     void realBinaryStartsAndPaints()

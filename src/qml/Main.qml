@@ -42,7 +42,8 @@ ApplicationWindow {
         onToggleAudience: Screens.audienceEnabled = !Screens.audienceEnabled
         onToggleStage: Screens.stageEnabled = !Screens.stageEnabled
         editMode: win.mode === "edit" || win.mode === "theme"
-        onEditCommand: (c) => { if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c); else if (win.mode === "reflow") reflow.command(c) }
+        // the shortcuts of the menu bar also arrive from the tool windows: there they must not edit what is behind
+        onEditCommand: (c) => { if (!KeyMap.mainFocused) return; if (win.mode === "show" && mediaBin.focused && mediaBin.command(c)) return; if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c); else if (win.mode === "reflow") reflow.command(c) }
         onRevealRequested: { win.mode = "show"; library.reveal(App.selectedPath) }
         onViewModeRequested: (m) => { win.mode = "show"; grid.viewMode = m }
         continuous: grid.continuous
@@ -158,5 +159,5 @@ ApplicationWindow {
     Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: library.stepItem(1) }
     Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: library.stepItem(-1) }
     Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: { const n = KeyMap.takeNumber(); if (n < 0) grid.triggerSelected(); else grid.triggerNumber(n) } }
-    Shortcut { sequence: "Delete"; enabled: win.showKeys; onActivated: grid.command("delete") }
+    Shortcut { sequence: "Delete"; enabled: win.showKeys && KeyMap.mainFocused; onActivated: if (!mediaBin.focused || !mediaBin.command("delete")) grid.command("delete") }
 }

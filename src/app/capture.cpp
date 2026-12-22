@@ -238,21 +238,12 @@ void Capture::fail(const QString &why)
     emit stateChanged();
 }
 
-static QAudioFormat soundFormat()
-{
-    QAudioFormat f;
-    f.setSampleRate(48000);
-    f.setChannelConfig(QAudioFormat::ChannelConfigStereo);
-    f.setSampleFormat(QAudioFormat::Float);
-    return f;
-}
-
 void Capture::listen(bool on)
 {
-    const auto players = MediaEngine::instance()->audioSources();
+    auto *me = MediaEngine::instance();
+    const int players = int(me->audioSources().size());
     if (!on) {
-        for (const auto &p : players) p.first->setAudioBufferOutput(nullptr);
-        m_taps.clear();
+        for (int i = 0; i < players; ++i) { me->hold(i, MediaEngine::Recorder, false); disconnect(me->tap(i), nullptr, this, nullptr); }
         return;     // the input stays until the next capture: the encoder is still finishing
     }
     m_soundInput = std::make_unique<QAudioBufferInput>();   // no fixed format: with one, Qt 6.10 refused every buffer
@@ -260,19 +251,18 @@ void Capture::listen(bool on)
     m_recorder.setAudioSampleRate(48000);
     m_recorder.setAudioChannelCount(2);
     m_recorder.setAudioBitRate(192000);
-    m_queues = QList<QList<float>>(players.size());
+    m_queues = QList<QList<float>>(players);
     m_chunk.clear();
     m_soundFrames = 0;
-    for (int i = 0; i < players.size(); ++i) {
-        m_taps.push_back(std::make_unique<QAudioBufferOutput>(soundFormat()));
-        connect(m_taps.back().get(), &QAudioBufferOutput::audioBufferReceived, this, [this, i](const QAudioBuffer &b) {
-            if (!m_active || b.format() != soundFormat()) return;
+    for (int i = 0; i < players; ++i) {
+        connect(me->tap(i), &QAudioBufferOutput::audioBufferReceived, this, [this, i](const QAudioBuffer &b) {
+            if (!m_active || b.format() != MediaEngine::tapFormat()) return;
             auto &q = m_queues[i];
             const float *d = b.constData<float>();
             q.append(QList<float>(d, d + b.sampleCount()));
             if (constexpr qsizetype most = 48000; q.size() > most) q.remove(0, q.size() - most);   // half a second: never drifts further from the picture
         });
-        players[i].first->setAudioBufferOutput(m_taps.back().get());
+        me->hold(i, MediaEngine::Recorder, true);
     }
 }
 
@@ -301,7 +291,7 @@ void Capture::sendSound()
             const auto mix = mixDown(m_queues, gains, std::min(due, kMost) * 2);
             m_chunk = QByteArray(reinterpret_cast<const char *>(mix.constData()), mix.size() * qsizetype(sizeof(float)));
         }
-        if (!m_soundInput->sendAudioBuffer(QAudioBuffer(m_chunk, soundFormat(), m_soundFrames * 1000000 / 48000))) return;   // queue full: again on the next tick
+        if (!m_soundInput->sendAudioBuffer(QAudioBuffer(m_chunk, MediaEngine::tapFormat(), m_soundFrames * 1000000 / 48000))) return;   // queue full: again on the next tick
         m_soundFrames += m_chunk.size() / 8;
         m_chunk.clear();
     }

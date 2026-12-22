@@ -28,7 +28,7 @@ Rectangle {
     // media files or a Media Bin cue dropped on a playlist become media items; false: something else
     function dropMedia(d, index) {
         const bin = d.formats.indexOf("application/x-openpresenter-media") >= 0
-        const files = bin ? [MediaPlaylists.items[Number(d.getDataAsString("application/x-openpresenter-media"))].file]
+        const files = bin ? d.getDataAsString("application/x-openpresenter-media").split(",").map(i => (MediaPlaylists.items[i] || {}).file).filter(f => !!f)
                           : d.hasUrls ? d.urls.map(String).filter(u => App.isMediaFile(u)) : []
         if (!files.length) return bin
         if (root.playlistMode) App.addMediaToPlaylist(files, index)

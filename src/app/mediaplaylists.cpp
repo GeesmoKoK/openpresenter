@@ -198,15 +198,15 @@ bool MediaPlaylists::rescan(Playlist *pl)
     return true;
 }
 
-QVariantList MediaPlaylists::playlists() const
+QVariantList MediaPlaylists::list(bool all) const
 {
     QVariantList out;
     std::function<void(const Playlist &, int)> walk = [&](const Playlist &n, int depth) {
         for (const auto &c : n.playlists().playlists()) {
             const bool folder = c.type() == Playlist::TYPE_GROUP;
-            out << QVariantMap{{"uuid", pro::uuid(c.uuid())}, {"name", QString::fromStdString(c.name())}, {"depth", depth}, {"folder", folder},
+            if (!all || !folder) out << QVariantMap{{"uuid", pro::uuid(c.uuid())}, {"name", QString::fromStdString(c.name())}, {"depth", depth}, {"folder", folder},
                                {"smart", c.type() == Playlist::TYPE_SMART}, {"expanded", c.expanded()}, {"count", c.items().items_size()}};
-            if (folder && c.expanded()) walk(c, depth + 1);
+            if (folder && (all || c.expanded())) walk(c, depth + 1);
         }
     };
     walk(m_doc.root_node(), 0);
@@ -232,6 +232,7 @@ QVariantList MediaPlaylists::items() const
         QVariantMap m = a ? mediacue::toMap(*a) : QVariantMap{{"missing", true}};
         m["name"] = QString::fromStdString(pl->items().items(i).name());
         m["index"] = i;
+        m["id"] = pro::uuid(pl->items().items(i).uuid());
         out << m;
     }
     return out;
@@ -367,65 +368,98 @@ void MediaPlaylists::insert(const QStringList &files, const QString &playlist, i
     save();
 }
 
-void MediaPlaylists::removeItem(int index)
+QList<int> MediaPlaylists::valid(QList<int> l)
 {
-    if (!item(index)) return;
+    l.removeIf([this](int i) { return !item(i); });
+    std::sort(l.begin(), l.end());
+    l.erase(std::unique(l.begin(), l.end()), l.end());
+    return l;
+}
+
+void MediaPlaylists::removeItems(const QList<int> &indexes)
+{
+    const auto l = valid(indexes);
     auto *pl = find(m_current);
-    if (pl->type() == Playlist::TYPE_SMART) return; // it follows the folder
-    pl->mutable_items()->mutable_items()->DeleteSubrange(index, 1);
+    if (l.isEmpty() || pl->type() == Playlist::TYPE_SMART) return; // a smart one follows the folder
+    for (auto i = l.crbegin(); i != l.crend(); ++i) pl->mutable_items()->mutable_items()->DeleteSubrange(*i, 1);
     save();
 }
 
-void MediaPlaylists::moveItem(int from, int to)
+void MediaPlaylists::moveItems(const QList<int> &indexes, int to)
 {
-    if (!item(from) || !item(to) || from == to) return;
+    const auto l = valid(indexes);
     auto *pl = find(m_current);
-    if (pl->type() == Playlist::TYPE_SMART) return;
+    if (l.isEmpty() || !item(to) || l.contains(to) || pl->type() == Playlist::TYPE_SMART) return;
     auto *items = pl->mutable_items()->mutable_items();
-    for (int i = from; i != to; i += to > from ? 1 : -1) items->SwapElements(i, i + (to > from ? 1 : -1));
+    QList<int> order;
+    for (int i = 0; i < items->size(); ++i) if (!l.contains(i)) order << i;
+    int at = int(order.indexOf(to)) + (l.first() < to ? 1 : 0);
+    for (int i : l) order.insert(at++, i);
+    Playlist::PlaylistItems moved;
+    for (int i : std::as_const(order)) moved.add_items()->Swap(items->Mutable(i));
+    items->Swap(moved.mutable_items());
     save();
 }
 
-void MediaPlaylists::duplicateItem(int index)
+void MediaPlaylists::duplicateItems(const QList<int> &indexes)
+{
+    const auto l = valid(indexes);
+    auto *pl = find(m_current);
+    if (l.isEmpty() || pl->type() == Playlist::TYPE_SMART) return;
+    auto *items = pl->mutable_items()->mutable_items();
+    int at = l.last() + 1;
+    for (int i : l) {
+        const auto *a = mediaAction(items->Mutable(i));
+        if (!a) continue;
+        rv::data::Action copy = *a;
+        pro::newUuid(copy.mutable_uuid());
+        fillItem(items->Add(), copy);
+        for (int k = items->size() - 1; k > at; --k) items->SwapElements(k, k - 1);
+        ++at;
+    }
+    save();
+}
+
+void MediaPlaylists::moveToPlaylist(const QList<int> &indexes, const QString &playlist)
+{
+    const auto l = valid(indexes);
+    auto *from = find(m_current), *to = find(playlist);
+    if (l.isEmpty() || !to || to->type() != Playlist::TYPE_PLAYLIST || to == from) return;
+    const bool move = from->type() == Playlist::TYPE_PLAYLIST;
+    for (int i : l) {
+        auto *copy = to->mutable_items()->add_items();
+        *copy = from->items().items(i);
+        if (move) continue;
+        pro::newUuid(copy->mutable_uuid());
+        if (auto *a = mediaAction(copy)) pro::newUuid(a->mutable_uuid());
+    }
+    if (move) for (auto i = l.crbegin(); i != l.crend(); ++i) from->mutable_items()->mutable_items()->DeleteSubrange(*i, 1);
+    save();
+}
+
+void MediaPlaylists::setItems(const QList<int> &indexes, const QVariantMap &values)
+{
+    bool any = false;
+    for (int i : valid(indexes)) for (const auto &[k, v] : values.asKeyValueRange()) any |= setOne(i, k, v);
+    if (any) save();
+}
+
+void MediaPlaylists::setItem(int index, const QString &key, const QVariant &value) { if (setOne(index, key, value)) save(); }
+
+bool MediaPlaylists::setOne(int index, const QString &key, const QVariant &value)
 {
     auto *it = item(index);
     auto *a = mediaAction(it);
-    auto *pl = find(m_current);
-    if (!a || pl->type() == Playlist::TYPE_SMART) return;
-    rv::data::Action copy = *a;
-    pro::newUuid(copy.mutable_uuid());
-    auto *items = pl->mutable_items()->mutable_items();
-    fillItem(items->Add(), copy);
-    for (int k = items->size() - 1; k > index + 1; --k) items->SwapElements(k, k - 1);
-    save();
-}
-
-void MediaPlaylists::moveToPlaylist(int index, const QString &playlist)
-{
-    auto *it = item(index);
-    auto *to = find(playlist);
-    if (!it || !to || to->type() != Playlist::TYPE_PLAYLIST || to == find(m_current)) return;
-    rv::data::PlaylistItem copy = *it;
-    if (find(m_current)->type() == Playlist::TYPE_PLAYLIST) find(m_current)->mutable_items()->mutable_items()->DeleteSubrange(index, 1);
-    else if (auto *a = mediaAction(&copy)) { pro::newUuid(copy.mutable_uuid()); pro::newUuid(a->mutable_uuid()); }
-    *to->mutable_items()->add_items() = copy;
-    save();
-}
-
-void MediaPlaylists::setItem(int index, const QString &key, const QVariant &value)
-{
-    auto *it = item(index);
-    auto *a = mediaAction(it);
-    if (!a) return;
+    if (!a) return false;
     if (key == "file") {
         const QString f = AppController::toLocalFile(value.toString());
-        if (!isMediaFile(f) || !QFileInfo(f).isFile()) return;
+        if (!isMediaFile(f) || !QFileInfo(f).isFile()) return false;
         pro::setFileUrl(a->mutable_media()->mutable_element()->mutable_url(), f);
         mediacue::setNaturalSize(a, 0, 0);
-    } else if (!mediacue::set(a, key, value)) return;
+    } else if (!mediacue::set(a, key, value)) return false;
     if (key == "name") { it->set_name(a->name()); it->mutable_cue()->set_name(a->name()); }
     MediaEngine::instance()->refreshCue(*a);
-    save();
+    return true;
 }
 
 void MediaPlaylists::trigger(int index)
@@ -507,13 +541,11 @@ void MediaPlaylists::placeOnSlides(const QString &path, const QString &cueUuid, 
     if (!added.isEmpty()) emit slidesAdded(path, added);
 }
 
-void MediaPlaylists::addSlide(const QString &path, int cue, int side, int index)
+void MediaPlaylists::addSlides(const QString &path, int cue, int side, const QList<int> &indexes)
 {
-    const auto *a = mediaAction(item(index));
-    if (!a) return;
-    rv::data::Action copy = *a;
-    mediacue::set(&copy, "foreground", true);
-    placeOnSlides(path, cueId(path, cue), side, {copy});
+    QList<rv::data::Action> media;
+    for (int i : valid(indexes)) if (const auto *a = mediaAction(item(i))) { media << *a; mediacue::set(&media.last(), "foreground", true); }
+    placeOnSlides(path, cueId(path, cue), side, media);
 }
 
 QStringList MediaPlaylists::localMedia(const QVariantList &urls)
