@@ -989,6 +989,166 @@ private slots:
         QTRY_VERIFY(!item("outlineNavigator")->isVisible());
     }
 
+    // U3: Reflow shows one block per slide, edited with the keyboard
+    void reflowBlocks()
+    {
+        const QString f = lib("Holy Holy Holy");
+        key(Qt::Key_Escape);   // a popover left open by the test before
+        select("Holy Holy Holy");
+        const auto *doc = DocStore::instance()->get(f);
+        const std::string before = [&] { std::string s; for (const auto &c : doc->cues()) s += c.SerializeAsString(); return s; }();
+        win->setProperty("mode", "reflow");
+        QQuickItem *list = item("reflowList"), *thumbs = item("reflowThumbs");
+        QVERIFY(list && thumbs);
+        const int n = pro::slidesInOrder(*doc, "-").size();
+        QTRY_COMPARE(list->property("count").toInt(), n);
+        auto part = [&](int row, const char *name) {
+            QQuickItem *b = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, b), Q_ARG(int, row));
+            return b ? item(name, b) : nullptr;
+        };
+        auto text = [&](int row) { auto *t = part(row, "reflowText"); return t ? t->property("text").toString() : QString("no block"); };
+        QTRY_VERIFY(part(1, "reflowText"));
+        const QString first = text(0), second = text(1);
+        QVERIFY(first.size() > 2 && !first.contains('['));
+        QCOMPARE(part(1, "reflowNumber")->property("text").toString(), QString("2"));
+        QCOMPARE(part(0, "reflowGroup")->property("text").toString(), pro::slidesInOrder(*doc, "-")[0].groupName);
+        shot(win, "reflow");
+
+        // split at the cursor, then join again
+        click(part(0, "reflowText"));
+        QTRY_VERIFY(part(0, "reflowText")->hasActiveFocus());
+        key(Qt::Key_Home, Qt::ControlModifier);
+        key(Qt::Key_Right); key(Qt::Key_Right);
+        key(Qt::Key_Return, Qt::AltModifier);
+        QTRY_COMPARE(list->property("count").toInt(), n + 1);
+        QCOMPARE(thumbs->property("count").toInt(), n + 1);
+        QCOMPARE(text(0), first.left(2));
+        QCOMPARE(text(1), first.mid(2));
+        QTRY_VERIFY(part(1, "reflowText")->hasActiveFocus());
+        QCOMPARE(part(1, "reflowText")->property("cursorPosition").toInt(), 0);
+        key(Qt::Key_Backspace);
+        QTRY_COMPARE(list->property("count").toInt(), n);
+        QCOMPARE(text(0), first.left(2) + "\n" + first.mid(2));
+        QTRY_VERIFY(part(0, "reflowText")->hasActiveFocus());
+        QCOMPARE(part(0, "reflowText")->property("cursorPosition").toInt(), 3);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(text(0), first);
+        key(Qt::Key_Y, Qt::ControlModifier);
+        QTRY_COMPARE(list->property("count").toInt(), n + 1);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(list->property("count").toInt(), n);
+
+        // the button does the same
+        key(Qt::Key_Home, Qt::ControlModifier);
+        key(Qt::Key_Right);
+        click(item("reflowSplit"));
+        QTRY_COMPARE(text(0), first.left(1));
+        click(item("reflowUndo"));
+        QTRY_COMPARE(text(0), first);
+        QTRY_VERIFY(part(0, "reflowText")->hasActiveFocus());
+        QCOMPARE(part(0, "reflowText")->property("cursorPosition").toInt(), 1);
+
+        // Down and Up cross between blocks; a blank line stays in its slide
+        key(Qt::Key_End, Qt::ControlModifier);
+        key(Qt::Key_Down);
+        QTRY_VERIFY(part(1, "reflowText")->hasActiveFocus());
+        key(Qt::Key_Home, Qt::ControlModifier);
+        key(Qt::Key_Up);
+        QTRY_VERIFY(part(0, "reflowText")->hasActiveFocus());
+        key(Qt::Key_End, Qt::ControlModifier);
+        key(Qt::Key_Return); key(Qt::Key_Return);
+        for (char c : QByteArray("[x] ---")) QTest::keyClick(win, c);
+        QCOMPARE(text(0), first + "\n\n[x] ---");
+        QCOMPARE(text(1), second);
+        QCOMPARE(list->property("count").toInt(), n);
+        QTRY_VERIFY(([&] { rv::data::Presentation p; return pro::loadPresentation(f, p) && pro::slideText(pro::slideOf(p.cues(pro::slidesInOrder(p, "-")[0].cueIndex))->base_slide()).contains("\n\n[x] ---"); }()));
+        for (int i = 0; i < 20 && text(0) != first; ++i) key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(text(0), first);
+
+        // the arrow opens the menu of that slide
+        const std::string id = doc->cues(pro::slidesInOrder(*doc, "-")[1].cueIndex).uuid().string();
+        const char *pick = R"((function(path) {
+            const find = (o) => { for (const r of o.resources || []) if (r.objectName === "reflowMenu") return r
+                                  for (const c of o.children || []) { const m = find(c); if (m) return m } return null }
+            const menu = find(win.contentItem)
+            if (!menu || !menu.opened) return "closed"
+            const items = (m) => { const l = []; for (let i = 0; i < m.count; ++i) l.push(m.itemAt(i)); return l }
+            let m = menu, it = null
+            for (const name of path) { it = items(m).find(x => name === "*" || x.text === name); if (!it) return "no " + name; m = it.subMenu }
+            if (it) { it.triggered(); menu.close() }
+            return items(menu).map(x => x.text).join() })([%1]))";
+        auto cueOf = [&]() -> const rv::data::Cue & { for (const auto &c : doc->cues()) if (c.uuid().string() == id) return c; return rv::data::Cue::default_instance(); };
+        auto groupOf = [&] { for (const auto &g : doc->cue_groups()) for (const auto &c : g.cue_identifiers()) if (c.string() == id) return QString::fromStdString(g.group().name()); return QString(); };
+        const QString own = groupOf(), all = "Group,Label,Theme,Transition…";
+        QString other;
+        for (const auto &g : doc->cue_groups()) if (other = QString::fromStdString(g.group().name()); !other.isEmpty() && other != own) break;
+        QVERIFY(other != own);
+        const QString theme = js("Themes.add('Reflow theme')").toString();
+        QVERIFY(!theme.isEmpty());
+        const QString label = "Reflow label";
+        const QVariantList labels = Prefs::instance()->labels();
+        Prefs::instance()->setLabels(labels + QVariantList{QVariantMap{{"name", label}, {"color", QColor("#12A4B6")}}});
+        const std::string cueBefore = cueOf().SerializeAsString();
+        auto choose = [&](const QString &path) {   // the chosen slide keeps the cursor, and Ctrl+Z takes the change back
+            const int row = [&] { const auto o = pro::slidesInOrder(*doc, "-"); for (int i = 0; i < o.size(); ++i) if (doc->cues(o[i].cueIndex).uuid().string() == id) return i; return -1; }();
+            click(part(row, "reflowMenuButton"));
+            QTRY_COMPARE(js(QString(pick).arg("")).toString(), all);
+            if (path.contains("Group")) shot(win, "reflow-menu");
+            QCOMPARE(js(QString(pick).arg(path)).toString(), all);
+            QTRY_VERIFY(([&] { auto *t = part(list->property("currentIndex").toInt(), "reflowText"); return t && t->hasActiveFocus(); }()));
+            QCOMPARE(doc->cues(pro::slidesInOrder(*doc, "-")[list->property("currentIndex").toInt()].cueIndex).uuid().string(), id);
+        };
+        choose("'Group','" + other + "'");
+        QCOMPARE(groupOf(), other);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(groupOf(), own);
+        choose("'Label','" + label + "'");
+        QCOMPARE(pro::slidesInOrder(*doc, "-")[1].label, label);
+        QCOMPARE(part(1, "reflowText")->parentItem()->property("label").toString(), label);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(cueOf().SerializeAsString() == cueBefore);
+        choose("'Theme','Reflow theme','*'");
+        QVERIFY(cueOf().SerializeAsString() != cueBefore);
+        QCOMPARE(text(1), second);
+        key(Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(cueOf().SerializeAsString() == cueBefore);
+        QCOMPARE(QFileInfo(theme).fileName(), QString("Theme"));
+        QVERIFY(QDir(QFileInfo(theme).path()).removeRecursively());
+        js("Themes.refresh()");
+        Prefs::instance()->setLabels(labels);
+        std::string after;
+        for (const auto &c : doc->cues()) after += c.SerializeAsString();
+        QVERIFY(after == before);
+    }
+
+    // a long presentation: only the blocks on screen exist, and typing stays quick
+    void reflowIsLazy()
+    {
+        QString all;
+        for (int i = 0; i < 600; ++i) all += QString("Line %1\nmore words\n\n").arg(i);
+        const QString f = js("LibraryOps.importText('Long', " + QString::fromUtf8(QJsonDocument(QJsonArray{all}).toJson(QJsonDocument::Compact)) + "[0])").toString();
+        QVERIFY(!f.isEmpty());
+        app->setSelectedPath(f);
+        win->setProperty("mode", "reflow");
+        QQuickItem *list = item("reflowList");
+        QTRY_COMPARE(list->property("count").toInt(), 600);
+        auto alive = [&] { int n = 0; for (auto *c : list->property("contentItem").value<QQuickItem *>()->childItems()) n += item("reflowText", c) != nullptr; return n; };
+        QTRY_VERIFY(alive() > 3);
+        QVERIFY2(alive() < 60, qPrintable(QString::number(alive())));
+        QTest::qWait(100);
+        click(item("reflowText", list));
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 20; ++i) QTest::keyClick(win, 'a');
+        qInfo() << "ms per key:" << t.elapsed() / 20.0;
+        QVERIFY(t.elapsed() < 4000);
+        app->setSelectedPath(lib("Amazing Grace"));
+        QVERIFY(QFile::remove(f));
+        app->refreshLibrary();
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");

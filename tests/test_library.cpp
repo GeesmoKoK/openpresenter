@@ -8,6 +8,9 @@
 #include "appcontroller.h"
 #include "bible.h"
 #include "importers.h"
+#include "docstore.h"
+#include "editorops.h"
+#include "reflow.h"
 #include "rtf.h"
 #include "zip.h"
 
@@ -340,6 +343,167 @@ private slots:
         QCOMPARE(p.cues_size(), 1);
         QCOMPARE(p.cue_groups_size(), 1);
         QCOMPARE(firstText(p.cues(0)), QString("One slide"));
+    }
+
+    // Reflow blocks: split and merge change only the slides concerned and keep formats, chords, actions, notes and ids
+    void reflowSplitAndMerge()
+    {
+        auto text = [](const rv::data::Cue &c) -> const rv::data::Graphics::Text & {
+            for (const auto &e : pro::slideOf(c)->base_slide().elements()) if (e.element().has_text()) return e.element().text();
+            return rv::data::Graphics::Text::default_instance();
+        };
+        auto plain = [&](const rv::data::Cue &c) { return rtf::toPlainText(QByteArray::fromStdString(text(c).rtf_data())); };
+        rv::data::Presentation p = imp::fromText("x", "[A]\none two\nthree\n\nother\n\n[B]\nlast");
+        auto *t = pro::mutableSlideOf(p.mutable_cues(0))->mutable_base_slide()->mutable_elements(0)->mutable_element()->mutable_text();
+        {   // "two" red and bold, a chord on "one" and one on "three", a blank line at the end
+            QTextDocument d;
+            rtf::load(*t, &d);
+            QTextCursor c(&d);
+            auto on = [&](int a, int z, auto fn) { QTextCharFormat f; fn(f); c.setPosition(a); c.setPosition(z, QTextCursor::KeepAnchor); c.mergeCharFormat(f); };
+            on(4, 7, [](QTextCharFormat &f) { f.setForeground(QColor(Qt::red)); f.setFontWeight(QFont::Bold); });
+            on(0, 3, [](QTextCharFormat &f) { f.setProperty(rtf::Chord, "G"); f.setProperty(rtf::ChordId, 1); });
+            on(8, 13, [](QTextCharFormat &f) { f.setProperty(rtf::Chord, "G"); f.setProperty(rtf::ChordId, 2); });
+            rtf::store(&d, t);
+        }
+        auto *s = pro::mutableSlideOf(p.mutable_cues(0));
+        *s->mutable_base_slide()->add_elements()->mutable_element() = pro::defaultTextElement("second box");
+        *s->mutable_base_slide()->add_element_build_order() = s->base_slide().elements(1).element().uuid();
+        s->mutable_transition()->set_duration(3);
+        s->mutable_notes()->set_rtf_data("{\\rtf1 note}");
+        auto *clear = p.mutable_cues(0)->add_actions();
+        pro::newUuid(clear->mutable_uuid());
+        clear->set_type(rv::data::Action::ACTION_TYPE_CLEAR);
+        const rv::data::Presentation original = p;
+
+        const int n = reflow::split(p, 0, 7);   // the line break at the cursor becomes the slide break
+        QCOMPARE(p.cues_size(), 4);
+        QCOMPARE(plain(p.cues(0)), QString("one two"));
+        QCOMPARE(plain(p.cues(n)), QString("three"));
+        QCOMPARE(p.cues(0).uuid().string(), original.cues(0).uuid().string());
+        QCOMPARE(p.cues(0).actions_size(), 2);
+        QCOMPARE(p.cues(n).actions_size(), 1);
+        QVERIFY(text(p.cues(0)).rtf_data().find("\\red255\\green0\\blue0") != std::string::npos);
+        QCOMPARE(text(p.cues(n)).attributes().custom_attributes_size(), 1);
+        QCOMPARE(text(p.cues(n)).attributes().custom_attributes(0).chord(), std::string("G"));
+        QCOMPARE(text(p.cues(n)).attributes().custom_attributes(0).range().start(), 0);
+        const auto &ns = *pro::slideOf(p.cues(n));
+        QCOMPARE(ns.transition().duration(), 3.0);
+        QVERIFY(!ns.has_notes());
+        QCOMPARE(ns.base_slide().elements_size(), 2);
+        QVERIFY(ns.base_slide().elements(1).element().uuid().string() != s->base_slide().elements(1).element().uuid().string());
+        QCOMPARE(ns.base_slide().element_build_order(0).string(), ns.base_slide().elements(1).element().uuid().string());
+        const auto order = pro::slidesInOrder(p, "-");
+        QCOMPARE(order[1].cueIndex, n);
+        QCOMPARE(order[1].groupName, QString("A"));
+        for (int i : {1, 2}) QCOMPARE(p.cues(i).SerializeAsString(), original.cues(i).SerializeAsString());
+
+        QCOMPARE(reflow::merge(p, 0, n), 8);   // and back
+        QCOMPARE(p.cues_size(), 3);
+        QCOMPARE(plain(p.cues(0)), QString("one two\nthree"));
+        QCOMPARE(text(p.cues(0)).attributes().custom_attributes_size(), 2);
+        QCOMPARE(text(p.cues(0)).attributes().SerializeAsString(), text(original.cues(0)).attributes().SerializeAsString());
+        QCOMPARE(text(p.cues(0)).rtf_data(), text(original.cues(0)).rtf_data());
+
+        // two equal chords stay two when only the join separates them
+        rv::data::Presentation q = p;
+        reflow::merge(q, 0, reflow::split(q, 0, 7));
+        QCOMPARE(text(q.cues(0)).attributes().custom_attributes_size(), 2);
+
+        // splitting at an end leaves an empty slide that still knows its style
+        const std::string whole = text(p.cues(0)).rtf_data();
+        const int e = reflow::split(p, 0, 13);
+        QCOMPARE(plain(p.cues(e)), QString());
+        QCOMPARE(text(p.cues(0)).rtf_data(), whole);
+        auto *et = pro::mutableSlideOf(p.mutable_cues(e))->mutable_base_slide()->mutable_elements(0)->mutable_element()->mutable_text();
+        QVERIFY(et->rtf_data().find("\\fs120") != std::string::npos);
+        rtf::setPlainText(et, "typed");
+        QVERIFY(et->rtf_data().find("\\fs120") != std::string::npos);
+        QVERIFY(et->rtf_data().find("\\qc") != std::string::npos);
+
+        // the last slide of a group joins the group before: its group goes, also from the arrangements
+        auto *arr = p.add_arrangements();
+        pro::newUuid(arr->mutable_uuid());
+        for (const auto &g : p.cue_groups()) *arr->add_group_identifiers() = g.group().uuid();
+        pro::mutableSlideOf(p.mutable_cues(2))->mutable_notes()->set_rtf_data("{\\rtf1 later}");
+        *p.mutable_cues(2)->add_actions() = *clear;
+        QVERIFY(reflow::merge(p, 1, 2) >= 0);
+        QCOMPARE(plain(p.cues(1)), QString("other\nlast"));
+        QCOMPARE(p.cue_groups_size(), 1);
+        QCOMPARE(p.arrangements(0).group_identifiers_size(), 1);
+        QCOMPARE(p.cues(1).actions_size(), 2);
+        QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(pro::slideOf(p.cues(1))->notes().rtf_data())), QString("later"));
+
+        // slides without groups: the new one follows directly
+        rv::data::Presentation u = imp::fromText("u", "a b\n\nc");
+        QCOMPARE(u.cue_groups_size(), 0);
+        QCOMPARE(reflow::split(u, 0, 2), 1);
+        QCOMPARE(plain(u.cues(1)), QString("b"));
+        QCOMPARE(plain(u.cues(2)), QString("c"));
+    }
+
+    void reflowModelEditsAndUndo()
+    {
+        QTemporaryDir dir;
+        const QString f = dir.filePath("It Is Well.pro");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/It Is Well.pro", f));
+        auto *p = DocStore::instance()->get(f);
+        QVERIFY(p);
+        auto cues = [&] { QStringList out; for (const auto &c : p->cues()) out << QString::fromLatin1(QByteArray::fromStdString(c.SerializeAsString()).toHex()); return out; };
+        const QStringList before = cues();
+        ReflowModel m;
+        m.setPath(f);
+        QCOMPARE(m.count(), before.size());
+        QSignalSpy resets(&m, &QAbstractItemModel::modelReset);
+        auto textAt = [&](int r) { return m.data(m.index(r), ReflowModel::TextRole).toString(); };
+        const QString first = textAt(1), second = textAt(2);
+        QVERIFY(first.size() > 3);
+
+        m.setText(1, first + "\n\nafter a blank line");
+        QCOMPARE(textAt(1), first + "\n\nafter a blank line");
+        QCOMPARE(m.count(), before.size());
+        QStringList now = cues();
+        for (int i = 0; i < before.size(); ++i) if (i != m.cueAt(1)) QCOMPARE(now[i], before[i]);
+        EditorOps::instance()->undo();
+        QCOMPARE(cues(), before);
+        QCOMPARE(textAt(1), first);
+
+        const QString id = m.uuidAt(1), next = m.uuidAt(2);
+        QVERIFY(m.split(1, 3));
+        QCOMPARE(m.count(), before.size() + 1);
+        QCOMPARE(m.uuidAt(1), id);
+        QCOMPARE(m.uuidAt(3), next);
+        QVERIFY(first.startsWith(textAt(1)) && first.endsWith(textAt(2)));
+        const int joined = m.merge(3);
+        QCOMPARE(joined, int(textAt(2).size()) - int(second.size()));
+        QCOMPARE(m.count(), before.size());
+        QVERIFY(textAt(2).endsWith(second));
+        QCOMPARE(m.merge(0), -1);
+        EditorOps::instance()->undo();
+        EditorOps::instance()->undo();
+        QCOMPARE(cues(), before);
+        EditorOps::instance()->redo();
+        QCOMPARE(m.count(), before.size() + 1);
+        EditorOps::instance()->undo();
+        QCOMPARE(cues(), before);
+        QCOMPARE(resets.size(), 0);
+
+        // autosaved, and typing over a cleared slide keeps its style
+        m.setText(1, "");
+        m.setText(1, "typed again");
+        const std::string rtfNow = [&] { for (const auto &e : pro::slideOf(p->cues(m.cueAt(1)))->base_slide().elements()) if (e.element().has_text()) return e.element().text().rtf_data(); return std::string(); }();
+        QTextDocument d;
+        rtf::toDocument(QByteArray::fromStdString(rtfNow), &d);
+        rv::data::Presentation disk;
+        QVERIFY(pro::loadPresentation(FIXTURES "/pro7/It Is Well.pro", disk));
+        QTextDocument o;
+        for (const auto &e : pro::slideOf(disk.cues(m.cueAt(1)))->base_slide().elements()) if (e.element().has_text()) { rtf::toDocument(QByteArray::fromStdString(e.element().text().rtf_data()), &o); break; }
+        QTextCursor a(&d), b(&o);
+        a.movePosition(QTextCursor::End); b.movePosition(QTextCursor::Right);
+        QCOMPARE(a.charFormat().fontPointSize(), b.charFormat().fontPointSize());
+        QCOMPARE(a.charFormat().foreground().color(), b.charFormat().foreground().color());
+        QCOMPARE(a.charFormat().fontFamilies().toStringList(), b.charFormat().fontFamilies().toStringList());
+        QCOMPARE(a.blockFormat().alignment(), b.blockFormat().alignment());
+        QTRY_VERIFY(([&] { rv::data::Presentation q; return pro::loadPresentation(f, q) && firstText(q.cues(m.cueAt(1))).contains("typed again"); }()));
     }
 
     void bibleReferences()

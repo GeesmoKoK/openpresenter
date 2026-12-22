@@ -16,6 +16,7 @@ C.MenuItem {
     contentItem: Text {
         id: label
         text: m.plainText
+        textFormat: Text.PlainText   // names of groups, themes… come from files
         font: m.font
         color: !m.enabled ? Theme.textDisabled : m.highlighted ? "white" : Theme.text
         verticalAlignment: Text.AlignVCenter

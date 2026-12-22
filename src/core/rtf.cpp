@@ -105,6 +105,7 @@ private:
     QColor pendingColor = QColor(0, 0, 0);
     bool colorHasValue = false;
     bool cocoa = false;
+    bool sized = false;   // some \fs was read
     int expIndex = 0, expComps = 0, expLast = 0;
     int skipChars = 0;
     QString pending;
@@ -248,7 +249,7 @@ void Parser::control(const QByteArray &w, bool hasParam, int p)
         else if (w == "qr") st.align = Qt::AlignRight;
         else if (w == "qj") st.align = Qt::AlignJustify;
         else if (w == "f") st.font = p;
-        else if (w == "fs") st.size = p / 2.0;
+        else if (w == "fs") { st.size = p / 2.0; sized = true; }
         else if (w == "b") st.bold = on();
         else if (w == "i") st.italic = on();
         else if (const int look = underlineWord(w)) st.underline = on() ? look : 0;
@@ -303,6 +304,7 @@ void Parser::run()
             flush();
             if (st.dest == State::FontTbl && !fontName.trimmed().isEmpty()) { fonts[fontTblIndex] = resolveFont(fontName); fontName.clear(); }
             const bool mark = st.dest == State::ListText;
+            if (stack.size() == 1 && st.dest == State::Text && sized && doc->isEmpty()) { cur.setBlockFormat(blockFormat()); cur.setBlockCharFormat(charFormat()); }
             if (!stack.isEmpty()) st = stack.takeLast();
             if (mark) st.mark = listMark.trimmed().left(32);
             ++pos; continue;
@@ -423,9 +425,10 @@ QByteArray fromDocument(const QTextDocument *doc)
             body += QString(t.type == QTextOption::CenterTab ? "\\tqc" : t.type == QTextOption::RightTab ? "\\tqr" : "") + QString("\\tx%1").arg(qRound(t.position * 20));
         body += "\\partightenfactor0\n";
         if (bf.hasProperty(ListMark)) body += "\\ls1\\ilvl0{\\listtext\t" + escapeRtf(bf.stringProperty(ListMark)) + "\t}";
-        for (auto it = b.begin(); !it.atEnd(); ++it) {
-            QTextFragment fr = it.fragment();
-            QTextCharFormat f = fr.charFormat();
+        QVector<std::pair<QTextCharFormat, QString>> runs;
+        for (auto it = b.begin(); !it.atEnd(); ++it) runs.push_back({it.fragment().charFormat(), it.fragment().text()});
+        if (doc->isEmpty() && b.charFormat().fontPointSize() > 0) runs.push_back({b.charFormat(), {}}); // no text: keep the style to type in
+        for (const auto &[f, text] : runs) {
             const QString ps = f.property(PsFontName).toString();
             body += QString("\\f%1\\fs%2").arg(fontIdx(f)).arg(qRound(f.fontPointSize() * 2));
             body += (f.fontWeight() >= QFont::Bold && !ps.contains("Bold")) ? "\\b" : "\\b0";
@@ -468,7 +471,7 @@ QByteArray fromDocument(const QTextDocument *doc)
                 int pct = qRound(f.textOutline().widthF() / f.fontPointSize() * 2000);
                 body += QString("\\strokewidth%1\\strokec%2").arg(fg.alpha() ? -pct : pct).arg(colorIdx(f.textOutline().color()));
             }
-            body += ' ' + escapeRtf(fr.text());
+            body += ' ' + escapeRtf(text);
         }
         if (b.next().isValid()) body += "\\\n";
     }
@@ -495,6 +498,7 @@ QByteArray replaceText(const QByteArray &src, const QString &text)
     d.clear();
     QTextCursor w(&d);
     w.setBlockFormat(b);
+    if (text.isEmpty()) w.setBlockCharFormat(f);
     const QStringList paras = text.split('\n');
     for (int i = 0; i < paras.size(); ++i) {
         if (i) w.insertBlock(b, f);
@@ -617,6 +621,7 @@ void setPlainText(rv::data::Graphics::Text *t, const QString &text)
     c.setPosition(a);
     c.setPosition(old.size() - z, QTextCursor::KeepAnchor);
     c.insertText(text.mid(a, text.size() - z - a), f);
+    if (text.isEmpty()) c.setBlockCharFormat(f);
     store(&d, t);
 }
 

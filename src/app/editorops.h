@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QTimer>
 #include <QVariantMap>
+#include <functional>
 #include "prodoc.h"
 
 #include <QQuickTextDocument>
@@ -84,6 +85,8 @@ public:
     // keys as in props()/setProp: font.family font.size bold italic underline color align tstroke.* tshadow.*
     Q_INVOKABLE int formatSlides(const QString &path, const QVariantList &cues, const QVariantMap &style);
     Q_INVOKABLE QVariantMap slideTextStyle(const QString &path, int cue) const;   // props of the first text element
+    // one undoable, autosaved edit of any document; edits with the same merge key in quick succession are one undo step
+    void editDocument(const QString &path, const QString &merge, const std::function<void(rv::data::Presentation &)> &fn);
     Q_INVOKABLE void beginSlideOp();
     Q_INVOKABLE void endSlideOp() { m_own = false; }
 

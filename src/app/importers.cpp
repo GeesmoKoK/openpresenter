@@ -987,20 +987,6 @@ QUrl LibraryOps::saveUrl(const QString &path, const QString &extension)
     return QUrl::fromLocalFile(QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(QFileInfo(path).completeBaseName() + "." + extension));
 }
 
-QString LibraryOps::reflowText(const QString &path)
-{
-    auto *p = DocStore::instance()->get(path);
-    return p ? imp::reflowText(*p) : QString();
-}
-
-void LibraryOps::applyReflow(const QString &path, const QString &text)
-{
-    auto *p = DocStore::instance()->get(path);
-    if (!p || imp::reflowText(*p) == text) return;
-    imp::applyReflow(*p, text, prefColor);
-    commit(path);
-}
-
 // ---------------------------------------------------------------- arrangements
 
 QVariantList LibraryOps::arrangements(const QString &path)

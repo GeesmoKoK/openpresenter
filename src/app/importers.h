@@ -77,9 +77,6 @@ public:
     // Settings > Clean Up Media: files in <root>/Media that no document of the workspace mentions. {ok, files: [{path, name, size}]}
     Q_INVOKABLE QVariantMap unusedMedia();
     Q_INVOKABLE QStringList trashMedia(const QStringList &paths);   // returns the ones that were kept
-    // reflow
-    Q_INVOKABLE QString reflowText(const QString &path);
-    Q_INVOKABLE void applyReflow(const QString &path, const QString &text);
     // arrangements
     Q_INVOKABLE QVariantList arrangementGroups(const QString &path, const QString &arrangement);
     Q_INVOKABLE QString newArrangement(const QString &path, const QString &name, bool fromMaster = true);
