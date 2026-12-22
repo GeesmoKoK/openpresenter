@@ -3330,14 +3330,14 @@ private slots:
         };
         const std::string untouched = StageLayouts::instance()->layout(l)->SerializeAsString();
         QTRY_VERIFY(item("linkOption_count", w->contentItem()));
-        QCOMPARE(item("linkOption_count", w->contentItem())->property("displayText").toString(), QString("Current / Total"));
-        QCOMPARE(text(0), QString("2 / %1").arg(n));
+        QCOMPARE(item("linkOption_count", w->contentItem())->property("displayText").toString(), QString("Current"));
+        QCOMPARE(text(0), QString("2"));
         QCOMPARE(StageLayouts::instance()->layout(l)->SerializeAsString(), untouched);   // looking at it stores nothing
-        choose(w->contentItem(), "count", 2);
-        QCOMPARE(text(0), QString::number(n - 2));
-        choose(w->contentItem(), "count", 3);
-        QCOMPARE(text(0), QString::number(n));
         choose(w->contentItem(), "count", 1);
+        QCOMPARE(text(0), QString::number(n - 2));
+        choose(w->contentItem(), "count", 2);
+        QCOMPARE(text(0), QString::number(n));
+        choose(w->contentItem(), "count", 0);
         QCOMPARE(text(0), QString("2"));
         QTRY_COMPARE(item("linkOption_count", w->contentItem())->property("displayText").toString(), QString("Current"));
         shot(w, "stage-options");
@@ -3375,7 +3375,7 @@ private slots:
         QTRY_VERIFY(js("EditorOps.props.selected").toInt() > 0);
         js("EditorOps.setProp('link', 'slideCount')");
         QTRY_VERIFY(item("linkOption_count") && item("linkOption_count")->isVisible());
-        choose(win->contentItem(), "count", 2);
+        choose(win->contentItem(), "count", 1);
         bool stored = false;
         for (const auto &e : pro::slideOf(DocStore::instance()->get(f)->cues(0))->base_slide().elements())
             for (const auto &d : e.data_links()) stored = stored || d.slide_count().slidecountsourcetype() == rv::data::Slide::Element::DataLink::SlideCount::SLIDE_COUNT_SOURCE_TYPE_REMAINING;

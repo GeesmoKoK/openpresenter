@@ -69,9 +69,6 @@ static const struct { const char *kind, *label; } kKinds[] = {
     {"text", "Text"}, {"shape", "Shape"},
 };
 
-// The original has no "3 / 7": there 0 is the number alone. Here 0 has always been drawn as "3 / 7", so the number alone has its own value.
-static constexpr int kCountNumberOnly = 100;
-
 static Slide::Element makeObject(const QString &kind, QRectF r, double fontSize = 60, QColor color = Qt::white)
 {
     Slide::Element se;
@@ -490,7 +487,7 @@ QVariantList StageLayouts::linkOptions(const Slide::Element &se)
     auto words = [&](const char *key, const QString &label, const std::string &value) { out << QVariantMap{{"key", key}, {"label", label}, {"value", QString::fromStdString(value)}}; };
     const QList<std::pair<int, QString>> layers{{0, tr("Presentation")}, {1, tr("Announcements")}};
     for (const auto &dl : se.data_links()) {
-        if (dl.has_slide_count()) pick("count", tr("Show"), dl.slide_count().slidecountsourcetype(), {{DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_CURRENT, tr("Current / Total")}, {kCountNumberOnly, tr("Current")},
+        if (dl.has_slide_count()) pick("count", tr("Show"), dl.slide_count().slidecountsourcetype(), {{DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_CURRENT, tr("Current")},
                                        {DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_REMAINING, tr("Remaining")}, {DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_TOTAL, tr("Total")}});
         else if (dl.has_video_countdown()) pick("source", tr("Source"), dl.video_countdown().video_countdown_source(), layers);
         else if (dl.has_presentation()) pick("source", tr("Source"), dl.presentation().presentation_source(), layers);
@@ -812,11 +809,10 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             if (j >= 0 && j < li.order.size()) text = li.order[j].label;
         }
         else if (kind == "slideCount" && li.pos >= 0) {
-            switch (int(dl->slide_count().slidecountsourcetype())) {
+            switch (dl->slide_count().slidecountsourcetype()) {
             case DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_REMAINING: text = QString::number(li.order.size() - li.pos - 1); break;
-            case kCountNumberOnly: text = QString::number(li.pos + 1); break;
             case DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_TOTAL: text = QString::number(li.order.size()); break;
-            default: text = QStringLiteral("%1 / %2").arg(li.pos + 1).arg(li.order.size()); break;
+            default: text = QString::number(li.pos + 1); break;
             }
         }
         else if (kind == "presentation") {
