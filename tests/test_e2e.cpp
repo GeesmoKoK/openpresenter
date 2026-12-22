@@ -3465,6 +3465,51 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(win));
     }
 
+    void networkApiAnnouncementsTransport()
+    {
+        auto *net = NetworkApi::instance();
+        auto call = [&](const QByteArray &method, const QByteArray &path, const QByteArray &body = {}, const QByteArray &extra = "X-OpenPresenter-Request: 1\r\n") {
+            return net->handle(method + " /v1/transport/" + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n" + extra, body);
+        };
+        auto now = [&] { return QJsonDocument::fromJson(call("GET", "announcements/current").body).object(); };
+        QCOMPARE(now()["is_playing"].toBool(true), false);
+        QCOMPARE(call("GET", "announcements/time").body.toDouble(), 0.0);
+        for (const char *layer : {"announcement", "props", "x"}) for (const char *what : {"/current", "/play", "/time"}) QCOMPARE(call("GET", QByteArray(layer) + what).status, 404);
+        QCOMPARE(call("GET", "announcements/x").status, 404);
+        QCOMPARE(call("GET", "announcements/skip_forward/nan").status, 404);
+        QCOMPARE(call("GET", "announcements/play", {}, {}).status, 403);           // as its neighbours: a web page cannot do it
+        const auto open = qScopeGuard([&] { net->setPassword({}); });
+        net->setPassword("sesame");
+        QCOMPARE(call("GET", "announcements/current").status, 401);
+        QCOMPARE(call("GET", "announcements/play").status, 401);
+        QCOMPARE(call("GET", "announcements/current", {}, "Authorization: Basic " + QByteArray("x:sesame").toBase64() + "\r\n").status, 200);
+        net->setPassword({});
+
+        const QString ff = QStandardPaths::findExecutable("ffmpeg"), f = tmp->filePath("lobby-api.mp4"), ann = lib("Blank Slides");
+        if (ff.isEmpty()) QSKIP("ffmpeg is not installed");
+        QProcess::execute(ff, {"-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=320x180:r=25:d=20", "-pix_fmt", "yuv420p", f});
+        QVERIFY(QFile::exists(f));
+        QVariantMap video = Actions::newAction("media");
+        video["file"] = f;
+        const int first = cueOf(ann, 0);
+        Actions::instance()->addToSlide(ann, first, video);
+        Screens::instance()->setDestination(ann, true);
+        const auto restore = qScopeGuard([&] { app->clearAll(); Screens::instance()->setDestination(ann, false); Actions::instance()->setSlideActions(ann, first, {}); });
+        app->trigger(ann, first);
+        QTRY_VERIFY(now()["is_playing"].toBool());
+        QCOMPARE(now()["name"].toString(), QString("lobby-api"));                  // no path
+        QTRY_VERIFY(now()["duration"].toDouble() > 19);
+        QCOMPARE(call("GET", "announcements/pause").status, 204);
+        QTRY_VERIFY(!now()["is_playing"].toBool());
+        QCOMPARE(call("PUT", "announcements/time", "10").status, 204);
+        QTRY_VERIFY(qAbs(call("GET", "announcements/time").body.toDouble() - 10) < 1);
+        QCOMPARE(call("GET", "announcements/skip_backward/5").status, 204);
+        QTRY_VERIFY(qAbs(call("GET", "announcements/time").body.toDouble() - 5) < 1);
+        QCOMPARE(call("GET", "presentation/time").body.toDouble(), 0.0);           // the other layer has nothing
+        QCOMPARE(call("GET", "announcements/play").status, 204);
+        QTRY_VERIFY(now()["is_playing"].toBool());
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");

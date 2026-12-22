@@ -524,15 +524,16 @@ Reply NetworkApi::route(const QByteArray &method, const QStringList &p, const QB
         return kDone;
     }
 
-    if (a == "transport" && n >= 3 && (b == "presentation" || b == "audio")) {
+    if (a == "transport" && n >= 3 && (b == "presentation" || b == "announcements" || b == "audio")) {
         auto *eng = MediaEngine::instance();
-        const bool audio = b == "audio", playing = audio ? eng->audioPlaying() : eng->playing();
-        const QString layer = audio ? "audio" : "media";
+        const bool audio = b == "audio", ann = b == "announcements", playing = audio ? eng->audioPlaying() : ann ? eng->announcementPlaying() : eng->playing();
+        const QString layer = audio ? "audio" : ann ? "announcements" : "media", file = audio ? app->audioSource() : ann ? eng->announcement()["source"].toString() : app->mediaSource();
+        const qint64 position = audio ? eng->audioPosition() : ann ? eng->announcementPosition() : eng->position(), duration = audio ? eng->audioDuration() : ann ? eng->announcementDuration() : eng->duration();
         if (get && c == "play" && n == 3) { if (!playing) eng->togglePlay(layer); return kDone; }
         if (get && c == "pause" && n == 3) { if (playing) eng->togglePlay(layer); return kDone; }
-        if (get && c == "time" && n == 3) return json((audio ? eng->audioPosition() : eng->position()) / 1000.0);
+        if (get && c == "time" && n == 3) return json(position / 1000.0);
         if (get && c == "current" && n == 3)
-            return json(QJsonObject{{"is_playing", playing}, {"name", QFileInfo(audio ? app->audioSource() : app->mediaSource()).completeBaseName()}, {"audio_only", audio}, {"duration", (audio ? eng->audioDuration() : eng->duration()) / 1000.0}});
+            return json(QJsonObject{{"is_playing", playing}, {"name", QFileInfo(file).completeBaseName()}, {"audio_only", audio}, {"duration", duration / 1000.0}});
         bool ok = n == 3 && (c == "go_to_end" || (put && c == "time" && in.isDouble()));
         const double s = n == 4 ? d.toDouble(&ok) : in.toDouble(0);
         if (!ok || !std::isfinite(s) || s < 0 || s > 86400) return missing;

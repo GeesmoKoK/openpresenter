@@ -33,6 +33,6 @@ All of them are `GET` unless noted.
 | `/v1/stage/layouts`, `screens`, `layout_map`, `/v1/stage/screen/{id}/layout/{id}` | |
 | `/v1/status/slide`, `layers`, `screens` | |
 | `/v1/status/audience_screens`, `stage_screens` | `GET`, `PUT` `true` or `false` |
-| `/v1/transport/{presentation or audio}/play`, `pause`, `current`, `skip_backward/{s}`, `skip_forward/{s}`, `go_to_end` | |
-| `/v1/transport/{presentation or audio}/time` | `GET`, `PUT` seconds |
+| `/v1/transport/{presentation, announcements or audio}/play`, `pause`, `current`, `skip_backward/{s}`, `skip_forward/{s}`, `go_to_end` | |
+| `/v1/transport/{presentation, announcements or audio}/time` | `GET`, `PUT` seconds |
 | `/v1/find_my_mouse` | |
