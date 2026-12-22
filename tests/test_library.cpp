@@ -266,14 +266,105 @@ private slots:
         const auto &s = pro::slideOf(p.cues(0))->base_slide();
         QCOMPARE(s.elements_size(), 2);
         QCOMPARE(pro::color(s.background_color()), QColor("#102030"));
-        const auto &pic = s.elements(0).element();
+        const auto &pic = s.elements(1).element();     // the order of the file
         QVERIFY(QFileInfo::exists(pro::resolveUrl(pic.fill().media().url(), {})));
         QCOMPARE(pic.bounds().origin().x(), 200.0);    // group moved by 100 pt and halved
         QCOMPARE(pic.bounds().size().width(), 200.0);
-        const auto &title = s.elements(1).element();
+        const auto &title = s.elements(0).element();
         QCOMPARE(title.bounds().origin().x(), 100.0);  // from the layout
         QCOMPARE(title.bounds().size().width(), 1000.0);
         QVERIFY(QByteArray::fromStdString(title.text().rtf_data()).contains("\\fs160"));
+    }
+
+    void pptxNotesShapesAndTransitions()
+    {
+        using Shape = rv::data::Graphics::Path::Shape;
+        const QByteArray ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" "
+                              "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\"";
+        auto rels = [](const QList<QPair<QByteArray, QByteArray>> &l) {
+            QByteArray r = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+            for (const auto &[type, target] : l) r += "<Relationship Id=\"r" + type + "\" Type=\"http://x/" + type + "\" Target=\"" + target + "\"/>";
+            return r + "</Relationships>";
+        };
+        auto shape = [](const QByteArray &geometry, const QByteArray &paint, const QByteArray &after = {}, const QByteArray &xfrm = {}) {
+            return "<p:sp><p:spPr><a:xfrm" + xfrm + "><a:off x=\"635000\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"1270000\"/></a:xfrm><a:prstGeom prst=\"" + geometry + "\"><a:avLst/></a:prstGeom>"
+                   + paint + "</p:spPr>" + after + "</p:sp>";
+        };
+        auto fill = [](const QByteArray &c) { return "<a:solidFill>" + c + "</a:solidFill>"; };
+        auto text = [](const QByteArray &t) { return "<p:txBody><a:p><a:r><a:t>" + t + "</a:t></a:r></a:p></p:txBody>"; };
+        const QByteArray red = "<a:srgbClr val=\"FF0000\"/>";
+        const QByteArray one = "<p:sld " + ns + "><p:cSld><p:spTree>"
+            + shape("rect", fill(red) + "<a:effectLst><a:outerShdw><a:srgbClr val=\"0000FF\"/></a:outerShdw></a:effectLst>", {}, " rot=\"5400000\"")
+            + shape("rect", "<a:noFill/>", text("On red"))
+            + shape("roundRect", fill("<a:schemeClr val=\"accent1\"><a:alpha val=\"60000\"/></a:schemeClr>"))
+            + shape("ellipse", "<a:noFill/><a:ln w=\"25400\">" + fill(red) + "</a:ln>")
+            + shape("star5", {}, "<p:style><a:lnRef idx=\"0\"><a:schemeClr val=\"tx1\"/></a:lnRef><a:fillRef idx=\"1\"><a:schemeClr val=\"tx1\"/></a:fillRef></p:style>")
+            + shape("rect", "<a:noFill/>")                 // nothing to see
+            + shape("cloud", fill(red))                    // no shape of ours comes near
+            + shape("rect", fill("<a:srgbClr val=\"FFFFFF\"/>"), text("On white"))
+            + "</p:spTree></p:cSld><mc:AlternateContent><mc:Choice Requires=\"p14\"><p:transition spd=\"slow\" p14:dur=\"1250\"><p14:vortex dir=\"r\"/></p:transition></mc:Choice>"
+              "<mc:Fallback><p:transition spd=\"slow\"><p:push dir=\"u\"/></p:transition></mc:Fallback></mc:AlternateContent></p:sld>";
+        auto plain = [&](const QByteArray &transition) { return "<p:sld " + ns + "><p:cSld><p:spTree/></p:cSld>" + transition + "</p:sld>"; };
+        const QByteArray deck = zip::write({
+            {"ppt/slides/slide1.xml", one},
+            {"ppt/slides/_rels/slide1.xml.rels", rels({{"slideLayout", "../slideLayouts/slideLayout1.xml"}, {"notesSlide", "../notesSlides/notesSlide1.xml"}})},
+            {"ppt/slides/slide2.xml", plain("<p:transition spd=\"med\"><p:fade/></p:transition>")},
+            {"ppt/slides/_rels/slide2.xml.rels", rels({{"notesSlide", "../../../../../../etc/passwd"}})},
+            {"ppt/slides/slide3.xml", plain("<p:transition><p:newsflash/></p:transition>")},
+            {"ppt/slides/slide4.xml", plain("<p:transition><p:cut/></p:transition>")},
+            {"ppt/slides/slide5.xml", plain("<p:transition><p:wipe/></p:transition>")},
+            {"ppt/slideLayouts/slideLayout1.xml", "<p:sldLayout " + ns + "/>"},
+            {"ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels({{"slideMaster", "../slideMasters/slideMaster1.xml"}})},
+            {"ppt/slideMasters/slideMaster1.xml", "<p:sldMaster " + ns + "><p:clrMap bg1=\"lt1\" tx1=\"dk1\"/></p:sldMaster>"},
+            {"ppt/slideMasters/_rels/slideMaster1.xml.rels", rels({{"slideLayout", "../slideLayouts/slideLayout1.xml"}, {"theme", "../theme/theme1.xml"}})},
+            {"ppt/theme/theme1.xml", "<a:theme " + ns + "><a:themeElements><a:clrScheme name=\"x\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"010203\"/></a:dk1>"
+                                     "<a:accent1><a:srgbClr val=\"4472C4\"/></a:accent1></a:clrScheme></a:themeElements></a:theme>"},
+            {"ppt/notesSlides/notesSlide1.xml", "<p:notes " + ns + "><p:cSld><p:spTree>"
+                "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"body\" idx=\"1\"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Read John 3</a:t></a:r></a:p><a:p><a:r><a:t>Then pray</a:t></a:r></a:p></p:txBody></p:sp>"
+                "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"sldNum\" idx=\"5\"/></p:nvPr></p:nvSpPr>" + text("77") + "</p:sp></p:spTree></p:cSld></p:notes>"}}, true);
+        rv::data::Presentation p;
+        QVERIFY(imp::fromPptx(deck, "Deck", p));
+        QCOMPARE(p.cues_size(), 5);
+        const auto *slide = pro::slideOf(p.cues(0));
+        QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(slide->notes().rtf_data())), QString("Read John 3\nThen pray"));
+        QVERIFY(pro::slideOf(p.cues(1))->notes().rtf_data().empty());
+
+        const auto &l = slide->base_slide().elements();
+        QCOMPARE(l.size(), 6);
+        const auto &bar = l[0].element();
+        QVERIFY(!bar.has_text() && bar.fill().enable());
+        QCOMPARE(pro::color(bar.fill().color()), QColor(255, 0, 0));
+        QCOMPARE(bar.bounds().origin().x(), 100.0);
+        QCOMPARE(bar.bounds().size().width(), 200.0);
+        QCOMPARE(bar.rotation(), 90.0);
+        QCOMPARE(pro::slideText(slide->base_slide()).section('\n', 0, 0), QString("On red"));
+        QVERIFY(l[1].element().has_text() && !l[1].element().fill().enable());
+        QCOMPARE(l[2].element().path().shape().type(), Shape::TYPE_ROUNDED_RECTANGLE);
+        QVERIFY(std::abs(l[2].element().path().shape().rounded_rectangle().roundness() - 0.333) < 0.01);
+        QCOMPARE(pro::color(l[2].element().fill().color(), true), QColor("#4472C4"));
+        QVERIFY(std::abs(l[2].element().fill().color().alpha() - 0.6) < 0.01);
+        QCOMPARE(l[3].element().path().shape().type(), Shape::TYPE_ELLIPSE);
+        QVERIFY(!l[3].element().fill().enable() && l[3].element().stroke().enable());
+        QCOMPARE(l[3].element().stroke().width(), 4.0);
+        QCOMPARE(l[4].element().path().shape().type(), Shape::TYPE_STAR);
+        QCOMPARE(pro::color(l[4].element().fill().color()), QColor(1, 2, 3));
+        QVERIFY(!l[4].element().stroke().enable());
+        QVERIFY(l[5].element().fill().enable() && l[5].element().has_text());
+        QTextDocument doc;
+        rtf::toDocument(QByteArray::fromStdString(l[5].element().text().rtf_data()), &doc);
+        QTextCursor c(&doc);
+        c.movePosition(QTextCursor::NextCharacter);
+        QVERIFY(c.charFormat().foreground().color().lightness() < 40);   // not white on white
+
+        auto transition = [&](int cue) { return Transitions::toMap(pro::slideOf(p.cues(cue))->transition()); };
+        QCOMPARE(transition(0)["type"].toString(), QString("push"));   // the fallback of the one we do not have
+        QCOMPARE(transition(0)["direction"].toString(), QString("up"));
+        QCOMPARE(transition(0)["duration"].toDouble(), 1.0);
+        QCOMPARE(transition(1)["type"].toString(), QString("dissolve"));
+        QCOMPARE(transition(1)["duration"].toDouble(), 0.75);
+        QVERIFY(!pro::slideOf(p.cues(2))->has_transition());           // follows the global one
+        QCOMPARE(transition(3)["type"].toString(), QString("cut"));
+        QCOMPARE(transition(4)["type"].toString() + transition(4)["direction"].toString(), QString("wipeleft"));
     }
 
     void bundleRoundTrip()

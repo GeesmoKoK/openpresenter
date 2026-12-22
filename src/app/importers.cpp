@@ -5,6 +5,7 @@
 #include "keymap.h"
 #include "rtf.h"
 #include "settings.h"
+#include "transitions.h"
 #include "zip.h"
 #include <QDesktopServices>
 #include <QDir>
@@ -407,14 +408,24 @@ Presentation fromText(const QString &name, const QString &text, const ColorFor &
 
 // ---------------------------------------------------------------- PowerPoint
 
-// Text boxes and pictures at their places, with first-run font size, colour and alignment, and picture or solid backgrounds.
-// ponytail: no theme colours, tables, charts or animations; draw them as pictures from a renderer if they are ever needed.
+// Text boxes, shapes and pictures at their places and in their order, with first-run font size, colour and alignment,
+// picture or solid backgrounds, speaker notes and transitions.
+// ponytail: no tables, charts, connectors, freeforms or animations; draw them as pictures from a renderer if they are ever needed.
 namespace {
-struct Shape { bool picture = false, bold = false; QRectF box; QString text, embed, holder, index, align; double size = 0; QColor color; };
-struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; };   // images are relationship ids
-constexpr int kMaxShapes = 400;                                                        // per slide
+using ThemeColors = QHash<QString, QColor>;   // "accent1" and also, through the master's map, "tx1"
+struct Shape {
+    bool picture = false, bold = false, noFill = false, noLine = false, flipH = false, flipV = false;
+    QRectF box;
+    QString text, embed, holder, index, align, geometry;
+    QHash<QString, double> adjust;   // of the geometry: "adj" -> value
+    double size = 0, lineWidth = 0, rotation = 0;
+    QColor color, fill, line;
+};
+struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; QVariantMap transition; };   // images are relationship ids
+constexpr int kMaxShapes = 400;                                                                                // per slide
 
-QHash<QString, QString> relations(const QHash<QString, QByteArray> &parts, const QString &part, QString *layout = nullptr)
+// id -> part. byType: the last word of the type ("slideLayout") -> part
+QHash<QString, QString> relations(const QHash<QString, QByteArray> &parts, const QString &part, QHash<QString, QString> *byType = nullptr)
 {
     QHash<QString, QString> out;
     const QString dir = part.section('/', 0, -2);
@@ -425,12 +436,79 @@ QHash<QString, QString> relations(const QHash<QString, QByteArray> &parts, const
         if (a.value("TargetMode") == u"External") continue;
         const QString t = a.value("Target").toString(), target = t.startsWith('/') ? t.mid(1) : QDir::cleanPath(dir + "/" + t);
         out.insert(a.value("Id").toString(), target);
-        if (layout && (a.value("Type").endsWith(u"/slideLayout") || a.value("Type").endsWith(u"/slideMaster"))) *layout = target;
+        if (byType) byType->insert(a.value("Type").toString().section('/', -1), target);
     }
     return out;
 }
 
-Sheet readSheet(const QByteArray &xml)
+bool isColor(QStringView n) { return n == u"srgbClr" || n == u"schemeClr" || n == u"sysClr" || n == u"prstClr"; }
+
+// the colour element that x is at, with the changes in it; leaves x at its end
+QColor readColor(QXmlStreamReader &x, const ThemeColors &theme)
+{
+    const QString val = x.attributes().value("val").toString();
+    QColor c = x.name() == u"srgbClr" ? QColor::fromString("#" + val.left(6)) : x.name() == u"schemeClr" ? theme.value(val)
+             : x.name() == u"sysClr" ? QColor::fromString("#" + x.attributes().value("lastClr").toString().left(6)) : QColor::fromString(val);
+    while (x.readNextStartElement()) {
+        const float v = float(std::clamp(x.attributes().value("val").toDouble() / 100000, 0.0, 10.0));
+        if (c.isValid()) {
+            float h, s, l, a;
+            c.getHslF(&h, &s, &l, &a);
+            auto light = [&](float to) { c = QColor::fromHslF(std::max(h, 0.f), s, std::clamp(to, 0.f, 1.f), a); };
+            if (x.name() == u"alpha") c.setAlphaF(std::min(v, 1.f));
+            else if (x.name() == u"lumMod" || x.name() == u"shade") light(l * v);   // shade and tint only come near
+            else if (x.name() == u"lumOff") light(l + float(x.attributes().value("val").toDouble() / 100000));
+            else if (x.name() == u"tint") light(1 - (1 - l) * std::min(v, 1.f));
+        }
+        x.skipCurrentElement();
+    }
+    return c;
+}
+
+ThemeColors themeColors(const QByteArray &theme, const QByteArray &master)
+{
+    ThemeColors out;
+    bool in = false;
+    for (QXmlStreamReader x(theme); !x.atEnd();) {
+        const auto tok = x.readNext();
+        if (x.name() == u"clrScheme") { in = tok == QXmlStreamReader::StartElement; if (!in) break; continue; }
+        if (!in || tok != QXmlStreamReader::StartElement) continue;
+        const QString name = x.name().toString();
+        while (x.readNextStartElement()) if (isColor(x.name())) out.insert(name, readColor(x, {})); else x.skipCurrentElement();
+    }
+    ThemeColors mapped = out;
+    for (const auto &[to, from] : {std::pair{"bg1", "lt1"}, {"tx1", "dk1"}, {"bg2", "lt2"}, {"tx2", "dk2"}}) mapped.insert(to, out.value(from));
+    for (QXmlStreamReader x(master); !x.atEnd();)
+        if (x.readNext() == QXmlStreamReader::StartElement && x.name() == u"clrMap")
+            for (const auto &a : x.attributes()) mapped.insert(a.name().toString(), out.value(a.value().toString()));
+    return mapped;
+}
+
+// The transition element that x is at as one of ours, {} if we have no equal (ECMA-376 part 1, 19.5; [MS-PPTX] 2.2 for the
+// newer ones). Leaves x at its end.
+QVariantMap readTransition(QXmlStreamReader &x)
+{
+    static const QHash<QString, const char *> same{{"cut", "cut"}, {"fade", "dissolve"}, {"push", "push"}, {"wipe", "wipe"}, {"cover", "moveIn"},
+        {"pull", "reveal"}, {"circle", "iris"}, {"flip", "flip"}, {"prism", "cube"}, {"doors", "doorway"}, {"ripple", "ripple"}};
+    static const QHash<QString, QString> dirs{{"", "left"}, {"l", "left"}, {"r", "right"}, {"u", "up"}, {"d", "down"}};   // the way it moves, as ours
+    double seconds = 0.5;
+    if (const auto spd = x.attributes().value("spd"); spd == u"slow") seconds = 1; else if (spd == u"med") seconds = 0.75;
+    for (const auto &a : x.attributes()) if (a.name() == u"dur") seconds = std::clamp(a.value().toDouble() / 1000, 0.0, 60.0);
+    QVariantMap out;
+    while (x.readNextStartElement()) {
+        const auto a = x.attributes();
+        const QString n = x.name().toString(), dir = a.value("dir").toString();
+        auto on = [&](const char *k) { return isTrue(a.value(QLatin1String(k))); };
+        const bool other = on("isContent") || on("isInverted");   // a prism turned into something else
+        if (out.isEmpty() && same.contains(n) && dirs.contains(dir) && !other) {
+            out = Transitions::make(n == u"fade" && on("thruBlk") ? QStringLiteral("fade") : QString(same[n]), seconds, dirs[dir]);
+        }
+        x.skipCurrentElement();
+    }
+    return out;
+}
+
+Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
 {
     static const QString relNs = QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships");
     struct Group { double sx = 1, sy = 1, dx = 0, dy = 0; QRectF outer, inner; };
@@ -439,19 +517,35 @@ Sheet readSheet(const QByteArray &xml)
     Shape s;
     QStringList paras;
     QString para;
-    bool inShape = false, inBackground = false, inRun = false, inLine = false, groupProps = false;
+    QColor styleFill, styleLine, styleText;
+    enum { None, Fill, Line, Font } ref = None;   // inside <p:style>
+    bool inShape = false, inBackground = false, inRun = false, inLine = false, inText = false, inStyle = false, groupProps = false;
     QXmlStreamReader x(xml);
     while (!x.atEnd()) {
         const auto tok = x.readNext();
         const auto n = x.name();
         if (tok == QXmlStreamReader::StartElement) {
             const auto a = x.attributes();
-            if (n == u"sp" || n == u"pic") { s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear(); }
+            if (n == u"sp" || n == u"pic") {
+                s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear();
+                styleFill = styleLine = styleText = QColor();   // {} would be Qt::color0
+            }
+            else if (n == u"effectLst" || n == u"effectDag" || n == u"scene3d" || n == u"sp3d" || n == u"extLst") x.skipCurrentElement();   // a shadow has colours too
+            else if (n == u"transition") { const QVariantMap t = readTransition(x); if (out.transition.isEmpty()) out.transition = t; }   // else its fallback
             else if (n == u"bg") inBackground = true;
             else if (n == u"grpSp") groups << groups.last();
             else if (n == u"grpSpPr") { groupProps = groups.size() > 1; groups.last().outer = groups.last().inner = {}; }
-            else if (n == u"ln") inLine = true;
+            else if (n == u"txBody") inText = true;
+            else if (n == u"style") inStyle = true;
+            else if (inStyle && (n == u"fillRef" || n == u"lnRef")) ref = a.value("idx") == u"0" ? None : n == u"lnRef" ? Line : Fill;
+            else if (inStyle && n == u"fontRef") ref = Font;
+            else if (n == u"ln") { inLine = true; if (inShape && !inText) s.lineWidth = a.value("w").toDouble(); }
+            else if (n == u"noFill" && inShape && !inText) (inLine ? s.noLine : s.noFill) = true;
             else if (n == u"ph") { s.holder = a.value("type").toString(); s.index = a.value("idx").toString(); }
+            else if (n == u"xfrm" && inShape) { s.rotation = a.value("rot").toDouble() / 60000; s.flipH = isTrue(a.value("flipH")); s.flipV = isTrue(a.value("flipV")); }
+            else if (n == u"prstGeom" && inShape) s.geometry = a.value("prst").toString();
+            else if (n == u"custGeom" && inShape) { s.geometry = QStringLiteral("custom"); x.skipCurrentElement(); }
+            else if (n == u"gd" && inShape && a.value("fmla").startsWith(u"val ")) s.adjust.insert(a.value("name").toString(), a.value("fmla").mid(4).toDouble());
             else if (n == u"off" || n == u"chOff") {
                 const QPointF p(a.value("x").toDouble(), a.value("y").toDouble());
                 if (inShape) s.box.moveTopLeft(p);
@@ -465,10 +559,14 @@ Sheet readSheet(const QByteArray &xml)
             else if (n == u"r") inRun = true;
             else if (n == u"rPr" && inRun) { if (s.size <= 0) { s.size = a.value("sz").toDouble() / 100; s.bold = a.value("b") == u"1"; } }
             else if (n == u"pPr" && s.align.isEmpty()) s.align = a.value("algn").toString();
-            else if (n == u"srgbClr") {
-                const QColor c = QColor::fromString("#" + a.value("val").toString().left(6));
-                if (inBackground) out.background = c;
-                else if (inRun && !inLine && !s.color.isValid()) s.color = c;
+            else if (isColor(n)) {
+                const bool plain = n == u"srgbClr";
+                const QColor c = readColor(x, theme);
+                auto first = [&c](QColor &to) { if (!to.isValid()) to = c; };   // of a gradient, its first colour
+                if (inBackground) { if (plain) out.background = c; }
+                else if (inText) { if (inRun && !inLine) first(s.color); }
+                else if (inStyle) { if (ref != None) first(ref == Fill ? styleFill : ref == Line ? styleLine : styleText); }
+                else if (inShape) first(inLine ? s.line : s.fill);
             }
             else if (n == u"t") para += x.readElementText();
             else if (n == u"br") para += '\n';
@@ -476,6 +574,8 @@ Sheet readSheet(const QByteArray &xml)
             if (n == u"r") inRun = false;
             else if (n == u"ln") inLine = false;
             else if (n == u"bg") inBackground = false;
+            else if (n == u"txBody") inText = false;
+            else if (n == u"style") { inStyle = false; ref = None; }
             else if (n == u"p" && x.namespaceUri().endsWith(u"drawingml/2006/main")) { paras << para; para.clear(); }
             else if (n == u"grpSpPr" && groupProps) {
                 groupProps = false;
@@ -491,6 +591,11 @@ Sheet readSheet(const QByteArray &xml)
             else if (n == u"sp" || n == u"pic") {
                 inShape = false;
                 s.text = paras.join('\n').trimmed();
+                if (!s.fill.isValid()) s.fill = styleFill;
+                if (!s.line.isValid()) s.line = styleLine;
+                if (!s.color.isValid()) s.color = styleText;
+                if (s.noFill) s.fill = QColor();
+                if (s.noLine) s.line = QColor();
                 const Group &g = groups.last();
                 if (s.box.isValid()) s.box = QRectF(g.dx + s.box.x() * g.sx, g.dy + s.box.y() * g.sy, s.box.width() * g.sx, s.box.height() * g.sy);
                 if (out.shapes.size() < kMaxShapes) out.shapes << s;
@@ -498,6 +603,34 @@ Sheet readSheet(const QByteArray &xml)
         }
     }
     return out;
+}
+
+// The closest of our shapes; false if there is none.
+bool setGeometry(const Shape &sh, rv::data::Graphics::Path::Shape *to)
+{
+    using S = rv::data::Graphics::Path::Shape;
+    static const QHash<QString, S::Type> names{{"", S::TYPE_RECTANGLE}, {"rect", S::TYPE_RECTANGLE}, {"flowChartProcess", S::TYPE_RECTANGLE}, {"bevel", S::TYPE_RECTANGLE},
+        {"plaque", S::TYPE_RECTANGLE}, {"snip1Rect", S::TYPE_RECTANGLE}, {"snip2SameRect", S::TYPE_RECTANGLE}, {"snip2DiagRect", S::TYPE_RECTANGLE},
+        {"roundRect", S::TYPE_ROUNDED_RECTANGLE}, {"flowChartAlternateProcess", S::TYPE_ROUNDED_RECTANGLE}, {"flowChartTerminator", S::TYPE_ROUNDED_RECTANGLE},
+        {"round1Rect", S::TYPE_ROUNDED_RECTANGLE}, {"round2SameRect", S::TYPE_ROUNDED_RECTANGLE}, {"round2DiagRect", S::TYPE_ROUNDED_RECTANGLE}, {"snipRoundRect", S::TYPE_ROUNDED_RECTANGLE},
+        {"ellipse", S::TYPE_ELLIPSE}, {"flowChartConnector", S::TYPE_ELLIPSE}, {"triangle", S::TYPE_ISOSCELES_TRIANGLE}, {"rtTriangle", S::TYPE_RIGHT_TRIANGLE},
+        {"diamond", S::TYPE_RHOMBUS}, {"flowChartDecision", S::TYPE_RHOMBUS}, {"rightArrow", S::TYPE_RIGHT_ARROW}, {"leftRightArrow", S::TYPE_DOUBLE_ARROW}};
+    static const QHash<QString, int> sides{{"pentagon", 5}, {"hexagon", 6}, {"heptagon", 7}, {"octagon", 8}, {"decagon", 10}, {"dodecagon", 12}};
+    static const QRegularExpression star("^star(\\d{1,2})$");
+    if (const auto m = star.match(sh.geometry); m.hasMatch()) {
+        to->set_type(S::TYPE_STAR);
+        to->mutable_star()->set_number_points(std::clamp(m.captured(1).toInt(), 3, 64));
+        to->mutable_star()->set_inner_radius(0.4);
+    } else if (const int n = sides.value(sh.geometry)) {
+        to->set_type(S::TYPE_POLYGON);
+        to->mutable_polygon()->set_number_sides(n);
+    } else if (names.contains(sh.geometry)) {
+        to->set_type(names[sh.geometry]);
+        // both count in halves of the shorter side; theirs goes to 50000
+        if (to->type() == S::TYPE_ROUNDED_RECTANGLE)
+            to->mutable_rounded_rectangle()->set_roundness(sh.geometry == u"flowChartTerminator" ? 1 : std::clamp(sh.adjust.value("adj", 16667) / 50000, 0.0, 1.0));
+    } else return false;
+    return true;
 }
 
 rv::data::Graphics::Element pictureElement(const QString &file, const QRectF &box, rv::data::Media::ScaleBehavior scale)
@@ -560,62 +693,109 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
 
     p = pro::newPresentation(name);
     QHash<QString, Sheet> sheets;
-    auto sheet = [&](const QString &part) { if (!sheets.contains(part)) sheets.insert(part, readSheet(parts.value(part))); return sheets.value(part); };
+    QHash<QString, ThemeColors> themes;   // by master
     for (const QString &part : std::as_const(order)) {
-        const Sheet s = sheet(part);
         // slide, its layout, the layout's master: places of the placeholders and the background come from the first that has them
+        QHash<QString, QString> types;
+        const auto rels = relations(parts, part, &types);
+        const QString notesPart = types.value("notesSlide");
         QStringList chain{part};
-        for (int i = 0; i < 3; ++i) { QString up; relations(parts, chain.last(), &up); if (up.isEmpty() || chain.contains(up)) break; chain << up; }
+        for (const char *up : {"slideLayout", "slideMaster"}) {
+            if (!types.contains(up)) break;
+            chain << types.value(up);
+            types.clear();
+            relations(parts, chain.last(), &types);
+        }
+        if (!themes.contains(chain.last())) themes.insert(chain.last(), themeColors(parts.value(types.value("theme")), parts.value(chain.last())));
+        auto sheet = [&](const QString &one) { if (!sheets.contains(one)) sheets.insert(one, readSheet(parts.value(one), themes[chain.last()])); return sheets.value(one); };
+        const Sheet s = sheet(part);
         QStringList loose;
-        QVector<Shape> texts, pictures;
+        QVector<Shape> shapes;
         for (Shape sh : s.shapes) {
-            if (sh.picture && !sh.embed.isEmpty()) { pictures << sh; continue; }
-            if (sh.text.isEmpty()) continue;
+            if (!sh.embed.isEmpty() && (sh.picture || sh.text.isEmpty())) { shapes << sh; continue; }
+            if (sh.text.isEmpty() && !sh.fill.isValid() && !sh.line.isValid()) continue;
             if (!sh.box.isValid() && !(sh.holder.isEmpty() && sh.index.isEmpty()))
                 for (int i = 1; i < chain.size() && !sh.box.isValid(); ++i)
                     for (const Shape &o : sheet(chain[i]).shapes)
                         if (o.box.isValid() && (sh.index.isEmpty() ? o.holder == sh.holder : o.index == sh.index || (!sh.holder.isEmpty() && o.holder == sh.holder))) { sh.box = o.box; if (sh.align.isEmpty()) sh.align = o.align; break; }
-            if (sh.box.isValid()) texts << sh; else loose << sh.text;
+            if (sh.box.isValid()) shapes << sh; else if (!sh.text.isEmpty()) loose << sh.text;
         }
         Cue *cue = p.mutable_cues(pro::addTextSlide(p, loose.join('\n')));
-        auto *base = pro::mutableSlideOf(cue)->mutable_base_slide();
+        auto *slide = pro::mutableSlideOf(cue);
+        auto *base = slide->mutable_base_slide();
         if (loose.isEmpty()) base->clear_elements();
+        if (!s.transition.isEmpty()) Transitions::fromMap(s.transition, slide->mutable_transition());
+        if (!notesPart.isEmpty()) {
+            QStringList notes;
+            for (const Shape &sh : readSheet(parts.value(notesPart)).shapes) if (sh.holder == u"body" && !sh.text.isEmpty()) notes << sh.text;   // not the page number or the date
+            if (!notes.isEmpty()) slide->mutable_notes()->set_rtf_data(pro::defaultTextElement(notes.join('\n')).text().rtf_data());
+        }
         google::protobuf::RepeatedPtrField<rv::data::Slide::Element> below;
         bool background = false;
+        QColor backgroundColor;
         for (const QString &c : std::as_const(chain)) {
             const Sheet b = sheet(c);
             const QString file = b.backgroundImage.isEmpty() ? QString() : image(relations(parts, c).value(b.backgroundImage));
             if (!file.isEmpty()) *below.Add()->mutable_element() = pictureElement(file, QRectF(0, 0, 1920, 1080), rv::data::Media::SCALE_BEHAVIOR_FILL);
-            else if (b.background.isValid()) { pro::setColor(base->mutable_background_color(), b.background); base->set_draws_background_color(true); }
+            else if (b.background.isValid()) { pro::setColor(base->mutable_background_color(), backgroundColor = b.background); base->set_draws_background_color(true); }
             else continue;
             background = true;
             break;
         }
-        const auto rels = relations(parts, part);
-        for (const Shape &sh : std::as_const(pictures))
-            if (const QString file = image(rels.value(sh.embed)); !file.isEmpty())
-                *below.Add()->mutable_element() = pictureElement(file, sh.box.isValid() ? place(sh.box) : QRectF(0, 0, 1920, 1080), rv::data::Media::SCALE_BEHAVIOR_STRETCH);
-        for (const Shape &sh : std::as_const(texts)) {
-            const QRectF r = place(sh.box);
-            auto e = pro::defaultTextElement(sh.text, r.width(), r.height());
-            e.mutable_bounds()->mutable_origin()->set_x(r.x()); e.mutable_bounds()->mutable_origin()->set_y(r.y());
-            e.mutable_bounds()->mutable_size()->set_width(r.width()); e.mutable_bounds()->mutable_size()->set_height(r.height());
-            QTextDocument doc;
-            rtf::setSlideMetrics(&doc);
-            rtf::toDocument(QByteArray::fromStdString(e.text().rtf_data()), &doc);
-            QTextCursor c(&doc);
-            c.select(QTextCursor::Document);
-            QTextCharFormat cf;
-            const bool title = sh.holder.contains("itle") && sh.holder != "subTitle";
-            cf.setFontPointSize((sh.size > 0 ? sh.size : title ? 44 : sh.holder.isEmpty() && sh.index.isEmpty() ? 18 : 28) * 12700 * k);
-            cf.setFontWeight(sh.bold ? QFont::Bold : QFont::Normal);
-            // without a known background the slide is black here: dark text would disappear
-            if (sh.color.isValid() && (background || sh.color.lightnessF() > 0.35)) cf.setForeground(sh.color);
-            c.mergeCharFormat(cf);
-            QTextBlockFormat bf;
-            bf.setAlignment(sh.align == "ctr" || (sh.align.isEmpty() && title) ? Qt::AlignHCenter : sh.align == "r" ? Qt::AlignRight : Qt::AlignLeft);
-            c.mergeBlockFormat(bf);
-            e.mutable_text()->set_rtf_data(rtf::fromDocument(&doc).toStdString());
+        QVector<std::pair<QRectF, QColor>> filled;   // the shapes so far, to see what a text stands on
+        for (const Shape &sh : std::as_const(shapes)) {
+            const QRectF r = sh.box.isValid() ? place(sh.box) : QRectF(0, 0, 1920, 1080);
+            rv::data::Graphics::Element e;
+            const bool picture = !sh.embed.isEmpty() && (sh.picture || sh.text.isEmpty());
+            if (picture) {
+                const QString file = image(rels.value(sh.embed));
+                if (file.isEmpty()) continue;
+                e = pictureElement(file, r, rv::data::Media::SCALE_BEHAVIOR_STRETCH);
+                setGeometry(sh, e.mutable_path()->mutable_shape());
+            } else {
+                e = pro::defaultTextElement(sh.text, r.width(), r.height());
+                e.mutable_bounds()->mutable_origin()->set_x(r.x()); e.mutable_bounds()->mutable_origin()->set_y(r.y());
+                e.mutable_bounds()->mutable_size()->set_width(r.width()); e.mutable_bounds()->mutable_size()->set_height(r.height());
+                if (setGeometry(sh, e.mutable_path()->mutable_shape())) {
+                    if (sh.fill.isValid()) {
+                        e.mutable_fill()->set_enable(true);
+                        pro::setColor(e.mutable_fill()->mutable_color(), sh.fill);
+                        if (sh.fill.alphaF() > 0.5) filled.append({r, sh.fill});
+                    }
+                    if (sh.line.isValid()) {
+                        e.mutable_stroke()->set_enable(true);
+                        e.mutable_stroke()->set_width((sh.lineWidth > 0 ? sh.lineWidth : 12700) * k);
+                        pro::setColor(e.mutable_stroke()->mutable_color(), sh.line);
+                    }
+                } else if (sh.text.isEmpty()) continue;
+            }
+            e.set_rotation(sh.rotation);
+            if (sh.flipH || sh.flipV) e.set_flipmode(sh.flipH && sh.flipV ? rv::data::Graphics::Element::FLIP_MODE_BOTH : sh.flipH ? rv::data::Graphics::Element::FLIP_MODE_HORIZONTAL : rv::data::Graphics::Element::FLIP_MODE_VERTICAL);
+            if (!picture && sh.text.isEmpty()) {
+                e.clear_text();
+                e.set_name("Shape");
+            } else if (!picture) {
+                e.clear_flipmode();   // PowerPoint does not mirror letters
+                QColor under = backgroundColor;
+                for (const auto &[box, fill] : std::as_const(filled)) if (box.contains(r.center())) under = fill;
+                QTextDocument doc;
+                rtf::setSlideMetrics(&doc);
+                rtf::toDocument(QByteArray::fromStdString(e.text().rtf_data()), &doc);
+                QTextCursor c(&doc);
+                c.select(QTextCursor::Document);
+                QTextCharFormat cf;
+                const bool title = sh.holder.contains("itle") && sh.holder != "subTitle";
+                cf.setFontPointSize((sh.size > 0 ? sh.size : title ? 44 : sh.holder.isEmpty() && sh.index.isEmpty() ? 18 : 28) * 12700 * k);
+                cf.setFontWeight(sh.bold ? QFont::Bold : QFont::Normal);
+                // without a known background the slide is black here: dark text would disappear
+                if (sh.color.isValid() && (background || under.isValid() || sh.color.lightnessF() > 0.35)) cf.setForeground(sh.color);
+                else if (under.isValid() && under.lightnessF() > 0.6) cf.setForeground(QColor(Qt::black));   // and white text on a light shape
+                c.mergeCharFormat(cf);
+                QTextBlockFormat bf;
+                bf.setAlignment(sh.align == "ctr" || (sh.align.isEmpty() && title) ? Qt::AlignHCenter : sh.align == "r" ? Qt::AlignRight : Qt::AlignLeft);
+                c.mergeBlockFormat(bf);
+                e.mutable_text()->set_rtf_data(rtf::fromDocument(&doc).toStdString());
+            }
             *below.Add()->mutable_element() = e;
         }
         for (const auto &e : base->elements()) *below.Add() = e;
