@@ -112,6 +112,8 @@ public:
     Q_INVOKABLE void open(const QString &fileOrUrl);      // lists the workspaces there and reads the active one
     Q_INVOKABLE void choose(const QString &workspace);    // one of workspaces
     Q_INVOKABLE void start(const QStringList &what);
+    // File ▸ Import ▸ ProPresenter 6 has the same window and worker, without the step of choosing. See imp::importPro6.
+    Q_INVOKABLE void importPro6(const QString &fileOrUrl);
     Q_INVOKABLE void cancel() { m_cancel = true; }
     Q_INVOKABLE void close();                             // forgets the workspace and its temporary copy
 
@@ -125,6 +127,7 @@ private:
     void read(const QString &path, bool list);
     void set(const QString &state, const QString &error = {});
     void finish(const pp22::Result &r);
+    pp22::Progress reporter();   // for the worker: tells the window, not too often
     QString m_state, m_error, m_summary, m_doing;
     QVariantList m_workspaces;
     std::shared_ptr<pp22::Source> m_source;

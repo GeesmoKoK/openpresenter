@@ -79,8 +79,8 @@ Item {
         id: importDialog
         title: qsTr("Import")
         fileMode: FileDialog.OpenFiles
-        nameFilters: [qsTr("All supported files (*.pro *.pro6 *.probundle *.proPlaylist *.proplaylist *.pptx *.txt)"),
-                      qsTr("Presentations (*.pro *.pro6)"), qsTr("Bundles (*.probundle)"), qsTr("Playlists (*.proPlaylist *.proplaylist)"),
+        nameFilters: [qsTr("All supported files (*.pro *.pro6 *.probundle *.proPlaylist *.proplaylist *.pro6pl *.pro6plx *.pptx *.txt)"),
+                      qsTr("Presentations (*.pro *.pro6)"), qsTr("Bundles (*.probundle)"), qsTr("Playlists (*.proPlaylist *.proplaylist *.pro6pl *.pro6plx)"),
                       qsTr("PowerPoint (*.pptx)"), qsTr("Text / lyrics (*.txt)"), qsTr("All files (*)")]
         onAccepted: root.finish(LibraryOps.importFiles(selectedFiles.map(String), root.addToPlaylist))
     }

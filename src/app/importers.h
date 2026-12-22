@@ -4,6 +4,7 @@
 #include <QUrl>
 #include <QQmlEngine>
 #include <QVariantList>
+#include <atomic>
 #include <functional>
 #include "prodoc.h"
 #include "playlist.pb.h"
@@ -48,6 +49,19 @@ QByteArray exportPlaylist(const rv::data::Playlist &pl, const QStringList &libra
 // with document paths pointing at the written files.
 bool importPlaylist(const QByteArray &zipData, const QString &libraryDir, const QString &mediaDir,
                     QList<rv::data::Playlist> &out, QStringList *written = nullptr);
+
+// ProPresenter 6: a folder with .pro6 documents and .pro6pl playlists, one playlist, or a .pro6plx archive of both and
+// media. Writes the documents into libraryDir and the media that they use and that came with them into mediaDir, never over
+// a file. A playlist on its own brings the documents next to it that the library does not have. For any thread.
+struct Pro6Import {
+    QStringList written, skipped, missing;   // documents; what was left out, with the reason; media not found
+    int media = 0;                           // files copied
+    bool cancelled = false;
+    QString error;                           // nothing was imported
+    rv::data::PlaylistDocument playlists;    // linked to the documents; for pp22::add()
+};
+Pro6Import importPro6(const QString &path, const QString &libraryDir, const QString &mediaDir, const std::atomic_bool &cancel,
+                      const std::function<void(double, const QString &)> &progress = {});
 
 void renew(rv::data::Playlist &pl);   // new ids for a copy of a playlist: itself, its items and what is in it
 QString uniqueFile(const QString &dir, const QString &base, const QString &suffix);

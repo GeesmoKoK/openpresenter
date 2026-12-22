@@ -30,7 +30,7 @@ not understand are kept as they are.
 - **Media:** videos, images and audio with in and out points, speed, fades, effects and playback markers
 - **Live control:** timers, messages, props, macros, clear groups, a calendar, and a timeline that replays a show
 - **Screens:** several audience screens with their own looks and masks, edge blending, and an editor for stage layouts
-- **Import:** ProPresenter 6 and 7, PowerPoint (`.pptx`), plain text, and bundles with their media. ProPresenter 22 workspaces
+- **Import:** ProPresenter 6 (also a whole library with its playlists) and 7, PowerPoint (`.pptx`), plain text, and bundles with their media. ProPresenter 22 workspaces
   (File ▸ Import), read only: made from public notes about the format and tested only with synthetic workspaces, never
   yet with a real one. Please report how it goes with yours
 - **Remote control:** a web page and an HTTP API, [off by default](docs/API.md)

@@ -367,6 +367,140 @@ private slots:
         QCOMPARE(transition(4)["type"].toString() + transition(4)["direction"].toString(), QString("wipeleft"));
     }
 
+    // as python-propresenter writes them (see docs/GAPS.md); no real one was at hand
+    static QByteArray pro6Playlist(const QByteArray &nodes)
+    {
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?><RVPlaylistDocument versionNumber=\"600\" os=\"1\" buildNumber=\"6016\">"
+               "<RVPlaylistNode displayName=\"root\" UUID=\"00000000-0000-4000-8000-000000000001\" smartDirectoryURL=\"\" type=\"0\" rvXMLIvarName=\"rootNode\">"
+               "<array rvXMLIvarName=\"children\">" + nodes + "</array><array rvXMLIvarName=\"events\"><RVDocumentCue displayName=\"No\" filePath=\"No.pro6\"/></array></RVPlaylistNode>"
+               "<array rvXMLIvarName=\"deletions\"/></RVPlaylistDocument>";
+    }
+    static QByteArray pro6Node(int type, const QByteArray &name, const QByteArray &children)
+    {
+        return "<RVPlaylistNode displayName=\"" + name + "\" UUID=\"\" type=\"" + QByteArray::number(type) + "\"><array rvXMLIvarName=\"children\">" + children + "</array><array rvXMLIvarName=\"events\"/></RVPlaylistNode>";
+    }
+    static QByteArray pro6Song(const QByteArray &path, const QByteArray &arrangement = {})
+    {
+        return "<RVDocumentCue UUID=\"\" displayName=\"" + path.mid(path.lastIndexOf("%2F") + 3) + "\" filePath=\"" + path + "\" selectedArrangementID=\"" + arrangement + "\"/>";
+    }
+    static bool put(const QString &path, const QByteArray &data)
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+    }
+
+    void pro6FolderWithPlaylists()
+    {
+        QTemporaryDir tmp;
+        const QString from = tmp.filePath("Repo"), lib = tmp.filePath("root/Libraries/Default"), media = tmp.filePath("root/Media/Imported");
+        const std::atomic_bool never = false;
+        QVERIFY(QFile::exists(FIXTURES "/pro6/v6 - Amazing Grace.pro6"));
+        const QByteArray grace = readAll(FIXTURES "/pro6/v6 - Amazing Grace.pro6");
+        const QByteArray picture = "<RVPresentationDocument width=\"1920\" height=\"1080\"><array><RVSlideGrouping name=\"A\" uuid=\"\"><array><RVDisplaySlide UUID=\"\"><array>"
+                                   "<RVImageElement UUID=\"\" source=\"C%3A%5CUsers%5Cme%5CPictures%5Csky.png\"/></array></RVDisplaySlide></array></RVSlideGrouping></array></RVPresentationDocument>";
+        // two songs with the same name in two libraries: the path in the playlist tells which
+        QVERIFY(put(from + "/__Documents/Default/Amazing Grace.pro6", grace) && put(from + "/__Documents/Other/Amazing Grace.pro6", picture));
+        QVERIFY(put(from + "/__Documents/Default/Broken.pro6", "<html/>") && put(from + "/__Media/sky.png", "PNG") && put(from + "/__Media/unused.png", "PNG"));
+        QVERIFY(put(lib + "/Amazing Grace.pro", "mine"));
+        const QByteArray arrangement = "a9e45f4a-0953-47fe-b985-30d2a6cbdc0f";
+        QVERIFY(put(from + "/__Playlist_Data/Default.pro6pl", pro6Playlist(
+            pro6Node(2, "2026", pro6Node(3, "Sunday",
+                "<RVHeaderCue UUID=\"\" displayName=\"Welcome\" color=\"1 0 0 1\"/>"
+                + pro6Song("%2FUsers%2Fme%2FDocuments%2FOther%2FAmazing%20Grace.pro6")
+                + pro6Song("C%3A%5CSongs%5CDefault%5CAmazing%20Grace.pro6", arrangement)
+                + pro6Song("%2FUsers%2Fme%2FGone.pro6")
+                + "<RVMediaCue UUID=\"\" displayName=\"Sky\"><RVImageElement rvXMLIvarName=\"element\" source=\"%2FVolumes%2Fx%2Fsky.png\"/></RVMediaCue>"
+                  "<RVMediaCue UUID=\"\" displayName=\"Key\"><RVImageElement rvXMLIvarName=\"element\" source=\"%2Fetc%2Fpasswd\"/></RVMediaCue>")
+                + pro6Node(2, "Empty", {})) + pro6Node(3, "Loose", {}))));
+        const auto r = imp::importPro6(from, lib, media, never);
+        QVERIFY2(r.error.isEmpty(), qPrintable(r.error));
+        QCOMPARE(r.written.size(), 2);
+        QCOMPARE(readAll(lib + "/Amazing Grace.pro"), QByteArray("mine"));
+        QCOMPARE(r.media, 1);
+        QVERIFY(QFileInfo::exists(media + "/sky.png") && !QFileInfo::exists(media + "/unused.png"));
+        QVERIFY(r.skipped.filter("Broken.pro6").size() == 1 && r.skipped.filter("Gone.pro6").size() == 1);
+
+        const auto &root = r.playlists.root_node().playlists();
+        QCOMPARE(root.playlists_size(), 2);
+        const auto &year = root.playlists(0);
+        QCOMPARE(QString::fromStdString(year.name()), QString("2026"));
+        QCOMPARE(year.type(), rv::data::Playlist::TYPE_GROUP);
+        QCOMPARE(year.playlists().playlists_size(), 2);
+        QCOMPARE(year.playlists().playlists(1).type(), rv::data::Playlist::TYPE_GROUP);   // an empty folder stays one
+        QCOMPARE(root.playlists(1).type(), rv::data::Playlist::TYPE_PLAYLIST);
+        const auto &sunday = year.playlists().playlists(0);
+        QCOMPARE(sunday.type(), rv::data::Playlist::TYPE_PLAYLIST);
+        QStringList names;
+        for (const auto &it : sunday.items().items()) names << QString::fromStdString(it.name());
+        QCOMPARE(names.size(), 5);
+        QCOMPARE(names.first() + names.last(), QString("WelcomeSky"));
+        QCOMPARE(names[3], QString("Gone"));
+        QCOMPARE(pro::color(sunday.items().items(0).header().color()), QColor(255, 0, 0));
+        auto cues = [&](int i) { rv::data::Presentation p; return pro::loadPresentation(pro::resolveUrl(sunday.items().items(i).presentation().document_path()), p) ? p.cues_size() : -1; };
+        QCOMPARE(cues(1), 1);   // of Other
+        QCOMPARE(cues(2), 9);   // of Default
+        QCOMPARE(pro::uuid(sunday.items().items(2).presentation().arrangement()), QString(arrangement).toUpper());
+        QCOMPARE(QString::fromStdString(sunday.items().items(2).presentation().arrangement_name()), QString("Worship"));
+        QCOMPARE(QFileInfo(pro::resolveUrl(sunday.items().items(4).cue().actions(0).media().element().url())).canonicalFilePath(), QFileInfo(media + "/sky.png").canonicalFilePath());
+
+        // cancelled: no playlists; nothing there: an error
+        const std::atomic_bool stop = true;
+        const auto c = imp::importPro6(from, lib, media, stop);
+        QVERIFY(c.cancelled && c.written.isEmpty() && !c.playlists.root_node().playlists().playlists_size());
+        QVERIFY(!imp::importPro6(media, lib, media, never).error.isEmpty());
+        QVERIFY(!imp::importPro6(from + "/none.pro6pl", lib, media, never).error.isEmpty());
+
+        // hostile nesting is cut, not followed
+        QByteArray deep;
+        for (int i = 0; i < 20000; ++i) deep += "<RVPlaylistNode type=\"0\"><array rvXMLIvarName=\"children\">";
+        for (int i = 0; i < 20000; ++i) deep += "</array></RVPlaylistNode>";
+        QVERIFY(put(tmp.filePath("deep.pro6pl"), pro6Playlist(deep)));
+        const auto d = imp::importPro6(tmp.filePath("deep.pro6pl"), lib, media, never);
+        rv::data::PlaylistDocument back;
+        QVERIFY(back.ParseFromString(d.playlists.SerializeAsString()));
+    }
+
+    void pro6PlaylistFiles()
+    {
+        auto *app = AppController::instance();
+        QTemporaryDir tmp;
+        const QByteArray grace = readAll(FIXTURES "/pro6/v6 - Amazing Grace.pro6");
+        LibraryOps ops;
+        const int had = int(app->playlists().size());
+        // an archive: folder/data.pro6pl, documents, media
+        const QByteArray list = pro6Playlist(pro6Node(3, "Easter", pro6Song("~/Documents/ProPresenter6/Easter Song.pro6") + pro6Song("%2FUsers%2Fme%2FSecond.pro6")));
+        QVERIFY(put(tmp.filePath("Easter.pro6plx"), zip::write({{"Easter/Second.pro6", grace}, {"Easter/data.pro6pl", list}, {"Easter/Easter Song.pro6", grace},
+                                                                {"../../escaped.pro6", grace}}, true)));
+        const QStringList made = ops.importFiles(QVariantList{QVariant(tmp.filePath("Easter.pro6plx"))});
+        QCOMPARE(made.size(), 2);
+        QVERIFY(!QFileInfo::exists(tmp.filePath("../escaped.pro6")));
+        QCOMPARE(app->playlists().size(), had + 1);
+        const QVariantMap easter = app->playlists().last().toMap();
+        QCOMPARE(easter["name"].toString(), QString("Easter"));
+        const QVariantList items = app->itemsOf(easter["uuid"].toString());
+        QCOMPARE(items.size(), 2);
+        QCOMPARE(QFileInfo(items[0].toMap()["path"].toString()).fileName(), QString("Easter Song.pro"));
+        QCOMPARE(QFileInfo(items[1].toMap()["path"].toString()).fileName(), QString("Second.pro"));
+
+        // a playlist alone: what the library has is linked, what is next to the file comes along, nothing else is read
+        QVERIFY(put(tmp.filePath("lone/Next.pro6pl"), pro6Playlist(pro6Node(3, "Next", pro6Song("%2Fx%2FSecond.pro6") + pro6Song("%2Fx%2FBeside.pro6")
+                                                                    + pro6Song(QUrl::toPercentEncoding(tmp.filePath("far/Far.pro6")))))));
+        QVERIFY(put(tmp.filePath("lone/Beside.pro6"), grace) && put(tmp.filePath("lone/Not Named.pro6"), grace) && put(tmp.filePath("lone/Second.pro6"), grace) && put(tmp.filePath("far/Far.pro6"), grace));
+        const QStringList more = ops.importFiles(QVariantList{QVariant(tmp.filePath("lone/Next.pro6pl"))});
+        QCOMPARE(more.size(), 1);
+        const QVariantList next = app->itemsOf(app->playlists().last().toMap()["uuid"].toString());
+        QCOMPARE(next.size(), 3);
+        QCOMPARE(next[0].toMap()["path"].toString(), items[1].toMap()["path"].toString());
+        QCOMPARE(next[1].toMap()["path"].toString(), more.first());
+        QVERIFY(next[2].toMap()["missing"].toBool());
+
+        QSignalSpy failed(&ops, &LibraryOps::importFailed);
+        QVERIFY(put(tmp.filePath("bad.pro6plx"), "PK nonsense") && put(tmp.filePath("bad.pro6pl"), "<!DOCTYPE a [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><a>&e;</a>"));
+        QVERIFY(ops.importFiles({tmp.filePath("bad.pro6plx"), tmp.filePath("bad.pro6pl")}).isEmpty());
+        QCOMPARE(failed.value(0).value(0).toStringList().size(), 2);
+    }
+
     void bundleRoundTrip()
     {
         QTemporaryDir tmp;

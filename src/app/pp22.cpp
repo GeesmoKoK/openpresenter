@@ -955,12 +955,41 @@ void Pp22::start(const QStringList &what)
     emit progressChanged();
     set("importing");
     run([this, source = m_source, root = AppController::instance()->proRoot(), what] {
-        QElapsedTimer last;
-        const auto r = pp22::import(*source, root, QSet<QString>(what.begin(), what.end()), m_cancel, [&](double p, const QString &text) {
-            if (last.isValid() && last.elapsed() < 60) return;
-            last.start();
-            QMetaObject::invokeMethod(this, [this, p, text] { m_progress = p; m_doing = text; emit progressChanged(); });
-        });
+        const auto r = pp22::import(*source, root, QSet<QString>(what.begin(), what.end()), m_cancel, reporter());
+        QMetaObject::invokeMethod(this, [this, r] { finish(r); });
+    });
+}
+
+pp22::Progress Pp22::reporter()
+{
+    return [this, last = QElapsedTimer()](double p, const QString &text) mutable {
+        if (last.isValid() && last.elapsed() < 60) return;
+        last.start();
+        QMetaObject::invokeMethod(this, [this, p, text] { m_progress = p; m_doing = text; emit progressChanged(); });
+    };
+}
+
+void Pp22::importPro6(const QString &fileOrUrl)
+{
+    if (m_state == "reading" || m_state == "importing") return;
+    m_source.reset();
+    m_workspaces.clear();
+    m_close = false;
+    m_progress = 0;
+    m_doing.clear();
+    emit progressChanged();
+    set("importing");
+    auto *app = AppController::instance();
+    run([this, path = AppController::toLocalFile(fileOrUrl), library = app->libraryDir(), media = QDir(app->proRoot()).filePath("Media/Imported/ProPresenter 6")] {
+        const auto got = imp::importPro6(path, library, media, m_cancel, reporter());
+        pp22::Result r;
+        r.presentations = int(got.written.size());
+        r.media = got.media;
+        r.skipped = got.skipped;
+        r.missing = got.missing;
+        r.cancelled = got.cancelled;
+        r.error = got.error;
+        r.docs.library = got.playlists;
         QMetaObject::invokeMethod(this, [this, r] { finish(r); });
     });
 }

@@ -33,7 +33,7 @@ static const Media::DrawingProperties &drawing(const Media &m)
     return m.has_video() ? m.video().drawing() : m.has_live_video() ? m.live_video().drawing() : m.image().drawing();
 }
 
-Action make(const QString &file, bool foreground)
+Action plain(const QString &file, bool foreground)
 {
     Action a;
     pro::newUuid(a.mutable_uuid());
@@ -59,6 +59,12 @@ Action make(const QString &file, bool foreground)
         m->mutable_image();
         *el->mutable_image()->mutable_file()->mutable_local_url() = el->url();
     }
+    return a;
+}
+
+Action make(const QString &file, bool foreground)
+{
+    Action a = plain(file, foreground);
     const QString s = Screens::instance()->mediaScaling(file); // default scaling (Settings) or an older per-file choice
     set(&a, "scaling", s == "blur" ? QString("fit") : s);
     if (s == "blur") set(&a, "blur", true);

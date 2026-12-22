@@ -575,6 +575,46 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(win));
     }
 
+    void pro6ImportWindow()
+    {
+        const QString from = tmp->filePath("Six");
+        QVERIFY(QDir().mkpath(from) && QFile::copy(FIXTURES "/pro6/v6 - Amazing Grace.pro6", from + "/Six Song.pro6"));
+        QFile list(from + "/Default.pro6pl");
+        QVERIFY(list.open(QIODevice::WriteOnly));
+        list.write("<RVPlaylistDocument versionNumber=\"600\"><RVPlaylistNode displayName=\"root\" type=\"0\" rvXMLIvarName=\"rootNode\"><array rvXMLIvarName=\"children\">"
+                   "<RVPlaylistNode displayName=\"Six Sunday\" type=\"3\"><array rvXMLIvarName=\"children\"><RVHeaderCue displayName=\"Start\" color=\"0 0 1 1\"/>"
+                   "<RVDocumentCue displayName=\"Six Song\" filePath=\"%2FUsers%2Fme%2FDocuments%2FProPresenter6%2FSix%20Song.pro6\"/></array></RVPlaylistNode></array></RVPlaylistNode></RVPlaylistDocument>");
+        list.close();
+        QVERIFY(js("(() => { const c = menuBar.commands.find(c => c.id === 'File/Import/ProPresenter 6…'); if (!c) return false; c.action.trigger(); return true })()").toBool());
+        auto *w = win->findChild<QQuickWindow *>("workspaceImport");
+        QVERIFY(w && QTest::qWaitForWindowActive(w));
+        QVERIFY(w->title().contains("ProPresenter 6"));
+        QTRY_VERIFY(w->findChild<QQuickItem *>("wsTitle")->width() > 0);   // laid out
+        shot(w, "pro6");
+        const int had = int(app->playlists().size());
+        js(QString("Pp22.importPro6('%1')").arg(from));   // what the folder dialog does
+        QTRY_COMPARE(js("Pp22.state").toString(), QString("done"));
+        QTRY_VERIFY(w->findChild<QQuickItem *>("wsSummary")->isVisible());
+        QVERIFY(w->findChild<QQuickItem *>("wsSummary")->property("text").toString().contains("Presentations: 1"));
+        shot(w, "pro6-done");
+        QCOMPARE(app->playlists().size(), had + 1);
+        const QVariantMap sunday = app->playlists().last().toMap();
+        QCOMPARE(sunday["name"].toString(), QString("Six Sunday"));
+        const QVariantList items = app->itemsOf(sunday["uuid"].toString());
+        QCOMPARE(items.size(), 2);
+        QCOMPARE(items[0].toMap()["kind"].toString(), QString("header"));
+        QCOMPARE(items[1].toMap()["path"].toString(), lib("Six Song"));
+        auto *close = w->findChild<QQuickItem *>("wsClose");
+        QTest::mouseClick(w, Qt::LeftButton, {}, close->mapToScene(QPointF(close->width() / 2, close->height() / 2)).toPoint());
+        QTRY_VERIFY(!w->isVisible());
+        QCOMPARE(js("Pp22.state").toString(), QString());
+        app->deletePlaylist(sunday["uuid"].toString());   // the other tests count what is there
+        QVERIFY(QFile::remove(lib("Six Song")));
+        app->refreshLibrary();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
     void workspaceImportWindow()
     {
         if (!js("Pp22.available").toBool()) QSKIP("built without the reader");

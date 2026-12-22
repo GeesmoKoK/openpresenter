@@ -50,6 +50,12 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Import: pptx speaker notes, filled or outlined shapes in their order, slide transitions (test_library, and one file saved by LibreOffice; none from PowerPoint). Shapes that come near only: snipped, bevelled and plaque rectangles (rectangle), other rounded ones (rounded rectangle), stars and arrows (our proportions). Gradients and patterns keep their first colour. Transitions: cut, fade, fade through black, push, wipe, cover, uncover, circle, flip, cube, doors, ripple; for another one its fallback in the file, else the global transition
 - [ ] Import: pptx connectors and lines, freeforms and the other preset shapes, shapes of layouts and masters, tables, charts, animations (builds), rotation of groups
 - [x] Import of ProPresenter 22 workspaces (SQLite + Loro): presentations, themes, playlists, media, groups, labels, macros, props, timers, messages, stage layouts, clear groups. Written from public notes (Presenter Garage) and checked only with a synthetic workspace made with the same Loro library (tests/test_pp22.cpp, e2e). Assumed, not documented: props nest in their collections as macros do. Not imported: screens, looks, masks, key mappings, calendar, test patterns, Bibles and other settings
+- [x] Import from ProPresenter 6 (File ▸ Import ▸ ProPresenter 6…, or a .pro6pl/.pro6plx with Import ▸ File…): documents, playlists with folders, headers, order and arrangements, media of the playlists, media files that came along. **No real playlist was available**: checked only with files that the tests write (test_library, e2e)
+  - The format is not published. It was learnt from code: python-propresenter by featherbear (MIT, `pro6pl.py`: elements, attributes, node types 0 root, 2 folder, 3 playlist, percent-encoded paths), pp6create by alexw8888 (`generate_pp6_playlist.py`: the .pro6plx is a zip of a folder with data.pro6pl, documents and media; paths not encoded), reflectworship by citychurchbris (reads `Default.pro6pl`, type 3, `array/RVDocumentCue`), propresenter-local-sync-tool by featherbear (folders `PlaylistData`, `__Documents`, `__Playlist_Data`, `__Media`)
+  - Assumed: a header's colour is "r g b a" as elsewhere in the .pro6 files (python-propresenter writes HSL there); a node of another type is a folder if it has nodes in it; media items play as backgrounds with our defaults (their `behavior` is not understood); several .pro6pl files become a folder each
+  - All documents go into the open library, also those of several ProPresenter 6 libraries. A playlist on its own links what the library has by name, then brings the documents next to it; the paths in it are never opened
+  - `Props.pro6`, `Mask.pro6`, `Media.pro6pl` and `Audio.pro6pl` next to a `Preferences` folder are left out
+- [ ] ProPresenter 6: groups and labels (only the name of their file is public, `LabelsPreferences.pro6pref`, not what is in it), stage layouts, props, timers of headers, following a folder, templates, settings; .pro5pl playlists
 - [ ] Writing ProPresenter 22 workspaces
 - [x] Reflow keeps slides without text (a line "---")
 - [x] Print (PDF, printed from the system viewer), Clean Up Media (lists, asks, moves to trash), collapsed sidebar, menu items without action; Copy/Paste Text Style, Paste and Match Style
@@ -58,6 +64,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] End-to-end tests driving the real app on the fixtures (tests/test_e2e.cpp, ctest "e2e")
 
 ## Never verified
+- A real ProPresenter 6 playlist (.pro6pl, .pro6plx) or library folder
 - A real ProPresenter 22 workspace (none was available), from Windows or macOS; its import on Windows
 - Files written by OpenPresenter opened in real ProPresenter
 - Fullscreen outputs on real displays, moving transitions, audible sound

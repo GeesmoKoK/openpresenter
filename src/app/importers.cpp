@@ -3,17 +3,22 @@
 #include "appcontroller.h"
 #include "docstore.h"
 #include "keymap.h"
+#include "mediacue.h"
+#include "mediaplaylists.h"
+#include "pp22.h"
 #include "rtf.h"
 #include "settings.h"
 #include "transitions.h"
 #include "zip.h"
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFont>
 #include <QRectF>
 #include <QTextCursor>
 #include <QTextBlockFormat>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -1027,6 +1032,326 @@ bool importPlaylist(const QByteArray &data, const QString &libraryDir, const QSt
     return true;
 }
 
+// ---------------------------------------------------------------- ProPresenter 6 library and playlists
+
+// The playlist format is not published. Names and values are those of python-propresenter (MIT), see docs/GAPS.md.
+namespace {
+constexpr qint64 kMaxPro6 = 64 << 20;   // of one document or playlist file
+constexpr int kMaxNesting = 64;         // a folder and its list of children count as two; protobuf allows 100
+
+QString tr6(const char *s) { return LibraryOps::tr(s); }
+QString fold(const QString &s) { return s.normalized(QString::NormalizationForm_C).toLower(); }
+bool isPro6(const QString &f) { return f.endsWith(".pro6", Qt::CaseInsensitive); }
+
+QByteArray readSmall(const QString &file)
+{
+    QFile f(file);
+    return f.size() <= kMaxPro6 && f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+// Files by name. Of several with the same one, the one whose folders agree most with the path that is looked for.
+class Files {
+public:
+    void add(const QString &file, const QString &to) { m_all[key(file)].append({fold(file), to}); }
+    QString find(QString path) const
+    {
+        path = fold(path.replace('\\', '/'));
+        QString best;
+        int most = -1;
+        for (const auto &[file, to] : m_all.value(key(path))) {
+            const auto a = file.split('/'), b = path.split('/');
+            int same = 0;
+            while (same + 1 < a.size() && same + 1 < b.size() && a[a.size() - 2 - same] == b[b.size() - 2 - same]) ++same;
+            if (same > most) { most = same; best = to; }
+        }
+        return best;
+    }
+private:
+    static QString key(const QString &path) { return fold(path.section('/', -1)); }
+    QHash<QString, QList<QPair<QString, QString>>> m_all;
+};
+
+// Reads one .pro6pl. The links of its items are the paths as the file has them.
+class Pro6Playlists {
+public:
+    int smart = 0;   // that follow a folder
+    bool read(const QByteArray &xml, const QString &name, rv::data::Playlist::PlaylistArray *to)
+    {
+        QXmlStreamReader x(xml);
+        if (!x.readNextStartElement() || x.name() != u"RVPlaylistDocument") return false;
+        rv::data::Playlist root;
+        root.set_name(name.toStdString());
+        content(x, root, 0);
+        if (x.hasError()) return false;
+        if (root.has_playlists()) to->mutable_playlists()->MergeFrom(root.playlists().playlists());
+        else if (root.items().items_size()) *to->add_playlists() = root;
+        return true;
+    }
+private:
+    QSet<QString> m_ids;
+    void id(rv::data::UUID *u, const QString &s)
+    {
+        const QUuid given(s);
+        const QString own = given.toString(QUuid::WithoutBraces).toUpper();
+        if (given.isNull() || m_ids.contains(own)) return pro::newUuid(u);
+        m_ids << own;
+        u->set_string(own.toStdString());
+    }
+    // what is in a node, wherever it is; x is at the node's start and is left at its end
+    void content(QXmlStreamReader &x, rv::data::Playlist &out, int depth)
+    {
+        rv::data::Playlist::PlaylistArray nodes;
+        rv::data::Playlist::PlaylistItems items;
+        fill(x, nodes, items, depth);
+        if (nodes.playlists_size() && items.items_size()) {   // ours has one or the other
+            rv::data::Playlist own;
+            pro::newUuid(own.mutable_uuid());
+            own.set_name(out.name());
+            own.set_type(rv::data::Playlist::TYPE_PLAYLIST);
+            own.mutable_items()->Swap(&items);
+            *nodes.add_playlists() = own;
+        }
+        const bool folder = nodes.playlists_size() || (out.type() == rv::data::Playlist::TYPE_GROUP && !items.items_size());
+        out.set_type(folder ? rv::data::Playlist::TYPE_GROUP : rv::data::Playlist::TYPE_PLAYLIST);
+        if (!out.has_uuid()) pro::newUuid(out.mutable_uuid());
+        if (folder) { out.set_expanded(true); out.mutable_playlists()->Swap(&nodes); }
+        else out.mutable_items()->Swap(&items);
+    }
+    void fill(QXmlStreamReader &x, rv::data::Playlist::PlaylistArray &nodes, rv::data::Playlist::PlaylistItems &items, int depth)
+    {
+        while (x.readNextStartElement()) {
+            const auto a = x.attributes();
+            const QString n = x.name().toString(), name = a.value("displayName").toString().trimmed();
+            if (depth >= kMaxNesting) x.skipCurrentElement();
+            else if ((n == u"array" && a.value("rvXMLIvarName") == u"children")
+                     || (n == u"RVPlaylistNode" && depth == 0 && a.value("type") == u"0")) fill(x, nodes, items, depth + 1);   // type 0: the root, a folder nobody sees
+            else if (n == u"RVPlaylistNode") {
+                auto *p = nodes.add_playlists();
+                id(p->mutable_uuid(), a.value("UUID").toString());
+                p->set_name(name.toStdString());
+                if (a.value("type") == u"2") p->set_type(rv::data::Playlist::TYPE_GROUP);
+                smart += !a.value("smartDirectoryURL").isEmpty();
+                content(x, *p, depth + 1);
+            } else if (n == u"RVDocumentCue") {
+                auto *it = items.add_items();
+                id(it->mutable_uuid(), a.value("UUID").toString());
+                it->set_name((isPro6(name) ? name.chopped(5) : name).toStdString());
+                it->mutable_presentation()->mutable_document_path()->set_absolute_string(a.value("filePath").toString().toStdString());
+                if (const QUuid arr(a.value("selectedArrangementID").toString()); !arr.isNull())
+                    it->mutable_presentation()->mutable_arrangement()->set_string(arr.toString(QUuid::WithoutBraces).toUpper().toStdString());
+                x.skipCurrentElement();
+            } else if (n == u"RVHeaderCue") {
+                auto *it = items.add_items();
+                id(it->mutable_uuid(), a.value("UUID").toString());
+                it->set_name(name.toStdString());
+                const QColor c = rgba(a.value("color").toString());
+                pro::setColor(it->mutable_header()->mutable_color(), c.isValid() ? c : QColor(228, 228, 228));
+                x.skipCurrentElement();
+            } else if (n == u"RVMediaCue" || n == u"RVAudioCue") {
+                const QString uuid = a.value("UUID").toString();
+                QString source;
+                while (x.readNextStartElement()) {
+                    if (source.isEmpty() && x.name().startsWith(u"RV") && x.name().endsWith(u"Element")) source = x.attributes().value("source").toString();
+                    x.skipCurrentElement();
+                }
+                const QString file = QUrl::fromPercentEncoding(source.toUtf8()).replace('\\', '/');
+                if (!AppController::isMediaFile(file)) continue;
+                auto *it = items.add_items();
+                id(it->mutable_uuid(), uuid);
+                it->set_name((name.isEmpty() ? QFileInfo(file).completeBaseName() : name).toStdString());
+                auto *c = it->mutable_cue();
+                pro::newUuid(c->mutable_uuid());
+                c->set_name(it->name());
+                c->set_isenabled(true);
+                auto *act = c->add_actions();
+                *act = mediacue::plain(file);
+                if (AppController::isAudioFile(file)) {
+                    act->mutable_media()->clear_layer_type();
+                    act->mutable_media()->mutable_element()->clear_image();
+                    act->mutable_media()->mutable_audio()->set_audio_type(rv::data::Action::MediaType::Audio::MEDIA_ACTION_AUDIO_TYPE_TUNE);
+                }
+                act->set_name(it->name());
+                forEachUrl(*c, [&](URL &u) { setForeignFile(&u, source); });
+            } else x.skipCurrentElement();   // "events", "deletions", "tags" and what we do not know
+        }
+    }
+};
+} // namespace
+
+Pro6Import importPro6(const QString &path, const QString &libraryDir, const QString &mediaDir, const std::atomic_bool &cancel,
+                      const std::function<void(double, const QString &)> &progress)
+{
+    Pro6Import r;
+    const QFileInfo picked(path);
+    QString folder = picked.absoluteFilePath();
+    QTemporaryDir unpacked;
+    const bool archive = picked.suffix().compare("pro6plx", Qt::CaseInsensitive) == 0, single = !archive && !picked.isDir();
+    auto tell = [&](double at, const QString &text) { if (progress) progress(at, text); };
+
+    if (archive) {
+        tell(0, tr6("Unpacking %1").arg(picked.fileName()));
+        QFile in(folder);
+        bool ok = in.open(QIODevice::ReadOnly);
+        QList<zip::Entry> entries;
+        if (ok) entries = zip::read(in.readAll(), &ok);
+        if (!ok || !unpacked.isValid()) { r.error = tr6("%1 cannot be read.").arg(picked.fileName()); return r; }
+        for (const auto &e : std::as_const(entries)) {
+            if (cancel) { r.cancelled = true; return r; }
+            QString name = e.name;
+            while (name.startsWith('/') || name.startsWith('\\')) name.remove(0, 1);
+            if (name.isEmpty() || name.endsWith('/')) continue;   // a folder
+            if (writeEntry(unpacked.path(), name, e.data).isEmpty()) r.skipped << tr6("%1: could not be unpacked").arg(e.name);
+        }
+        entries.clear();
+        folder = unpacked.path();
+    }
+
+    // what there is
+    QStringList documents, lists;
+    Files media;
+    if (single) {
+        if (picked.suffix().compare("pro6pl", Qt::CaseInsensitive) != 0 || !picked.isFile()) { r.error = tr6("%1 is not a ProPresenter 6 playlist.").arg(picked.fileName()); return r; }
+        lists << folder;
+    } else {
+        tell(0, tr6("Looking for documents"));
+        for (QDirIterator it(folder, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories); it.hasNext();) {
+            const QString f = it.next(), n = it.fileName();
+            if (cancel) { r.cancelled = true; return r; }
+            if (n.startsWith('.') || f.contains("/__MACOSX/")) continue;
+            const bool list = n.endsWith(".pro6pl", Qt::CaseInsensitive);
+            if (!list && !isPro6(n)) { if (AppController::isMediaFile(n)) media.add(f, f); continue; }
+            // the folder of the program's settings keeps its props, mask and bins as if they were documents
+            static const QStringList own{"props.pro6", "mask.pro6", "media.pro6pl", "audio.pro6pl"};
+            if (own.contains(n.toLower()) && QFileInfo(it.fileInfo().dir().filePath("Preferences")).isDir()) { r.skipped << tr6("%1: a settings file of ProPresenter").arg(n); continue; }
+            (list ? lists : documents) << f;
+        }
+        documents.sort(Qt::CaseInsensitive);
+        lists.sort(Qt::CaseInsensitive);
+        if (documents.isEmpty() && lists.isEmpty()) { r.error = tr6("There are no ProPresenter 6 documents or playlists in %1.").arg(picked.fileName()); return r; }
+    }
+
+    // playlists, not linked yet
+    auto *root = r.playlists.mutable_root_node();
+    pro::newUuid(root->mutable_uuid());
+    root->set_name("PLAYLIST");
+    root->set_type(rv::data::Playlist::TYPE_ROOT);
+    root->mutable_playlists();
+    Pro6Playlists reader;
+    for (const QString &f : std::as_const(lists)) {
+        rv::data::Playlist::PlaylistArray found;
+        const QFileInfo fi(f);
+        const QString name = archive && fi.completeBaseName() == u"data" ? picked.completeBaseName() : fi.completeBaseName();
+        if (!reader.read(readSmall(f), name, &found)) { r.skipped << tr6("%1: not a playlist that can be read").arg(fi.fileName()); continue; }
+        if (lists.size() == 1) *root->mutable_playlists() = found;
+        else if (found.playlists_size()) {   // a folder for each file
+            auto *p = root->mutable_playlists()->add_playlists();
+            pro::newUuid(p->mutable_uuid());
+            p->set_name(name.toStdString());
+            p->set_type(rv::data::Playlist::TYPE_GROUP);
+            p->set_expanded(true);
+            *p->mutable_playlists() = found;
+        }
+    }
+    if (single && !root->playlists().playlists_size()) { r.error = r.skipped.isEmpty() ? tr6("%1 is empty.").arg(picked.fileName()) : r.skipped.first(); return r; }
+
+    // the document that an item names: "%2FUsers%2Fme%2FDocuments%2FProPresenter6%2FSong.pro6", or the same not encoded
+    auto spellings = [](const URL &u) { const QString s = QString::fromStdString(u.absolute_string()); return QStringList{QUrl::fromPercentEncoding(s.toUtf8()).replace('\\', '/'), QString(s).replace('\\', '/')}; };
+    const QStringList libraries{libraryDir, QFileInfo(libraryDir).path()};
+    QHash<QString, QString> inLibrary;
+    auto existing = [&](const QString &name) {
+        if (!inLibrary.contains(name)) {
+            URL u;
+            pro::setFileUrl(&u, QDir(libraryDir).filePath(name));
+            inLibrary.insert(name, pro::resolveUrl(u, libraries));
+        }
+        return inLibrary.value(name);
+    };
+    auto proName = [](const QString &file) { return pp22::cleanName(QFileInfo(file).completeBaseName()) + ".pro"; };
+    if (single)
+        walkItems(*root, [&](rv::data::PlaylistItem &it) {
+            if (!it.has_presentation()) return;
+            for (const QString &s : spellings(it.presentation().document_path())) {
+                const QFileInfo beside(picked.absoluteDir().filePath(s.section('/', -1)));
+                if (!isPro6(beside.fileName()) || !beside.isFile() || beside.isSymLink() || documents.contains(beside.filePath()) || !existing(proName(beside.fileName())).isEmpty()) continue;
+                documents << beside.filePath();
+            }
+        });
+
+    // media that came along is copied when something uses it
+    QHash<QString, QString> placed;
+    auto place = [&](google::protobuf::Message &m) {
+        forEachUrl(m, [&](URL &u) {
+            const QString name = urlPath(u).replace('\\', '/');
+            if (cancel || name.isEmpty() || !AppController::isMediaFile(name)) return;
+            const QString from = media.find(name);
+            if (from.isEmpty()) {
+                if (const QString n = QFileInfo(name).fileName(); !r.missing.contains(n) && pro::resolveUrl(u).isEmpty()) r.missing << n;
+                return;
+            }
+            if (!placed.contains(from)) {
+                // ponytail: a copy is not stopped half way; do it in pieces if somebody waits for a long video
+                const QFileInfo fi(from);
+                const QString base = pp22::cleanName(fi.completeBaseName());
+                QString to = QDir(mediaDir).filePath(base + "." + fi.suffix());
+                if (!QFileInfo::exists(to) || !sameContent(from, to)) {
+                    to = uniqueFile(mediaDir, base, fi.suffix());
+                    if (!QDir().mkpath(mediaDir) || !QFile::copy(from, to)) { r.skipped << tr6("%1: could not be copied").arg(fi.fileName()); to.clear(); }
+                    else ++r.media;
+                }
+                placed.insert(from, to);
+            }
+            if (!placed[from].isEmpty()) pro::setFileUrl(&u, placed[from]);
+        });
+    };
+
+    Files made;
+    QHash<QString, QHash<QString, std::string>> arrangements;   // of a written document: id -> name
+    auto arrangementsOf = [](const Presentation &p) { QHash<QString, std::string> out; for (const auto &a : p.arrangements()) out.insert(pro::uuid(a.uuid()), a.name()); return out; };
+    for (int i = 0; i < documents.size() && !cancel; ++i) {
+        const QFileInfo fi(documents[i]);
+        tell(double(i) / double(documents.size()), tr6("Reading %1").arg(fi.fileName()));
+        Presentation p;
+        if (fi.size() > kMaxPro6) { r.skipped << tr6("%1: too large").arg(fi.fileName()); continue; }
+        if (!fromPro6(readSmall(documents[i]), fi.completeBaseName(), p)) { r.skipped << tr6("%1: not a document that can be read").arg(fi.fileName()); continue; }
+        place(p);
+        const QString to = uniqueFile(libraryDir, pp22::cleanName(fi.completeBaseName()), "pro");
+        p.set_name(QFileInfo(to).completeBaseName().toStdString());
+        if (!QDir().mkpath(libraryDir) || !pro::savePresentation(to, p)) { r.skipped << tr6("%1: could not be written").arg(fi.fileName()); continue; }
+        r.written << to;
+        made.add(documents[i], to);
+        arrangements.insert(to, arrangementsOf(p));
+    }
+
+    if (!cancel)
+        walkItems(*root, [&](rv::data::PlaylistItem &it) {
+            if (it.has_cue()) place(*it.mutable_cue());
+            if (!it.has_presentation()) return;
+            auto *link = it.mutable_presentation();
+            const QStringList names = spellings(link->document_path());
+            QString doc;
+            for (const QString &s : names) if (doc.isEmpty()) doc = made.find(s);
+            for (const QString &s : names) if (doc.isEmpty()) doc = existing(proName(s));
+            if (doc.isEmpty()) {
+                const QString line = tr6("%1: in a playlist, but the document was not found").arg(names.first().section('/', -1));
+                if (!r.skipped.contains(line)) r.skipped << line;
+                // found by itself once a document with this name is in the library
+                pro::setFileUrl(link->mutable_document_path(), QDir(libraryDir).filePath(proName(names.first())));
+                return;
+            }
+            pro::setFileUrl(link->mutable_document_path(), doc);
+            if (!link->has_arrangement()) return;
+            if (!arrangements.contains(doc)) { Presentation p; pro::loadPresentation(doc, p); arrangements.insert(doc, arrangementsOf(p)); }
+            const auto &known = arrangements[doc];
+            if (const auto a = known.find(pro::uuid(link->arrangement())); a != known.end()) link->set_arrangement_name(*a);
+            else link->clear_arrangement();
+        });
+    if (reader.smart) r.skipped << tr6("Playlists that follow a folder: %1. They were imported as they were, and no longer follow it.").arg(reader.smart);
+    r.cancelled = cancel;
+    if (cancel) r.playlists.Clear();
+    tell(1, {});
+    return r;
+}
+
 } // namespace imp
 
 // ======================================================================== LibraryOps (QML)
@@ -1069,6 +1394,17 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
         const QString f = AppController::toLocalFile(v.toString());
         const QFileInfo fi(f);
         const QString ext = fi.suffix().toLower(), base = fi.completeBaseName();
+        if (ext == "pro6pl" || ext == "pro6plx") {
+            const std::atomic_bool never = false;
+            const auto r = imp::importPro6(f, app()->libraryDir(), QDir(mediaRoot).filePath(base), never);
+            if (!r.error.isEmpty()) { failed << fi.fileName(); continue; }
+            pp22::Documents d;
+            d.library = r.playlists;
+            pp22::add(d);
+            made << r.written;
+            failed << r.skipped;
+            continue;
+        }
         QFile in(f);
         if (!in.open(QIODevice::ReadOnly)) { failed << fi.fileName(); continue; }
         const QByteArray data = in.readAll();

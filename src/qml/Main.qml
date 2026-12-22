@@ -49,7 +49,8 @@ ApplicationWindow {
         continuous: grid.continuous
         onContinuousRequested: (on) => { grid.continuous = on; Prefs.setValue("show/continuousPlaylist", on) }
         onAboutRequested: about.open()
-        onWorkspaceImportRequested: workspaceImport.open()
+        onWorkspaceImportRequested: workspaceImport.open(false)
+        onPro6ImportRequested: workspaceImport.open(true)
         showKeys: win.showKeys
         onKeyMappingsRequested: keyMappings.show()
         onNetworkSettingsRequested: settingsWindow.openTab("network")

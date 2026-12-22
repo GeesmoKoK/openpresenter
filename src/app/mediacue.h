@@ -14,6 +14,7 @@
 //   markers ([{uuid, time, name, color, actions (Actions::toMap)}], sorted by time)
 namespace mediacue {
 
+rv::data::Action plain(const QString &file, bool foreground = false);   // without the user's settings; for any thread
 rv::data::Action make(const QString &file, bool foreground = false);
 QVariantMap toMap(const rv::data::Action &a);
 bool set(rv::data::Action *a, const QString &key, const QVariant &value); // false = unknown key or not applicable

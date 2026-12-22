@@ -8,6 +8,7 @@
 | [Loro](https://github.com/loro-dev/loro) | MIT | Reads ProPresenter 22 documents (`third_party/lorojson`), linked in with about 100 smaller Rust crates, all listed in its `Cargo.lock`: MIT, Apache-2.0, BSD, BSL-1.0, Zlib, Unlicense, Unicode-3.0, and [imbl](https://github.com/jneem/imbl) (MPL-2.0+, unmodified; source on https://crates.io) |
 | [SQLite](https://sqlite.org) | Public domain | Reads ProPresenter 22 databases, through Qt SQL |
 | [Presenter Garage](https://github.com/eugenius1/presenter-garage) | GPL-3.0 | Its notes and code on the ProPresenter 22 workspace format, on which `src/app/pp22.cpp` is based |
+| [python-propresenter](https://github.com/featherbear/python-propresenter) | MIT | Its code showed the format of ProPresenter 6 playlists; none of it is included |
 | [zlib](https://zlib.net) | zlib | Bundles |
 | [OpenSSL 3](https://www.openssl.org) | Apache-2.0 | HTTPS (Linux packages) |
 | libxcb, libxkbcommon | MIT | Window system (Linux packages) |

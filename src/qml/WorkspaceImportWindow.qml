@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -5,18 +6,24 @@ import QtQuick.Layouts
 import OpenPresenter
 
 // File ▸ Import ▸ ProPresenter 22 Workspace…: choose the folder, see what is in it, import, read the summary.
+// File ▸ Import ▸ ProPresenter 6…: choose the folder or a playlist, which imports it, read the summary.
 ScreensToolWindow {
     id: win
-    title: qsTr("Import ProPresenter 22 Workspace")
+    property bool pro6: false
+    readonly property bool usable: pro6 || Pp22.available
+    title: pro6 ? qsTr("Import From ProPresenter 6") : qsTr("Import ProPresenter 22 Workspace")
     width: 640; height: 640
     minimumWidth: 480; minimumHeight: 420
     readonly property string st: Pp22.state
     property var skip: ({})   // key -> true: not to be imported
     readonly property var chosen: Pp22.found.filter(f => f.count > 0 && !skip[f.key]).map(f => f.key)
-    function open() {
+    function open(six) {
+        if (st === "reading" || st === "importing") { show(); raise(); requestActivate(); return }
+        if (pro6 !== six) Pp22.close()
+        pro6 = six
         skip = {}
         show(); raise(); requestActivate()
-        if (Pp22.available && st === "" && String(Pp22.defaultFolder).length) Pp22.open(String(Pp22.defaultFolder))
+        if (!pro6 && Pp22.available && st === "" && String(Pp22.defaultFolder).length) Pp22.open(String(Pp22.defaultFolder))
     }
     onClosing: Pp22.close()
     Shortcut { sequence: "Esc"; onActivated: win.close() }
@@ -25,6 +32,18 @@ ScreensToolWindow {
         title: qsTr("ProPresenter Workspaces Folder")
         currentFolder: Pp22.defaultFolder
         onAccepted: { win.skip = {}; Pp22.open(String(selectedFolder)) }
+    }
+    FolderDialog {
+        id: folder6
+        title: qsTr("ProPresenter 6 Folder")
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: Pp22.importPro6(String(selectedFolder))
+    }
+    FileDialog {
+        id: playlist6
+        title: qsTr("ProPresenter 6 Playlist")
+        nameFilters: [qsTr("ProPresenter 6 playlists (*.pro6pl *.pro6plx)")]
+        onAccepted: Pp22.importPro6(String(selectedFile))
     }
     component Line: Label { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText }
     component Dim: Line { color: Theme.textDim; font.pixelSize: Theme.small }
@@ -40,20 +59,26 @@ ScreensToolWindow {
         Line {
             objectName: "wsTitle"
             font.pixelSize: Theme.body + 2; font.bold: true
-            text: !Pp22.available ? qsTr("This build of OpenPresenter cannot read ProPresenter 22 workspaces.")
+            text: !win.usable ? qsTr("This build of OpenPresenter cannot read ProPresenter 22 workspaces.")
                 : win.st === "reading" ? qsTr("Reading the workspace…")
                 : win.st === "ready" ? qsTr("Choose what to import.")
                 : win.st === "importing" ? qsTr("Importing…")
                 : win.st === "done" ? qsTr("The import has finished.")
                 : win.st === "failed" ? Pp22.error
+                : win.pro6 ? qsTr("Choose a ProPresenter 6 folder or playlist.")
                 : qsTr("Choose the folder of your ProPresenter workspaces.")
         }
         Dim {
-            visible: !Pp22.available
+            visible: !win.usable
             text: qsTr("It was made without the reader for them, which needs Rust (cargo) and Qt SQL when OpenPresenter is built. You can also export a playlist or a library in ProPresenter and import that file.")
         }
         Dim {
-            visible: Pp22.available && (win.st === "" || win.st === "failed")
+            visible: win.pro6 && (win.st === "" || win.st === "failed")
+            text: qsTr("Its documents (.pro6) go into the library \"%1\", its playlists (.pro6pl) to your playlists. Nothing you have is replaced: a document with the same name gets a number.").arg(App.currentLibrary)
+                + "\n\n" + qsTr("ProPresenter 6 keeps them in two folders. The documents are usually in Documents/ProPresenter6. The playlists are in ~/Library/Application Support/RenewedVision/ProPresenter6/Playlists on a Mac, and in %APPDATA%\\RenewedVision\\ProPresenter6\\PlaylistData on Windows. Import the documents first and then the playlists, or a folder that has both, such as the repository of its Local Sync. OpenPresenter only reads them.")
+        }
+        Dim {
+            visible: !win.pro6 && Pp22.available && (win.st === "" || win.st === "failed")
             text: qsTr("Quit ProPresenter first, so that its last changes are included. The folder is called Workspaces. On Windows it is in %APPDATA%\\RenewedVision\\ProPresenter, on a Mac in ~/Library/Application Support/RenewedVision/ProPresenter. You can also choose the folder of one workspace, or a copy of either. OpenPresenter only reads it.")
         }
         BusyIndicator { Layout.alignment: Qt.AlignHCenter; visible: win.st === "reading"; running: visible }
@@ -106,8 +131,12 @@ ScreensToolWindow {
 
         RowLayout {
             Button {
-                visible: Pp22.available && win.st !== "importing" && win.st !== "reading"
-                text: qsTr("Choose Folder…"); onClicked: folder.open()
+                visible: win.usable && win.st !== "importing" && win.st !== "reading"
+                text: qsTr("Choose Folder…"); onClicked: win.pro6 ? folder6.open() : folder.open()
+            }
+            Button {
+                visible: win.pro6 && win.st !== "importing"
+                text: qsTr("Choose Playlist…"); onClicked: playlist6.open()
             }
             Item { Layout.fillWidth: true }
             Button {

@@ -18,6 +18,7 @@ MenuBar {
     signal keyMappingsRequested()
     signal printRequested()
     signal workspaceImportRequested()
+    signal pro6ImportRequested()
     property bool continuous: true
     signal continuousRequested(bool on)
     signal networkSettingsRequested()
@@ -67,6 +68,7 @@ MenuBar {
             title: qsTr("Import")
             Action { text: qsTr("File…"); shortcut: "Ctrl+Shift+I"; onTriggered: porter.importFiles(false) }
             Action { text: qsTr("PowerPoint…"); onTriggered: porter.importPowerPoint(false) }
+            Action { text: qsTr("ProPresenter 6…"); onTriggered: mb.pro6ImportRequested() }
             Action { text: qsTr("ProPresenter 22 Workspace…"); onTriggered: mb.workspaceImportRequested() }
         }
         Menu {
