@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Screens ▸ Test Patterns… (SPEC §4.26): pattern list | preview + properties | target screen + Show.
 ScreensToolWindow {

@@ -43,7 +43,7 @@ template <class M> bool save(const QString &name, const M &m) { return saveFile(
 inline QString scratchPath(const QString &name)
 {
     return QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-        .filePath(QStringLiteral("ambon-%1-%2.pro").arg(name).arg(QCoreApplication::applicationPid()));
+        .filePath(QStringLiteral("openpresenter-%1-%2.pro").arg(name).arg(QCoreApplication::applicationPid()));
 }
 
 } // namespace ctl

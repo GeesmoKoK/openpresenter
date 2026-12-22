@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Add / edit a video input: name and device. Kinds of input this build cannot open are listed disabled, with the reason.
 Dialog {

@@ -1,4 +1,5 @@
 #include "importers.h"
+#include "notifications.h"
 #include "appcontroller.h"
 #include "docstore.h"
 #include "keymap.h"
@@ -916,7 +917,10 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
         if (addToPlaylist && !app()->currentPlaylist().isEmpty()) app()->addToPlaylist(path);
     }
     app()->refreshLibrary();
-    if (!failed.isEmpty()) emit importFailed(failed);
+    if (!failed.isEmpty()) {
+        Notifications::instance()->post("import", tr("Import failed: %1").arg(failed.join(", ")));
+        emit importFailed(failed);
+    }
     return made;
 }
 

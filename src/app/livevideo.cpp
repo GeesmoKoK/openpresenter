@@ -1,4 +1,5 @@
 #include "livevideo.h"
+#include "notifications.h"
 #include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
@@ -19,7 +20,7 @@ using rv::data::Action;
 using rv::data::VideoInput;
 using Device = rv::data::Media::VideoDevice;
 
-static const QString kTest = "ambon:test";
+static const QString kTest = "openpresenter:test";
 
 struct LiveVideo::Source {
     QVideoSink sink;
@@ -140,14 +141,14 @@ bool LiveVideo::start(const QString &id)
     const auto *in = findInput(id);
     if (!in) return false;
     m_errors.remove(id);
-    auto fail = [&](const QString &why) { m_errors[id] = why; emit changed(); return false; };
+    auto fail = [&](const QString &why) { m_errors[id] = why; Notifications::instance()->post("video", tr("Video input %1: %2").arg(QString::fromStdString(in->user_description().empty() ? in->video_input_device().name() : in->user_description()), why)); emit changed(); return false; };
     const auto &d = in->video_input_device();
     if (!supported(d)) return fail(tr("This kind of input is not supported here"));
     auto src = std::make_shared<Source>();
     connect(&src->sink, &QVideoSink::videoFrameChanged, this, [this, id](const QVideoFrame &f) {
         for (const auto &s : std::as_const(m_sinks)) if (s.first && s.second == id) s.first->setVideoFrame(f);
     });
-    if (QString::fromStdString(d.unique_id()) == kTest) {
+    if (const QString uid = QString::fromStdString(d.unique_id()); uid == kTest || uid == "ambon:test") {   // pre-rename id in saved workspaces
         Source *s = src.get();
         connect(&s->timer, &QTimer::timeout, this, [s, name = QString::fromStdString(in->user_description())] {
             static const QColor bars[] = {Qt::white, Qt::yellow, Qt::cyan, Qt::green, Qt::magenta, Qt::red, Qt::blue};
@@ -180,7 +181,7 @@ bool LiveVideo::start(const QString &id)
         }
 #endif
         src->camera = std::make_unique<QCamera>(dev);
-        connect(src->camera.get(), &QCamera::errorOccurred, this, [this, id](QCamera::Error, const QString &text) { m_errors[id] = text; emit changed(); });
+        connect(src->camera.get(), &QCamera::errorOccurred, this, [this, id](QCamera::Error, const QString &text) { m_errors[id] = text; Notifications::instance()->post("video", tr("Video input error: %1").arg(text)); emit changed(); });
         src->session.setCamera(src->camera.get());
         src->session.setVideoSink(&src->sink);
         src->camera->start();

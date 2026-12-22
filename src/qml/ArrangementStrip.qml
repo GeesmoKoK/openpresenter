@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Arrangement strip under the presentation header (SPEC §1.4, §3.1.1): arrangement menu
 // (New Arrangement, list, Arrangement Manager…), the editable group sequence, and the group

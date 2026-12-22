@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
-import Ambon
+import OpenPresenter
 
 // Configure Clear Groups (SPEC §4.4): list (left) + name, icon, tint and the layers each group clears.
 ShowControlsWindow {

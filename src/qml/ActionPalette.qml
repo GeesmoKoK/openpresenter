@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // View > Action Palette (SPEC §4.17): every action type by category. Drag one onto a slide, or onto the action list of a
 // macro or calendar event; double-click adds it to the selected slide.
@@ -32,7 +32,7 @@ ShowControlsWindow {
                 Drag.active: hover.drag.active
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.CopyAction
-                Drag.mimeData: ({ "application/x-ambon-action": row.modelData.type, "text/plain": row.modelData.name })
+                Drag.mimeData: ({ "application/x-openpresenter-action": row.modelData.type, "text/plain": row.modelData.name })
                 Item { id: ghost }
                 MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; drag.target: ghost; onDoubleClicked: win.picked(row.modelData.type) }
             }

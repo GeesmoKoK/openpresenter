@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import Ambon
+import OpenPresenter
 
 // Library & Playlist sidebar: outline (libraries, playlist tree) above, detail list below (SPEC §1.3).
 Rectangle {
@@ -27,8 +27,8 @@ Rectangle {
     function selectPlaylist(uuid) { App.currentPlaylist = uuid; selection = "playlist:" + uuid }
     // media files or a Media Bin cue dropped on a playlist become media items; false: something else
     function dropMedia(d, index) {
-        const bin = d.formats.indexOf("application/x-ambon-media") >= 0
-        const files = bin ? [MediaPlaylists.items[Number(d.getDataAsString("application/x-ambon-media"))].file]
+        const bin = d.formats.indexOf("application/x-openpresenter-media") >= 0
+        const files = bin ? [MediaPlaylists.items[Number(d.getDataAsString("application/x-openpresenter-media"))].file]
                           : d.hasUrls ? d.urls.map(String).filter(u => App.isMediaFile(u)) : []
         if (!files.length) return bin
         if (root.playlistMode) App.addMediaToPlaylist(files, index)
@@ -39,6 +39,19 @@ Rectangle {
         if (App.libraries.indexOf(lib) < 0) return
         App.currentLibrary = lib; selection = "library:" + lib; App.selectedPath = path
         Qt.callLater(() => detail.positionViewAtIndex(libraryModel.findIndex(d => d.path === path), ListView.Contain))
+    }
+    // Up/Down in Show mode (SPEC §5.1): select the next/previous playlist item or library presentation, without triggering it
+    function stepItem(d) {
+        const items = root.playlistMode ? App.playlistItems : root.libraryModel
+        let i = root.playlistMode ? App.selectedItem : items.findIndex(x => x.path === App.selectedPath)
+        if (i < 0) i = d > 0 ? -1 : items.length
+        for (let j = i + d; j >= 0 && j < items.length; j += d) {
+            if (items[j].kind === "header") continue
+            if (root.playlistMode) App.selectedItem = j; else App.selectedPath = items[j].path
+            detail.positionViewAtIndex(j, ListView.Contain)
+            return j
+        }
+        return i
     }
     function rename(title, text, fn) { renameDialog.title = title; renameField.text = text; renameDialog.apply = fn; renameDialog.open() }
     function fail(text) { errorText.text = text; errorDialog.open() }
@@ -340,7 +353,7 @@ Rectangle {
                             id: rowDrop
                             anchors.fill: parent
                             enabled: root.playlistMode
-                            keys: ["doc", "item", "text/uri-list", "application/x-ambon-media"]
+                            keys: ["doc", "item", "text/uri-list", "application/x-openpresenter-media"]
                             onDropped: (d) => {
                                 if (root.dropMedia(d, index)) return
                                 if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, d.source.payload < index ? index - 1 : index)
@@ -352,7 +365,7 @@ Rectangle {
                     DropArea {
                         anchors.left: parent.left; anchors.right: parent.right
                         y: detail.contentHeight; height: Math.max(Theme.rowHeight, detail.height - detail.contentHeight)
-                        keys: ["doc", "item", "text/uri-list", "application/x-ambon-media"]
+                        keys: ["doc", "item", "text/uri-list", "application/x-openpresenter-media"]
                         onDropped: (d) => {
                             if (root.dropMedia(d, -1)) return
                             if (d.hasUrls) { LibraryOps.importFiles(d.urls.map(String), root.playlistMode); return }

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import Ambon
+import OpenPresenter
 
 // Edit mode (SPEC §3.2): slide navigator + object list | editor toolbar, canvas, notes/zoom | inspector.
 Rectangle {
@@ -27,13 +27,13 @@ Rectangle {
         function onContentChanged() { if (root.cue < 0 || slides.rowOfCue(root.cue) < 0) root.cue = slides.count ? slides.cueAt(0) : -1 }
     }
     Timer {   // UI audit hooks (see EditorOps::env)
-        interval: 300; running: EditorOps.env("AMBON_EDIT_SELECT").length > 0
+        interval: 300; running: EditorOps.env("OPENPRESENTER_EDIT_SELECT").length > 0
         onTriggered: {
-            EditorOps.selection = [Number(EditorOps.env("AMBON_EDIT_SELECT"))]
-            inspector.objectTab = Number(EditorOps.env("AMBON_EDIT_TAB") || 0)
+            EditorOps.selection = [Number(EditorOps.env("OPENPRESENTER_EDIT_SELECT"))]
+            inspector.objectTab = Number(EditorOps.env("OPENPRESENTER_EDIT_TAB") || 0)
             inspector.slideTab = inspector.objectTab
-            if (EditorOps.env("AMBON_EDIT_CMD")) EditorOps.env("AMBON_EDIT_CMD").split(",").forEach(c => root.command(c))
-            if (EditorOps.env("AMBON_EDIT_TEXT")) canvas.startEditing(EditorOps.selection[0])
+            if (EditorOps.env("OPENPRESENTER_EDIT_CMD")) EditorOps.env("OPENPRESENTER_EDIT_CMD").split(",").forEach(c => root.command(c))
+            if (EditorOps.env("OPENPRESENTER_EDIT_TEXT")) canvas.startEditing(EditorOps.selection[0])
         }
     }
 

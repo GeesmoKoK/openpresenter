@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Editor menu (SPEC §2.7); enabled only in Edit mode. Emits commands handled by EditorView.command().
 Menu {

@@ -16,6 +16,8 @@ public:
     Q_INVOKABLE void deleteSlide(const QString &path, int cue);
     Q_INVOKABLE void setGroup(const QString &path, int cue, const QString &groupUuid);
     Q_INVOKABLE QString newGroup(const QString &path, int cue, const QString &name, const QColor &color = QColor("#3E90DF"));
+    // Group ▸ <global group>: reuse the file's group with that uuid or name, else add it with the global colour and hot key
+    Q_INVOKABLE QString assignGroup(const QString &path, int cue, const QVariantMap &group);
     Q_INVOKABLE void toggleEnabled(const QString &path, int cue);
     Q_INVOKABLE void copyText(const QString &path, int cue);
     Q_INVOKABLE void setText(const QString &path, int cue, const QString &text);

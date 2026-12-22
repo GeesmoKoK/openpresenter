@@ -326,10 +326,12 @@ private slots:
 int main(int argc, char **argv)
 {
     QTemporaryDir root;
-    qputenv("AMBON_ROOT", root.path().toUtf8());
+    qputenv("OPENPRESENTER_ROOT", root.path().toUtf8());
+    qputenv("XDG_CONFIG_HOME", (root.path() + "/config").toUtf8());   // never the user's own settings
+    qputenv("XDG_DATA_HOME", (root.path() + "/data").toUtf8());
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("AmbonTest");
+    app.setOrganizationName("OpenPresenterTest");
     TestControls t;
     return QTest::qExec(&t, argc, argv);
 }

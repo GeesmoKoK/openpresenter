@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Show Controls ▸ Messages (SPEC §4.8): message list; Edit expands the editor (text + tokens,
 // theme, dismiss behaviour, transition, Show/Hide).

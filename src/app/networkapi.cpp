@@ -1,4 +1,5 @@
 #include "networkapi.h"
+#include "notifications.h"
 #include "appcontroller.h"
 #include "audiobin.h"
 #include "cleargroups.h"
@@ -33,7 +34,7 @@
 
 using Reply = NetworkApi::Reply;
 
-static const char kPage[] = R"HTML(<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ambón</title><style>
+static const char kPage[] = R"HTML(<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenPresenter</title><style>
 body{background:#1c1c1e;color:#eee;font:16px system-ui,sans-serif;margin:0 auto;max-width:900px;padding:12px}
 button{background:#3a3a3c;color:#eee;border:0;border-radius:8px;padding:12px 16px;margin:4px;font:inherit}button:active{background:#3d8ef7}
 .on{background:#3d8ef7}#clear button{background:#8c2f33}.big button{font-size:1.4em;width:46%}h2{font-size:.8em;color:#999;margin:18px 4px 4px;text-transform:uppercase}
@@ -43,7 +44,7 @@ button{background:#3a3a3c;color:#eee;border:0;border-radius:8px;padding:12px 16p
 <div id="clear"></div><h2>Presentation</h2><div id="slides"></div><h2>Macros</h2><div id="macros"></div><h2>Props</h2><div id="props"></div><h2>Messages</h2><div id="messages"></div><h2>Timers</h2><div id="timers"></div><h2>Looks</h2><div id="looks"></div>
 <script>
 const $=i=>document.getElementById(i),err=t=>$('err').textContent=t||'';
-const api=async(u,o)=>{const r=await fetch('/v1/'+u,{...o,headers:{'X-Ambon-Request':'1'}});if(!r.ok)throw new Error(r.status);return r.status==204?null:r.json()};
+const api=async(u,o)=>{const r=await fetch('/v1/'+u,{...o,headers:{'X-OpenPresenter-Request':'1'}});if(!r.ok)throw new Error(r.status);return r.status==204?null:r.json()};
 const go=u=>api(u).then(load).catch(e=>err('Not done ('+e.message+')'));
 const btn=(p,t,u,on)=>{const b=document.createElement('button');b.textContent=t;b.className=on?'on':'';b.onclick=()=>go(u);p.append(b)};
 document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>go(b.dataset.u));
@@ -100,7 +101,7 @@ void NetworkApi::apply()
         // no password, no LAN: the one place that decides who can connect
         const bool open = p->value("network/lan").toBool() && hasPassword();
         if (!m_server.listen(open ? QHostAddress(QHostAddress::AnyIPv4) : QHostAddress(QHostAddress::LocalHost), quint16(std::clamp(p->value("network/port", 50001).toInt(), 0, 65535))))
-            m_error = m_server.errorString();
+        { m_error = m_server.errorString(); Notifications::instance()->post("network", tr("Network control could not start: %1").arg(m_error)); }
     }
     emit changed();
 }
@@ -193,7 +194,7 @@ void NetworkApi::send(QTcpSocket *s, const Reply &r)
     s->setProperty("done", true);
     QByteArray out = "HTTP/1.1 " + QByteArray::number(r.status) + ' ' + text.value(r.status) + "\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n"
                      "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'\r\n";
-    if (r.status == 401) out += "WWW-Authenticate: Basic realm=\"Ambon\", charset=\"UTF-8\"\r\n";
+    if (r.status == 401) out += "WWW-Authenticate: Basic realm=\"OpenPresenter\", charset=\"UTF-8\"\r\n";
     if (r.status != 204) out += "Content-Type: " + r.type + "; charset=utf-8\r\nContent-Length: " + QByteArray::number(r.body.size()) + "\r\n";
     s->write(out + "\r\n" + r.body);
     s->disconnectFromHost();
@@ -216,7 +217,7 @@ Reply NetworkApi::handle(const QByteArray &head, const QByteArray &body)
     for (const QByteArray &p : line[1].left(line[1].indexOf('?') < 0 ? line[1].size() : line[1].indexOf('?')).split('/'))
         if (!p.isEmpty()) path << QUrl::fromPercentEncoding(p);
     if (path.isEmpty()) return line[0] == "GET" ? Reply{200, kPage, "text/html"} : fail(405, "GET only");
-    if (path == QStringList{"version"}) return {200, QJsonDocument(QJsonObject{{"name", Prefs::instance()->value("network/name", "Ambón").toString()}, {"platform", QSysInfo::productType()}, {"host_description", "Ambón " + Prefs::instance()->version()}, {"api_version", "v1"}}).toJson(QJsonDocument::Compact)};
+    if (path == QStringList{"version"}) return {200, QJsonDocument(QJsonObject{{"name", Prefs::instance()->value("network/name", "OpenPresenter").toString()}, {"platform", QSysInfo::productType()}, {"host_description", "OpenPresenter " + Prefs::instance()->version()}, {"api_version", "v1"}}).toJson(QJsonDocument::Compact)};
     if (path.takeFirst() != "v1" || path.isEmpty()) return fail(404, "not found");
     // Commands need a header that a page of another site cannot add without a CORS preflight, which is never answered:
     // otherwise <img src="http://127.0.0.1:50001/v1/trigger/next"> on any web page would run them. With a password, a client
@@ -226,7 +227,7 @@ Reply NetworkApi::handle(const QByteArray &head, const QByteArray &body)
     bool changes = line[0] != "GET";
     for (const QString &s : path) changes = changes || verbs.contains(s);
     const bool browser = header(head, "origin") || header(head, "sec-fetch-site");
-    if (changes && header(head, "x-ambon-request") != QByteArray("1") && (!hasPassword() || browser)) return fail(403, "commands need the header X-Ambon-Request: 1");
+    if (changes && header(head, "x-openpresenter-request") != QByteArray("1") && header(head, "x-ambon-request") != QByteArray("1") /* pre-rename header, accepted for one release */ && (!hasPassword() || browser)) return fail(403, "commands need the header X-OpenPresenter-Request: 1");
     return route(line[0], path, body);
 }
 

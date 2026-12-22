@@ -328,7 +328,7 @@ QString Screens::addScreen(const QString &type, const QString &arrangement, cons
         for (auto &l : *m_ws.mutable_audience_looks()) screenLook(l, s->uuid());
         screenLook(*m_ws.mutable_live_audience_look(), s->uuid());
     }
-    if (m_ws.pro_screens_size() > 16) qWarning("Ambon: more than 16 screens configured");
+    if (m_ws.pro_screens_size() > 16) qWarning("OpenPresenter: more than 16 screens configured");
     edited(true);
     return id;
 }

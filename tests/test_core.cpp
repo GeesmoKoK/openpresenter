@@ -143,7 +143,7 @@ private slots:
         int lit = 0;
         for (int y = 0; y < img.height(); ++y)
             for (int x = 0; x < img.width(); ++x) lit += qGray(img.pixel(x, y)) > 128;
-        img.save(QDir::temp().filePath("ambon_render_test.png"));
+        img.save(QDir::temp().filePath("openpresenter_render_test.png"));
         QVERIFY2(lit > 300, qPrintable(QString::number(lit)));
     }
 

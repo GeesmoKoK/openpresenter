@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtMultimedia
-import Ambon
+import OpenPresenter
 
 // Media Inspector (SPEC §3.6) for a cue of the Media Bin (`index`) or the media action of a slide (`path` + `cue`).
 // Every change is stored at once and reaches the screens if the cue is on air.

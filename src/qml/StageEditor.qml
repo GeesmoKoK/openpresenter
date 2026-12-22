@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Stage Editor (More ▸ Stage Editor / Screens ▸ Edit Layouts…, Ctrl+4; SPEC §4.10).
 ScreensToolWindow {

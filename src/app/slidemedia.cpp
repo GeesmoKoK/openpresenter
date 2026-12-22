@@ -104,7 +104,8 @@ void SlideMedia::open(const QString &k, const Media &m)
     auto clip = std::make_shared<Clip>();
     Clip *c = clip.get();
     m_clips.insert(k, clip);
-    connect(&c->sink, &QVideoSink::videoFrameChanged, this, [this, c, k](const QVideoFrame &f) {
+    // context = the sink: frames still queued when a clip is dropped die with it (they used to touch a freed Clip)
+    connect(&c->sink, &QVideoSink::videoFrameChanged, &c->sink, [this, c, k](const QVideoFrame &f) {
         if (!f.isValid()) return;   // the last picture stays when the video ends
         c->image = f.toImage();
         emit frameReady(k);

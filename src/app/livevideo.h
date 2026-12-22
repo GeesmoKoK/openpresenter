@@ -9,7 +9,7 @@
 
 // Video inputs (SPEC §4.15) and the Video Input layer. Inputs are rv.data.VideoInput entries of the workspace.
 // A camera only runs while the operator put it on air or previews it; nothing starts by itself. Devices are listed
-// on request (devices()), not at launch. "ambon:test" is a built-in moving test signal: no hardware involved.
+// on request (devices()), not at launch. "openpresenter:test" is a built-in moving test signal: no hardware involved.
 class LiveVideo : public QObject {
     Q_OBJECT
     QML_ELEMENT

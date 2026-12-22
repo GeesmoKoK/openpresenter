@@ -1,4 +1,4 @@
-# Ambón
+# OpenPresenter
 
 A free presentation program for churches and live events: lyrics, Bible verses, media, timers, messages and
 stage screens. It opens and writes ProPresenter 7 documents (`.pro`) and works in a similar way.
@@ -36,7 +36,7 @@ Then:
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/ambon
+./build/openpresenter
 ```
 
 ### macOS (not tested)
@@ -46,7 +46,7 @@ xcode-select --install
 brew install cmake ninja qt protobuf
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
 cmake --build build
-open build/ambon.app
+open build/openpresenter.app
 ```
 
 ### Windows (not tested)
@@ -61,8 +61,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
   -DCMAKE_PREFIX_PATH=C:\Qt\6.10.0\msvc2022_64 ^
   -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
 cmake --build build
-C:\Qt\6.10.0\msvc2022_64\bin\windeployqt --qmldir src\qml build\ambon.exe
-build\ambon.exe
+C:\Qt\6.10.0\msvc2022_64\bin\windeployqt --qmldir src\qml build\openpresenter.exe
+build\openpresenter.exe
 ```
 
 ## Tests
@@ -76,17 +76,26 @@ main window with clicks and keys.
 
 ## Your files
 
-The workspace is `Documents/ProPresenter`. Choose another folder in Settings ▸ Library & Media, or set `AMBON_ROOT`.
+The workspace is `Documents/ProPresenter`. Choose another folder in Settings ▸ Library & Media, or set `OPENPRESENTER_ROOT`.
 Files that you delete, or that Clean Up Media removes, go to the system trash.
+
+### Renamed from Ambón
+
+The program used to be called Ambón. On the first start, if OpenPresenter has no settings yet, it copies the old
+`Ambon` settings and its configuration and data folders. The old ones are left as they were.
+For one release the old names still work: the `AMBON_*` environment variables (such as `AMBON_ROOT`) when the
+`OPENPRESENTER_*` one is not set, and the API header `X-Ambon-Request` next to `X-OpenPresenter-Request`.
 
 ## Web control and API
 
 Off by default. Turn it on in Settings ▸ Network, then open `http://127.0.0.1:50001/`, or View ▸ Web Control.
 
-- Without LAN access, only the computer that runs Ambón can connect.
+- Without LAN access, only the computer that runs OpenPresenter can connect.
 - LAN access works only when a password is set. After that every request needs it (HTTP Basic, any user name).
 - The connection is not encrypted. Use LAN access only on a network you trust.
 - Answers contain names, states and the text of the live and next slides, never file paths or whole documents.
+
+Commands from scripts need the header `X-OpenPresenter-Request: 1` (or a password).
 
 `{id}` is a uuid, a name (percent-encoded) or a position from 0. Commands answer `204`, everything else is JSON.
 All of them are `GET` unless noted.

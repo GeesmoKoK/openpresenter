@@ -1,4 +1,6 @@
 #include "settings.h"
+#include <QJSValue>
+#include <QStandardPaths>
 #include "appcontroller.h"
 #include "groups.pb.h"
 #include "keymap.h"
@@ -25,8 +27,10 @@ QVariant Prefs::value(const QString &key, const QVariant &def) const
     return v.typeId() == QMetaType::QString && (v == "true" || v == "false") ? QVariant(v == "true") : v;
 }
 
-void Prefs::setValue(const QString &key, const QVariant &v)
+void Prefs::setValue(const QString &key, const QVariant &value_)
 {
+    // a JS object or array from QML arrives as QJSValue, which QSettings cannot store
+    const QVariant v = value_.metaType() == QMetaType::fromType<QJSValue>() ? value_.value<QJSValue>().toVariant() : value_;
     if (value(key) == v) return;
     QSettings().setValue("prefs/" + key, v);
     emit changed(key);
@@ -122,6 +126,31 @@ QColor Prefs::groupColor(const QString &name) const
     for (const QVariant &v : groups())
         if (v.toMap().value("name").toString().compare(name, Qt::CaseInsensitive) == 0) return v.toMap().value("color").value<QColor>();
     return {};
+}
+
+bool Prefs::migrateSettings(const QString &oldOrg, const QString &oldApp)
+{
+    bool copied = false;
+    QSettings now;
+    if (now.allKeys().isEmpty()) {
+        QSettings old(QSettings::NativeFormat, QSettings::UserScope, oldOrg, oldApp);
+        const QStringList keys = old.allKeys();
+        for (const QString &k : keys) now.setValue(k, old.value(k));
+        now.sync();
+        copied = !keys.isEmpty();
+    }
+    const QString org = QCoreApplication::organizationName(), app = QCoreApplication::applicationName();
+    for (const auto loc : {QStandardPaths::AppConfigLocation, QStandardPaths::AppDataLocation}) {
+        const QString to = QStandardPaths::writableLocation(loc);
+        QCoreApplication::setOrganizationName(oldOrg);   // the same location under the old names
+        QCoreApplication::setApplicationName(oldApp);
+        const QString from = QStandardPaths::writableLocation(loc);
+        QCoreApplication::setOrganizationName(org);
+        QCoreApplication::setApplicationName(app);
+        if (from == to || !QDir(from).exists() || !QDir(to).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) continue;
+        copied |= syncDirs(from, to, false) > 0;
+    }
+    return copied;
 }
 
 int Prefs::syncDirs(const QString &from, const QString &to, bool replaceNewer)

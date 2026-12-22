@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Glyph for a macro / clear-group image type name ("LetterA", "Seven", "Audio", "XClear", "All", ...).
 Item {

@@ -14,7 +14,7 @@
 #include "settings.h"
 
 // The QML module lives in a static library: reference its registration so the linker keeps it.
-extern void qml_register_types_Ambon();
+extern void qml_register_types_OpenPresenter();
 
 int main(int argc, char *argv[])
 {
@@ -23,10 +23,11 @@ int main(int argc, char *argv[])
     // QAudioDeviceMonitor, ~1 in 60 launches). pipewire-pulse serves the same devices safely.
     if (!qEnvironmentVariableIsSet("QT_AUDIO_BACKEND")) qputenv("QT_AUDIO_BACKEND", "pulseaudio");
 #endif
-    [[maybe_unused]] volatile auto keepTypes = &qml_register_types_Ambon;
+    [[maybe_unused]] volatile auto keepTypes = &qml_register_types_OpenPresenter;
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("Ambon");
-    app.setApplicationName("Ambon");
+    app.setOrganizationName("OpenPresenter");
+    app.setApplicationName("OpenPresenter");
+    Prefs::migrateSettings();   // settings of the app's former name, copied once
     QQuickStyle::setStyle("Basic");
 
     // Automation hooks used by tests and the UI audit loop.
@@ -49,7 +50,7 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-    engine.loadFromModule("Ambon", "Main");
+    engine.loadFromModule("OpenPresenter", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     auto *win = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     auto *ctl = AppController::instance();

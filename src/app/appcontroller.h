@@ -147,7 +147,8 @@ private:
 
     QString m_root, m_library;
     QFileSystemWatcher m_watcher;
-    bool m_cueNext = false;     // a media item is selected and not shown yet: Next shows it
+    bool m_cueNext = false;
+    bool m_selectionMoved = false;   // the operator picked another item since the last trigger (Up/Down, click)     // a media item is selected and not shown yet: Next shows it
     QTimer m_rescan;
     QDateTime m_playlistTime;    // of the version in memory
     QVariantList m_documents;

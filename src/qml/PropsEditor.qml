@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
-import Ambon
+import OpenPresenter
 
 // Props Editor (More ▸ Props Editor, SPEC §3.5/§4.7): the slide editor on the props document
 // (one slide per prop) plus prop options. Edits flow back into Configuration/Props.

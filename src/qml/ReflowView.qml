@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Reflow mode (SPEC §3.3): the whole presentation as one text. "[Group]" lines start a group,
 // a blank line starts a new slide (Alt+Return inserts one), a line "---" is a slide without text. Edits apply after a short pause,

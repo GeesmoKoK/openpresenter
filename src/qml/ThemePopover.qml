@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Toolbar Theme picker (SPEC §1.2): click a theme slide to restyle the selected presentation or slide.
 Popup {

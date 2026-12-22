@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import Ambon
+import OpenPresenter
 
 // Editor inspector (SPEC §3.2.2–3.2.6). Object selected: Text / Shape / Build.
 // Nothing selected: Slide / Build / Presentation. Every field reads EditorOps.props[key]

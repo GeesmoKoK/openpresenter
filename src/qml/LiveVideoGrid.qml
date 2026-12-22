@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // The Video Inputs playlist of the Media Bin: click = on air on the Video Input layer; the eye previews an input.
 GridView {
@@ -20,7 +20,7 @@ GridView {
         Drag.dragType: Drag.Automatic
         Drag.active: dragger.active
         Drag.supportedActions: Qt.CopyAction
-        Drag.mimeData: ({ "application/x-ambon-input": modelData.uuid })
+        Drag.mimeData: ({ "application/x-openpresenter-input": modelData.uuid })
         Rectangle {
             id: th
             width: grid.thumb; height: grid.thumb * 9 / 16

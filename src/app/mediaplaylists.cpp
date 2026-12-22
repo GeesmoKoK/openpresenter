@@ -319,7 +319,7 @@ void MediaPlaylists::addFiles(const QVariantList &urls, int index, bool foregrou
             if (!QFileInfo::exists(to)) {
                 const QString part = to + ".part"; // the watcher must not list half a video
                 QFile::remove(part);
-                if (!QFile::copy(f, part) || !QFile::rename(part, to)) { QFile::remove(part); qWarning("Ambon: could not copy %s", qPrintable(f)); continue; }
+                if (!QFile::copy(f, part) || !QFile::rename(part, to)) { QFile::remove(part); qWarning("OpenPresenter: could not copy %s", qPrintable(f)); continue; }
             }
             placed << to;
         }

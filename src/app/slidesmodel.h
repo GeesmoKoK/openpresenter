@@ -30,6 +30,7 @@ public:
     Q_INVOKABLE int cueAt(int row) const { return row >= 0 && row < m_rows.size() ? m_rows[row].cueIndex : -1; }
     Q_INVOKABLE QString ownHotKey(int cue) const { const int r = rowOfCue(cue); return r < 0 ? QString() : m_rows[r].hotKey; }
     Q_INVOKABLE int rowOfCue(int cue) const;
+    Q_INVOKABLE QVariantMap get(int row) const;   // every role of one row, by role name
 
 signals:
     void pathChanged();

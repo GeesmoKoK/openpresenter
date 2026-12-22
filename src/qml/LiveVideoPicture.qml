@@ -1,6 +1,6 @@
 import QtQuick
 import QtMultimedia
-import Ambon
+import OpenPresenter
 
 // Picture of one video input. Showing it does not start the camera: only LiveVideo.show() / preview() do.
 VideoOutput {

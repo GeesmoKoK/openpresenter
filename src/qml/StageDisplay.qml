@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // A stage screen (SPEC §4.10): the stage layout mapped to `screenUuid` (or `layout` when set),
 // painted live by StageView; Screen Preview objects are live LayerStacks / nested stage views.

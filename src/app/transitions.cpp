@@ -130,7 +130,7 @@ void Transitions::fromMap(const QVariantMap &m, Transition *tr)
     auto *e = tr->mutable_effect();
     pro::newUuid(e->mutable_uuid());
     e->set_name(t->name);
-    e->set_render_id(t->renderId ? t->renderId : QUuid::createUuidV5(QUuid("6ba7b811-9dad-11d1-80b4-00c04fd430c8"), QString("ambon.transition.") + t->id).toString(QUuid::WithoutBraces).toUpper().toStdString());
+    e->set_render_id(t->renderId ? t->renderId : QUuid::createUuidV5(QUuid("6ba7b811-9dad-11d1-80b4-00c04fd430c8"), QString("ambon.transition.") /* seed of ids already written in files: must not change */ + t->id).toString(QUuid::WithoutBraces).toUpper().toStdString());
     e->set_behavior_description(t->name);
     e->set_category(t->category);
     if (qstrcmp(t->id, "fade") == 0) {

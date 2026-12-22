@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Editor canvas (SPEC §3.2.1): slide at zoom with rulers, object boxes, handles, snapping and
 // on-canvas rich text editing. All edits go through EditorOps.

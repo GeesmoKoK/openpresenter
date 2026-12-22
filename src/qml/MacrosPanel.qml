@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Show Controls ▸ Macros (SPEC §4.12): collection drop-down, grid / table views, click = trigger.
 Item {

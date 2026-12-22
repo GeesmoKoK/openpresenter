@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import QtMultimedia
-import Ambon
+import OpenPresenter
 
 // Draws one media cue (MediaEngine.current map, see mediacue.h) with its inspector settings: crop, native rotation, flip,
 // scaling + alignment or custom bounds, blurred backdrop, effects and the fade level of its video channel.
@@ -65,7 +65,7 @@ Item {
             readonly property color c5: tint(5)
             readonly property color c6: tint(6)
             readonly property color c7: tint(7)
-            fragmentShader: "qrc:/ambon/shaders/mediafx.frag.qsb"
+            fragmentShader: "qrc:/openpresenter/shaders/mediafx.frag.qsb"
         }
 
         ShaderEffectSource {   // "Scale + Blur": blurred fill behind the fitted picture

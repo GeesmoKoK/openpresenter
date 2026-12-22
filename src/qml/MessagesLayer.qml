@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Messages layer content (SPEC §4.8): rendered message slides (theme + substituted tokens).
 Item {

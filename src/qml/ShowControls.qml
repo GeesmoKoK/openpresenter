@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Show Controls (SPEC §1.7): Audio, Stage, Timers, Messages, Props, Macros.
 Rectangle {

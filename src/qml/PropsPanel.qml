@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Show Controls ▸ Props (SPEC §4.7): collection picker, prop grid (click = show/hide), transition.
 Item {

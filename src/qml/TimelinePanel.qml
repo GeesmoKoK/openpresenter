@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Presentation timeline (SPEC §3.1.5): transport row + tracks (Slides, Media, Audio, Actions) with draggable cues.
 Rectangle {
@@ -107,7 +107,7 @@ Rectangle {
                     DropArea {
                         anchors.fill: parent
                         onDropped: (d) => {
-                            if (d.formats.indexOf("application/x-ambon-media") >= 0) root.edit(() => Timeline.addMedia(root.path, Number(d.getDataAsString("application/x-ambon-media")), d.x / root.pps))
+                            if (d.formats.indexOf("application/x-openpresenter-media") >= 0) root.edit(() => Timeline.addMedia(root.path, Number(d.getDataAsString("application/x-openpresenter-media")), d.x / root.pps))
                             else d.accepted = false
                         }
                         Rectangle { visible: parent.containsDrag; x: parent.drag.x; width: 2; height: parent.height; color: Theme.media }

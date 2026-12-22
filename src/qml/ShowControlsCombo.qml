@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Compact drop-down for the narrow Show Controls column.
 ComboBox {

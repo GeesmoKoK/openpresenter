@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtQuick.Window
 import QtMultimedia
-import Ambon
+import OpenPresenter
 
 // Edit ▸ Settings… (Ctrl+,) — sidebar-tab window, SPEC §4.22. Values persist through Prefs.
 ScreensToolWindow {
@@ -122,7 +122,7 @@ ScreensToolWindow {
             currentIndex: win.tab
 
             Page { // General
-                Label { text: qsTr("Ambón %1. No account, no crash reports, no usage analytics.").arg(Prefs.version); color: Theme.textDim }
+                Label { text: qsTr("OpenPresenter %1. No account, no crash reports, no usage analytics.").arg(Prefs.version); color: Theme.textDim }
                 Section { text: qsTr("COPYRIGHT DISPLAY") }
                 Field { key: "ccli/license"; text: qsTr("CCLI License Number") }
                 Check { key: "ccli/display"; text: qsTr("Display copyright information") }
@@ -192,7 +192,7 @@ ScreensToolWindow {
             }
             Page { // Network
                 Check { key: "network/enabled"; text: qsTr("Enable Network (web control and API)") }
-                Field { key: "network/name"; text: qsTr("Network Name"); def: "Ambón" }
+                Field { key: "network/name"; text: qsTr("Network Name"); def: "OpenPresenter" }
                 Number { key: "network/port"; text: qsTr("Port"); def: 50001; from: 1024 }
                 RowLayout {
                     Label { text: qsTr("Password"); color: Theme.text; Layout.preferredWidth: 200 }
@@ -212,7 +212,7 @@ ScreensToolWindow {
                 Button { text: qsTr("Open Web Control"); enabled: NetworkApi.running; onClicked: Qt.openUrlExternally(NetworkApi.url) }
             }
             Page { // Sync
-                Check { key: "sync/enabled"; text: qsTr("Sync with a shared folder when Ambón starts") }
+                Check { key: "sync/enabled"; text: qsTr("Sync with a shared folder when OpenPresenter starts") }
                 RowLayout {
                     Label { text: qsTr("Sync folder"); color: Theme.text; Layout.preferredWidth: 200 }
                     Label { id: syncFolder; text: Prefs.value("sync/folder", qsTr("None")); color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }

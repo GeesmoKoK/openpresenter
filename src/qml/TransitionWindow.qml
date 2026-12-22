@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Advanced Transitions window (SPEC §3.7). which: "slide" | "media" (globals) | "presentation" | "cue" (uses path/cue)
 // | "custom" (edits `value`, {} = follow the global one, and reports it with picked()).

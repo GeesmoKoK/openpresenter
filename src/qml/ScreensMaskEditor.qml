@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Free-form mask editor (More ▸ Masks Editor, SPEC §4.5): the slide editor on one mask. Edits reach the screens at once.
 ScreensToolWindow {

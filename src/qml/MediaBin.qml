@@ -3,7 +3,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import Qt.labs.folderlistmodel
+import OpenPresenter
 
 // Media Bin (SPEC §1.8): outline (video inputs, playlists, folders, smart playlists) + grid or list of cues + footer.
 Rectangle {
@@ -14,6 +15,9 @@ Rectangle {
     property bool outlineOpen: true
     property bool listView: false
     property bool inputs: false                 // the Video Inputs playlist is selected
+    property bool content: false                // the Content folder is shown (toolbar Content button)
+    readonly property string contentDir: App.proRoot + "/Content"
+    onInputsChanged: if (inputs) content = false
     property int selected: -1
     readonly property var playlist: MediaPlaylists.playlists.find(p => p.uuid === MediaPlaylists.current) || null
     readonly property var shown: MediaPlaylists.items.filter(i => !root.filter || i.name.toLowerCase().indexOf(root.filter.toLowerCase()) >= 0)
@@ -47,17 +51,19 @@ Rectangle {
                     objectName: "mediaOutline"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
-                    model: [{ uuid: "inputs", name: qsTr("Video Inputs"), depth: 0, count: LiveVideo.inputs.length }].concat(MediaPlaylists.playlists)
+                    model: [{ uuid: "inputs", name: qsTr("Video Inputs"), depth: 0, count: LiveVideo.inputs.length },
+                            { uuid: "content", name: qsTr("Content"), depth: 0, count: contentFiles.count }].concat(MediaPlaylists.playlists)
                     delegate: Rectangle {
                         id: prow
                         required property var modelData
                         readonly property bool isInputs: modelData.uuid === "inputs"
+                        readonly property bool isContent: modelData.uuid === "content"
                         width: outline.width; height: Theme.rowHeight
-                        color: isInputs ? (root.inputs ? Theme.select : "transparent") : !root.inputs && MediaPlaylists.current === modelData.uuid ? Theme.select : "transparent"
+                        color: isContent ? (root.content ? Theme.select : "transparent") : root.content ? "transparent" : isInputs ? (root.inputs ? Theme.select : "transparent") : !root.inputs && MediaPlaylists.current === modelData.uuid ? Theme.select : "transparent"
                         Row {
                             x: 8 + prow.modelData.depth * 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                             Icon { visible: prow.modelData.folder === true; name: "chevron"; size: 11; rotation: prow.modelData.expanded ? 0 : -90; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
-                            Icon { name: prow.isInputs ? "livevideo" : prow.modelData.folder || prow.modelData.smart ? "folder" : "playlist"; size: 14; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+                            Icon { name: prow.isContent ? "content" : prow.isInputs ? "livevideo" : prow.modelData.folder || prow.modelData.smart ? "folder" : "playlist"; size: 14; color: Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
                             Text { text: prow.modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight; width: Math.min(implicitWidth, outline.width - 70 - prow.modelData.depth * 12) }
                         }
                         Text { visible: !prow.modelData.folder; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: prow.modelData.count; color: Theme.textDim; font.pixelSize: Theme.tiny }
@@ -65,17 +71,18 @@ Rectangle {
                             anchors.fill: parent
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: (e) => {
+                                if (prow.isContent) { root.inputs = false; root.content = true; return }
                                 if (prow.isInputs) { root.inputs = true; return }
                                 if (e.button === Qt.RightButton) { plMenu.item = prow.modelData; plMenu.popup(); return }
                                 if (prow.modelData.folder) MediaPlaylists.toggleExpanded(prow.modelData.uuid)
-                                else { root.inputs = false; root.selected = -1; MediaPlaylists.current = prow.modelData.uuid }
+                                else { root.inputs = false; root.content = false; root.selected = -1; MediaPlaylists.current = prow.modelData.uuid }
                             }
                         }
                         DropArea {   // a cue dragged from the grid moves to this playlist; files are imported into it
                             anchors.fill: parent
                             enabled: !prow.isInputs && !prow.modelData.folder
                             onDropped: (d) => {
-                                if (d.formats.indexOf("application/x-ambon-media") >= 0) MediaPlaylists.moveToPlaylist(Number(d.getDataAsString("application/x-ambon-media")), prow.modelData.uuid)
+                                if (d.formats.indexOf("application/x-openpresenter-media") >= 0) MediaPlaylists.moveToPlaylist(Number(d.getDataAsString("application/x-openpresenter-media")), prow.modelData.uuid)
                                 else if (d.hasUrls) { MediaPlaylists.current = prow.modelData.uuid; root.inputs = false; MediaPlaylists.addFiles(d.urls) }
                             }
                             Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.select; border.width: parent.containsDrag ? 2 : 0 }
@@ -89,13 +96,56 @@ Rectangle {
             spacing: 0
             LiveVideoGrid { visible: root.inputs; Layout.fillWidth: true; Layout.fillHeight: true; thumb: root.thumb }
 
+            // Content: media files in <workspace>/Content; click shows/plays one, double-click adds it to the current media playlist
+            GridView {
+                id: contentGrid
+                objectName: "contentGrid"
+                visible: root.content && !root.inputs
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true
+                leftMargin: 8; topMargin: 8
+                cellWidth: root.thumb + 8; cellHeight: root.thumb * 9 / 16 + 26
+                ScrollBar.vertical: ScrollBar {}
+                model: FolderListModel {
+                    id: contentFiles
+                    folder: "file://" + root.contentDir
+                    showDirs: false
+                    nameFilters: ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.bmp", "*.webp", "*.tif", "*.tiff", "*.heic", "*.mp4", "*.mov", "*.m4v", "*.mkv", "*.avi", "*.webm", "*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.ogg"]
+                    caseSensitive: false
+                }
+                delegate: Item {
+                    id: cc
+                    required property string filePath
+                    required property string fileName
+                    width: contentGrid.cellWidth; height: contentGrid.cellHeight
+                    Rectangle {
+                        id: cth
+                        width: root.thumb; height: root.thumb * 9 / 16; color: "black"
+                        Image { anchors.fill: parent; asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize.width: 480
+                                source: { if (MediaThumbs.revision < 0) return ""; return MediaThumbs.thumb(cc.filePath) } }
+                        Icon { visible: App.isAudioFile(cc.filePath); anchors.centerIn: parent; name: "audio"; size: 24; color: Theme.textDim }
+                    }
+                    Text { y: cth.height + 3; width: root.thumb; text: cc.fileName; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideMiddle; horizontalAlignment: Text.AlignHCenter }
+                    TapHandler {
+                        onTapped: App.isAudioFile(cc.filePath) ? App.triggerAudio(cc.filePath) : App.triggerMedia(cc.filePath)
+                        onDoubleTapped: { MediaPlaylists.addFiles(["file://" + cc.filePath]); root.content = false }
+                    }
+                }
+                Text {
+                    anchors.centerIn: parent; visible: contentGrid.count === 0
+                    width: parent.width - 40; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    text: qsTr("No content yet. Put images, videos and audio in %1").arg(root.contentDir)
+                    color: Theme.textDisabled; font.pixelSize: Theme.body
+                }
+            }
+
             Item {
-                visible: !root.inputs
+                visible: !root.inputs && !root.content
                 Layout.fillWidth: true; Layout.fillHeight: true
                 DropArea {
                     id: drop
                     anchors.fill: parent
-                    onDropped: (d) => { if (d.hasUrls && d.formats.indexOf("application/x-ambon-media") < 0) MediaPlaylists.addFiles(d.urls) }
+                    onDropped: (d) => { if (d.hasUrls && d.formats.indexOf("application/x-openpresenter-media") < 0) MediaPlaylists.addFiles(d.urls) }
                 }
                 GridView {
                     id: grid
@@ -116,7 +166,7 @@ Rectangle {
                         Drag.dragType: Drag.Automatic
                         Drag.active: dragger.active
                         Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
-                        Drag.mimeData: ({ "application/x-ambon-media": String(modelData.index) })
+                        Drag.mimeData: ({ "application/x-openpresenter-media": String(modelData.index) })
                         Rectangle {
                             id: th
                             width: grid.rows ? 64 : root.thumb; height: grid.rows ? 36 : root.thumb * 9 / 16
@@ -170,7 +220,7 @@ Rectangle {
                             enabled: root.filter === ""
                             keys: []
                             onDropped: (d) => {
-                                if (d.formats.indexOf("application/x-ambon-media") >= 0) MediaPlaylists.moveItem(Number(d.getDataAsString("application/x-ambon-media")), cell.modelData.index)
+                                if (d.formats.indexOf("application/x-openpresenter-media") >= 0) MediaPlaylists.moveItem(Number(d.getDataAsString("application/x-openpresenter-media")), cell.modelData.index)
                                 else if (d.hasUrls) MediaPlaylists.addFiles(d.urls, cell.modelData.index)
                             }
                             Rectangle { visible: parent.containsDrag; width: 2; height: th.height; color: Theme.select }

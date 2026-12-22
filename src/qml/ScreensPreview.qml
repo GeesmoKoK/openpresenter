@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Preview of one screen + screen picker (SPEC §1.6): enabled Audience/Stage screens, New Windowed Output ▸.
 ColumnLayout {

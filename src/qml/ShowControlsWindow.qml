@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Dark tool window: plain Window does not inherit the main window's palette or font.
 ApplicationWindow {

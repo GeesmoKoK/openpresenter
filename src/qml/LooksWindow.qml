@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Screens ▸ Edit Looks… (Ctrl+Shift+1, SPEC §4.3): look presets | per-screen layer grid.
 ScreensToolWindow {

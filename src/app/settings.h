@@ -4,8 +4,8 @@
 #include <QQmlEngine>
 #include <QVariant>
 #include "presentation.pb.h"
-#ifndef AMBON_VERSION
-#define AMBON_VERSION "0.1.0"
+#ifndef OPENPRESENTER_VERSION
+#define OPENPRESENTER_VERSION "0.1.0"
 #endif
 
 // Settings window backing store (SPEC §4.22). Scalar options live in QSettings under "prefs/";
@@ -38,8 +38,16 @@ public:
     Q_INVOKABLE int syncNow();
     void syncInBackground();      // at startup, when enabled in Settings
     static int syncDirs(const QString &from, const QString &to, bool replaceNewer);
+    // OPENPRESENTER_<suffix>; the pre-rename AMBON_<suffix> is still read for one release
+    static QString env(const QString &suffix)
+    {
+        const QByteArray now = "OPENPRESENTER_" + suffix.toLatin1();
+        return qEnvironmentVariableIsSet(now) ? qEnvironmentVariable(now) : qEnvironmentVariable("AMBON_" + suffix.toLatin1());
+    }
+    // first start after the rename: copy (never move) the settings and config/data folders of the old name
+    static bool migrateSettings(const QString &oldOrg = QStringLiteral("Ambon"), const QString &oldApp = QStringLiteral("Ambon"));
     static QString copyrightTemplate() { return QStringLiteral("“{title}” {artist} © {year} {publisher}  CCLI #{license}"); }
-    QString version() const { return QStringLiteral(AMBON_VERSION); }
+    QString version() const { return QStringLiteral(OPENPRESENTER_VERSION); }
 
 signals:
     void changed(const QString &key);

@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls as C
-import Ambon
+import OpenPresenter
 
-// Dark drop-down; shadows QtQuick.Controls' ComboBox in every file that imports Ambon last.
+// Dark drop-down; shadows QtQuick.Controls' ComboBox in every file that imports OpenPresenter last.
 C.ComboBox {
     id: c
     implicitHeight: 24

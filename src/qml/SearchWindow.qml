@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Quick Search (Ctrl+F, SPEC §1.3): presentation names and slide text across all libraries.
 // Enter opens the selection, Ctrl+Enter adds it to the selected playlist.

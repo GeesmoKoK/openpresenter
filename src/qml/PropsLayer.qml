@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Props layer content (SPEC §4.7): every prop slide, faded in/out with the Props transition.
 Item {

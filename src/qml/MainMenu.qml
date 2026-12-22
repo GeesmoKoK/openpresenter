@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Menu bar (SPEC §2). Windows/Linux shortcut column.
 MenuBar {
@@ -210,6 +210,6 @@ MenuBar {
     Menu {
         title: qsTr("&Help")
         Action { text: qsTr("Keyboard Shortcuts"); onTriggered: mb.keyMappingsRequested() }
-        Action { text: qsTr("About Ambón"); onTriggered: mb.aboutRequested() }
+        Action { text: qsTr("About OpenPresenter"); onTriggered: mb.aboutRequested() }
     }
 }

@@ -1,6 +1,6 @@
 import QtQuick
 import QtMultimedia
-import Ambon
+import OpenPresenter
 
 // Video Input layer: the input on air (LiveVideo.live), changed with the global media transition.
 TransitionHost {

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Toolbar "Looks" popover (SPEC §1.2 #7): look presets (live one checked, click = make live) + Edit Looks…
 Popup {

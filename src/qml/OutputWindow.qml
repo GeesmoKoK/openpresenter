@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Window
-import Ambon
+import OpenPresenter
 
 // One output of a screen (SPEC §4.1): fullscreen on a physical display, or a Windowed Output.
 // Shows the screen's sub-rect (grouped / edge blend), with rotation, corner pin, colour adjust and edge-blend ramps.
@@ -44,7 +44,7 @@ Window {
             property real contrast: w.out.contrast === undefined ? 1 : w.out.contrast
             property real mode: w.effectMode
             property vector3d levels: Qt.vector3d(w.level(w.out.red), w.level(w.out.green), w.level(w.out.blue))
-            fragmentShader: "qrc:/ambon/shaders/output.frag.qsb"
+            fragmentShader: "qrc:/openpresenter/shaders/output.frag.qsb"
         }
         rotation: w.out.rotation || 0
         transform: Matrix4x4 { matrix: w.out.cornerPin ? w.homography(content.width, content.height) : Qt.matrix4x4() }

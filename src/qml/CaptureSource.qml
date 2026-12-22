@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // The screen being captured, drawn at the capture size only while capturing. The parent is transparent and not part of
 // what the user sees; Capture grabs the child.

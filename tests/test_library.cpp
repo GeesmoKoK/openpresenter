@@ -30,9 +30,9 @@ private slots:
     {
         // never touch the user's library or settings
         QStandardPaths::setTestModeEnabled(true);
-        QCoreApplication::setOrganizationName("AmbonTest");
+        QCoreApplication::setOrganizationName("OpenPresenterTest");
         static QTemporaryDir root;
-        qputenv("AMBON_ROOT", root.path().toUtf8());
+        qputenv("OPENPRESENTER_ROOT", root.path().toUtf8());
     }
 
     void zipRefusesOverlapsAndTotalOverflow()

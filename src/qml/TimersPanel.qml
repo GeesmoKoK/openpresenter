@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Show Controls ▸ Timers (SPEC §4.9): clock row + one row per timer.
 Item {

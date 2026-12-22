@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Capture Settings (SPEC §4.20): preset, source screen, destination, format, Start / Stop.
 ScreensToolWindow {

@@ -76,10 +76,14 @@ public:
     // on-canvas rich text editing
     Q_INVOKABLE void beginText(QQuickTextDocument *doc, int index);
     Q_INVOKABLE void endText(bool commit = true);
-    // UI audit hooks: AMBON_EDIT_SELECT=<index>, AMBON_EDIT_TAB=<n>, AMBON_EDIT_TEXT=1, AMBON_EDIT_CMD=<command,…>
-    Q_INVOKABLE QString env(const QString &name) const { return qEnvironmentVariable(qPrintable(name)); }
+    // UI audit hooks: OPENPRESENTER_EDIT_SELECT=<index>, OPENPRESENTER_EDIT_TAB=<n>, OPENPRESENTER_EDIT_TEXT=1, OPENPRESENTER_EDIT_CMD=<command,…>
+    Q_INVOKABLE QString env(const QString &name) const;   // OPENPRESENTER_X also reads the old AMBON_X
     Q_INVOKABLE void setTextSelection(int start, int end);
     // wrap SlideOps calls made from the editor so adding/deleting slides is one undo step
+    // Toolbar ▸ Text (SPEC §1.2 #2): style every text element of these cues (all cues when empty) as one undo step;
+    // keys as in props()/setProp: font.family font.size bold italic underline color align tstroke.* tshadow.*
+    Q_INVOKABLE int formatSlides(const QString &path, const QVariantList &cues, const QVariantMap &style);
+    Q_INVOKABLE QVariantMap slideTextStyle(const QString &path, int cue) const;   // props of the first text element
     Q_INVOKABLE void beginSlideOp();
     Q_INVOKABLE void endSlideOp() { m_own = false; }
 

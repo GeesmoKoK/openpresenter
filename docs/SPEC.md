@@ -1,10 +1,10 @@
-# Ambón — Functional & UI Specification
+# OpenPresenter — Functional & UI Specification
 
 Target parity: **ProPresenter 22.x** (Renewed Vision). Latest builds at time of writing:
 22 (Nov 5 2026), 22.0.1 (Nov 12), 22.1 (Dec 1), 22.2 beta (Dec 17 2026).
 Spec date: 2026-12-20.
 
-Ambón is an original Qt 6 / QML application. It must match ProPresenter's workflow, layout,
+OpenPresenter is an original Qt 6 / QML application. It must match ProPresenter's workflow, layout,
 behaviour, shortcuts and file formats. It must NOT use the ProPresenter name, logo, icon artwork,
 the Renewed Vision brand, or any bundled ProContent / Bright Side theme assets. Every icon is drawn
 from scratch (we describe the glyph so our icon set can mimic the meaning, not the pixels).
@@ -18,9 +18,10 @@ Every non-obvious statement carries one of these tags:
 | Tag | Meaning |
 |-----|---------|
 | **[KB]** | Stated in an official Renewed Vision support article (support.renewedvision.com, 242 articles pulled 2026-12-20). |
+| **[RV]** | Stated in other official Renewed Vision material (renewedvision.com blog/guides). |
 | **[RN]** | Stated in the official release notes (renewedvision.com/propresenter/release-notes). |
-| **[PROTO]** | Derived from the ProPresenter 7 protobuf schema in `ambon/proto/` (greyshirtguy, MIT). These are the field names/enums the real app serialises, so they are authoritative for options that exist. |
-| **[FIX]** | Verified by decoding our own fixtures in `ambon/tests/fixtures/pro7/*.pro` with `protoc --decode=rv.data.Presentation`. |
+| **[PROTO]** | Derived from the ProPresenter 7 protobuf schema in `proto/` (greyshirtguy, MIT). These are the field names/enums the real app serialises, so they are authoritative for options that exist. |
+| **[FIX]** | Verified by decoding our own fixtures in `tests/fixtures/pro7/*.pro` with `protoc --decode=rv.data.Presentation`. |
 | **[INF]** | Inferred from long-standing ProPresenter 7 behaviour, screenshots described in tutorials, or community knowledge. Probably right; verify against a real install before freezing. |
 | **[EST]** | Estimate (pixel sizes, hex colours). No official source exists. Tune visually. |
 
@@ -106,15 +107,15 @@ Toolbar height ≈ 52 px [EST]; icon above a small label (label 10–11 px) [INF
 | 2 | **Text** ("Aa"/T glyph) | Popover to quickly set font, size, alignment, stroke, shadow for the **selected slides** without opening the editor. |
 | 3 | **Theme** (palette/brush glyph) | Popover theme picker: list of themes → theme slides (thumbnails); "+" new theme, pen icon edit theme; image icon toggles "apply media actions" when applying [KB]. Right-click a theme: Rename Theme / Delete Theme [KB]. |
 | 4 | **Mode segmented control**: **Show**, **Edit**, **Reflow**, **Bible**, **More ▾** | More ▾ menu: Stage Editor, Theme Editor, CCLI Editor, Props Editor, Masks Editor [KB]. Bible hidden when House of Worship integrations off [KB]. |
-| 5 | **ProContent** | Toggles ProContent inside the Media Bin (opens bin if closed; navigates to ProContent if bin shows a playlist; closes bin if ProContent already shown) [KB]. Ambón: generic "Content Store" slot, P2. |
+| 5 | **ProContent** | Toggles ProContent inside the Media Bin (opens bin if closed; navigates to ProContent if bin shows a playlist; closes bin if ProContent already shown) [KB]. OpenPresenter: same three-state toggle on a local **Content** folder (`<workspace>/Content`) shown in the Media Bin; click shows/plays a file, double-click adds it to the current media playlist. |
 | 6 | **Media** | Show/hide Media Bin. ⌃V (mac) / Ctrl+Shift+V (win) [KB]. |
-| 7 | **Looks** | Popover: list of Look presets, current one checked, click = make live; "Edit Looks…" [KB/INF]. |
+| 7 | **Looks** (disguise glyph: round glasses over a moustache, our own line drawing; the eye glyph is kept for visibility toggles) | Popover: list of Look presets, current one checked, click = make live; "Edit Looks…" [KB/INF]. |
 | 8 | **Live** | Start/stop capture (record/stream); opens Capture Settings. Indicator colours: green ok, yellow dropping frames, red lost/stopped [KB]. |
 | 9 | **Audience** / **Stage** toggles | Turn system-display audience / stage screens on/off. Status dot above (green = on). SDI, NDI, Syphon outputs are always on and unaffected [KB]. ⌘1 / ⌘2. |
-| 10 | **Notifications** (bell) | Feed of account notifications & product updates [KB]. |
+| 10 | **Notifications** (bell) | Feed of account notifications & product updates [KB]. OpenPresenter: feed of the app's own problems (missing media, missing playlist presentations, failed imports, capture, video input and network errors), red dot while unread, Clear. |
 | 11 | **Status** | Active account (click → Account settings), active workspace + workspace switcher, Cloud sync progress, Media Manager pause/restart [KB]. |
 
-The legacy "Store" button is hidden with HoW integrations off [KB]; not needed in Ambón.
+The legacy "Store" button is hidden with HoW integrations off [KB]; not needed in OpenPresenter.
 
 ### 1.3 Library & Playlist sidebar (left)
 
@@ -124,7 +125,7 @@ The legacy "Store" button is hidden with HoW integrations off [KB]; not needed i
   Import… .
 - Section "Libraries": each library row (book/folder glyph + name). Selected row highlight.
 - Section "Playlists": tree of playlists and playlist folders (disclosure triangles). Planning
-  Center playlists use a blue Planning-Center-style badge [KB]; Ambón: blue "calendar-check" glyph.
+  Center playlists use a blue Planning-Center-style badge [KB]; OpenPresenter: blue "calendar-check" glyph.
 - Right-click library: Rename, Delete, Reveal in Finder/Explorer, Export… [INF].
 - Right-click playlist: Rename, Duplicate, Delete, Save as Playlist Template [KB], Convert to
   Standard Playlist (PCO only) [KB], Export to ProDisplay (v22) [KB], Export… , Hot Key [INF].
@@ -240,7 +241,7 @@ preview while recording/streaming [KB].
      coloured underline/dot in the layer colour [INF/EST]. Hover tooltip "Clear <Layer> (F-key)".
    - Shortcuts: F1 All, F2 Slide, F3 Media, F4 Props, F5 Audio, F6 Messages, F7 Announcements [KB].
    - v21.4 and earlier had a "Clear to Logo" button here; **removed in v22** (use prop + macro) [KB].
-     Ambón: do NOT implement Clear to Logo (match v22).
+     OpenPresenter: do NOT implement Clear to Logo (match v22).
 
 **Transport** (under clear row) [KB]:
 - Layer selector (tabs or drop-down): **Presentation** (slide/media layer), **Announcements**,
@@ -329,19 +330,19 @@ Shortcuts marked **[KB]** come from the official "Keyboard Shortcuts in ProPrese
 (updated 2026-10-09). Items without a shortcut are [INF] unless tagged. Format: macOS / Windows.
 On Windows the "ProPresenter" application menu items live under File/Edit/Help.
 
-### 2.1 Application menu ("Ambón" on macOS)
+### 2.1 Application menu ("OpenPresenter" on macOS)
 
 | Item | Shortcut |
 |------|----------|
-| About Ambón | — |
+| About OpenPresenter | — |
 | Check for Updates… | — |
 | Settings… | ⌘, / Ctrl+, [KB] |
 | Key Mappings… (Windows: Edit ▸ Key Mappings) | — [KB] |
 | Services ▸ (macOS) | — |
-| Hide Ambón | ⌘H / n/a [KB] |
+| Hide OpenPresenter | ⌘H / n/a [KB] |
 | Hide Others | ⌥⌘H / n/a [KB] |
 | Show All | — |
-| Quit Ambón | ⌘Q / Ctrl+Q [KB] |
+| Quit OpenPresenter | ⌘Q / Ctrl+Q [KB] |
 
 ### 2.2 File
 
@@ -453,7 +454,7 @@ Note: ⌘0 means Stage-Only in Show mode and "Fit Slide into Edit Window" in Edi
 | Action Palette | ⌃⇧C / Alt+C [KB] |
 | Timecode | — [KB] |
 | Test Patterns | — [KB] |
-| ProPresenter Control (local web remote) → Ambón "Web Control" | — [KB] |
+| ProPresenter Control (local web remote) → OpenPresenter "Web Control" | — [KB] |
 | Download Manager | n/a / Ctrl+J [KB] |
 | Slide View ▸ Grid / Table / Easy, Slides by Group (v21.3) | — [RN] |
 
@@ -486,8 +487,8 @@ Note: ⌘0 means Stage-Only in Show mode and "Fit Slide into Edit Window" in Edi
 
 | Item | Shortcut |
 |------|----------|
-| Enable Calendar (toggle) | has a shortcut [KB, key unspecified] → Ambón ⌘⇧E [EST] |
-| New Event | has a shortcut [KB] → Ambón ⌘⇧N in calendar context [EST] |
+| Enable Calendar (toggle) | has a shortcut [KB, key unspecified] → OpenPresenter ⌘⇧E [EST] |
+| New Event | has a shortcut [KB] → OpenPresenter ⌘⇧N in calendar context [EST] |
 
 ### 2.9 Window
 
@@ -501,7 +502,7 @@ Note: ⌘0 means Stage-Only in Show mode and "Fit Slide into Edit Window" in Edi
 
 ### 2.10 Help
 
-ProPresenter Help (→ Ambón docs), Keyboard Shortcuts, Release Notes, Report an Issue… [KB "Help ▸
+ProPresenter Help (→ OpenPresenter docs), Keyboard Shortcuts, Release Notes, Report an Issue… [KB "Help ▸
 Report an Issue"], Send Logs, API Documentation (also button in Network settings) [KB].
 
 ---
@@ -727,7 +728,7 @@ presentations on the left [INF]. Global display settings in Settings ▸ General
 
 Editor toolbar → Stickers window: categories Featured, Icons, Shapes, Characters, Crosses, Effects,
 Elements; "See all"; Filter field; hover previews animation; drag or double-click to add; becomes a
-looping media object (Shape ▸ Fill ▸ Inspector for effects/colour). Ambón: P2, generic animated
+looping media object (Shape ▸ Fill ▸ Inspector for effects/colour). OpenPresenter: P2, generic animated
 sticker pack format (our own assets).
 
 ### 3.3 Reflow mode [KB]
@@ -764,7 +765,7 @@ slide, else at end) · Save to Selected Playlist (after the selected item, else 
 **Previous Verse / Next Verse** buttons, also on saved Bible presentations; cross chapter
 boundaries [KB]. Bible slides are generated at the first audience screen's resolution [KB].
 Bible reference metadata saved in the presentation [PROTO BibleReference].
-Bibles are licensed downloads (account) [KB]; Ambón: import open formats (OSIS, Zefania XML,
+Bibles are licensed downloads (account) [KB]; OpenPresenter: import open formats (OSIS, Zefania XML,
 USFM, SWORD modules) — P1.
 
 ### 3.5 More ▾ editors
@@ -798,7 +799,7 @@ drop-down at top-left to choose the item. Tabs (icon tabs, top-right; only relev
    (Automatic/Disabled) · Alpha type (straight/premultiplied) · Thumbnail position [KB/PROTO].
 3. **Transition**: per-cue transition (else global media transition) [KB].
 4. **Effects**: effect stack + effect presets (§4.18) [KB].
-5. **Audio**: master volume, per-channel volume/mute, routing matrix (media channels × Ambón
+5. **Audio**: master volume, per-channel volume/mute, routing matrix (media channels × OpenPresenter
    channels) with Mapping ▸ Auto / Clear [KB/PROTO AudioProperties].
 6. **Playback Markers**: list (colour, timecode, name, actions); Add Marker at playhead; right-click
    timeline to add; context menu: Rename, Color, Add/Edit/Remove Action, Cut/Copy/Paste/Duplicate,
@@ -817,7 +818,7 @@ Images show only Information, Properties, Transition, Effects [KB].
 - "Default" (top-left) reverts the context to the global transition [KB].
 - Global slide transition and global media transition buttons offer Cut, Dissolve (0.1–5.0 s), and
   "Advanced…" [KB].
-- Ambón transition set (P1 minimum): Cut, Dissolve, Fade Through Color, Push (4 dir), Wipe (8 dir),
+- OpenPresenter transition set (P1 minimum): Cut, Dissolve, Fade Through Color, Push (4 dir), Wipe (8 dir),
   Slide/Move In (4), Reveal (4), Zoom In/Out, Iris/Circle, Blur Dissolve, Flip (3D), Cube (3D),
   Page Curl, Swap, Doorway, Ripple, Mosaic, Light Leak [INF — exact PP list unpublished].
 - Hierarchy (most specific wins): object build > slide transition > presentation transition >
@@ -860,9 +861,9 @@ Window layout [KB/INF]:
 - Bottom: **Test Patterns** button [KB]; "Bit Depth/HDR" section → Settings ▸ Screens [KB].
 - Screen arrangement types [KB/PROTO]: **Single** (one screen → one output), **Mirror** (one screen →
   N outputs), **Grouped** (rows × columns video wall), **Edge Blend** (2–3+ projectors, overlaps).
-- Limits: v18.2 raised the cap to 16 screens [RN]; Ambón: no hard cap, warn above 16.
+- Limits: v18.2 raised the cap to 16 screens [RN]; OpenPresenter: no hard cap, warn above 16.
 - Output types [PROTO OutputDisplay.Type]: Screen (system display, fullscreen borderless window on
-  that display), Card (SDI), NDI, Syphon, Custom. Ambón on Linux: system displays (Wayland/X11
+  that display), Card (SDI), NDI, Syphon, Custom. OpenPresenter on Linux: system displays (Wayland/X11
   fullscreen), NDI (SDK, P1), DeckLink (P2), Spout/Syphon equivalents (P2; on Linux use PipeWire
   video stream as a "virtual output").
 - **Windowed Output** (v18): any screen in a movable/resizable window, multiple allowed, opened from
@@ -930,7 +931,7 @@ Rules [KB]:
   Media** (media actions, not slide-object media), **Video Input** [KB/PROTO layer_targets,
   timeline_targets].
 - Extra flags [PROTO]: `is_hidden_in_preview` (don't show button under preview),
-  `clear_presentation_next_slide` (Ambón UI: "Next slide click re-shows presentation from start"
+  `clear_presentation_next_slide` (OpenPresenter UI: "Next slide click re-shows presentation from start"
   — [INF] semantics, verify).
 - Each clear group becomes a button in the clear row, an action (Clear ▸ Clear Group ▸ <name>), a
   key-mappable command and an API target [KB/PROTO].
@@ -1122,7 +1123,7 @@ Text tab ▸ Linked Text sources (also Shape ▸ Fill sources where relevant):
   validation shows kind (live / on-demand + duration) and blocks creation on error; plays on
   Media/Audio layer with normal transport (scrub only for on-demand) [KB/PROTO HlsStream].
 - **AirCast receiver** (v18; AirPlay input; one instance; internal name, AirPlay display name,
-  optional password, audio source) [KB]. Ambón: P2 (UxPlay-style receiver plug-in).
+  optional password, audio source) [KB]. OpenPresenter: P2 (UxPlay-style receiver plug-in).
 - Supported files [INF]: video mov/mp4/m4v/mkv(?)/avi/wmv(win), ProRes, HAP, H.264/H.265, AV1 (v22.2
   [RN]); images jpg/png/gif/heic/tiff/bmp/webp/svg(?); audio mp3/aac/m4a/wav/aiff/flac(?).
 
@@ -1142,11 +1143,11 @@ Text tab ▸ Linked Text sources (also Shape ▸ Fill sources where relevant):
 
 ### 4.16 Audio settings & routing (Settings ▸ Audio) [KB/PROTO]
 
-- Channel Count (Ambón internal buses, up to 16; ≥4 recommended for streaming) [KB].
+- Channel Count (OpenPresenter internal buses, up to 16; ≥4 recommended for streaming) [KB].
 - **Inspector** output: "Listen on Main" default or a device [KB].
 - **Main**: device, delay, volume, Channel Routing… [KB]; "None" allowed (when using SDI/NDI only).
 - **SDI & NDI**: enable + routing + volume [KB].
-- Routing window: rows = sources (Ambón channels), columns = device channels; click cells; channel
+- Routing window: rows = sources (OpenPresenter channels), columns = device channels; click cells; channel
   name editable; per-row **M** (mute) **S** (solo) **T** (test tone); top-left M (mute all) / S (clear
   solos); Mapping ▾ Auto (1:1) / Clear [KB/PROTO LogicalChannel].
 - Media → internal channels default 1:1; per-cue matrix in Media Inspector ▸ Audio [KB].
@@ -1193,7 +1194,7 @@ category, drag onto slides, macros, playback markers, calendar events, headers [
 - Effect = render id + name + category + variables (Int, Float, Double, Color, Direction (9-way),
   Grouping (char/word/line/all), Motion (none/grow/shrink/up/down), Motion Style
   (subtle/standard/dramatic)) [PROTO Effect]. Effect Presets (named stacks) [PROTO].
-- Ambón built-in set (P1, GLSL): Color Adjust (brightness/contrast/saturation/hue/gamma), Blur,
+- OpenPresenter built-in set (P1, GLSL): Color Adjust (brightness/contrast/saturation/hue/gamma), Blur,
   Sharpen, Vignette, Sepia, Monochrome, Invert, Color Tint, Chroma Key, Luma Key, Pixelate, Posterize,
   Mirror, Kaleidoscope, Edge/Outline, Glow, Halftone, Bad TV/Scanlines, Zoom Blur, Motion Blur
   [INF — PP list not published; names are ours].
@@ -1210,7 +1211,7 @@ category, drag onto slides, macros, playback markers, calendar events, headers [
   kept, styling/geometry from the theme; "special" runs preserved [KB].
 - Alternate theme per screen in Looks restyles live text without changing the presentation [KB].
 - Bible and Messages use themes for layout [KB]. Library-wide apply supported [KB "entire libraries"].
-- Bundled theme "Bright Side" (v22) with text animations — Ambón ships its own original themes.
+- Bundled theme "Bright Side" (v22) with text animations — OpenPresenter ships its own original themes.
 
 ### 4.20 Timecode, Calendar, Capture
 
@@ -1230,7 +1231,7 @@ ProRes 422 Proxy/LT/422/HQ/4444/4444 XQ/HAP/HAP Alpha/HAP Q/HAP Q Alpha/Notch) �
 Key, Encoding resolution & fps & bitrates, Save Local Copy + Save To, Audio channel map) · **Resi**
 (destination group, encoder profile); Resolution (presets/custom), Frame Rate (23.98/24/25/29.97/30/
 50/59.94/60); Start Capture / Stop Capture; indicator colours green/yellow/red [KB/PROTO Recording].
-Ambón: Disk + RTMP via FFmpeg (P1), Resi (no).
+OpenPresenter: Disk + RTMP via FFmpeg (P1), Resi (no).
 
 ### 4.21 Planning Center, CCLI, SongSelect, MultiTracks (House of Worship) [KB/PROTO]
 
@@ -1250,7 +1251,7 @@ Presentation, Import File, Search to Link (Library/SongSelect/MultiTracks → Li
 Cancel → "Link…") [KB]. Headers non-editable; "Update Available" banner; Hide Item / Unhide;
 Convert to Standard Playlist (irreversible) [KB]. PCO Live window (View ▸ Planning Center): plan
 picker, Take Control, prev/next, chat, floating window [KB].
-Ambón: implement PCO via public API OAuth (P2).
+OpenPresenter: implement PCO via public API OAuth (P2).
 
 **CCLI copyright display** (Settings ▸ General, bottom) [KB/PROTO CCLIDocument]: Enable Copyright
 Display; display on First Slide / Last Slide / First and Last / All Slides; CCLI License number;
@@ -1259,7 +1260,7 @@ Number; reorder); Edit Template (theme slide for position/appearance).
 
 **SongSelect** (Quick Search ▸ CCLI source): login, search by title or song number, preview few lines,
 Import (Enter) [KB]. **MultiTracks** (Quick Search 3rd source): lyrics, chords, automation, 1/2/4
-lines per slide, key [KB]. Ambón: P2 (requires partner agreements) — design the Quick Search source
+lines per slide, key [KB]. OpenPresenter: P2 (requires partner agreements) — design the Quick Search source
 plug-in interface now.
 
 ### 4.22 Preferences / Settings window (every tab) [KB/PROTO]
@@ -1271,7 +1272,7 @@ Sidebar-tab window (left list, right pane). Tabs in order [KB/INF]:
    Korean, Norwegian, Czech, Simplified Chinese, Russian) [KB]; Copyright Display block (§4.21);
    workspace switcher / join Cloud workspace [KB]. (Logo option removed in v22 [RN].)
 2. **Account** [KB]: sign in/out, organisation, seat type (Presenter / Cloud Editor / Local Editor;
-   counts available), ProContent account (Free/Premium, Manage Account). Ambón: no seats; keep panel
+   counts available), ProContent account (Free/Premium, Manage Account). OpenPresenter: no seats; keep panel
    for optional cloud sync account (P2).
 3. **Screens** [KB/PROTO]: Enable screens at launch; Show Performance Statistics On Screen; Ignore
    Background Colors; Clock source; Show Keynote and PowerPoint (legacy); Disable Blackmagic sync
@@ -1322,8 +1323,8 @@ inputs: computer keyboard or MIDI note (channel/pitch/velocity); separate macOS/
 - v22 storage: one folder per workspace — macOS `~/Library/Application Support/RenewedVision/
   ProPresenter/Workspaces/`, Windows `%APPDATA%\RenewedVision\ProPresenter\Workspaces` [KB]; cannot
   live on network/cloud-sync folders [KB]. Pre-v22: `~/Documents/ProPresenter/Libraries/<lib>/*.pro`
-  + Application Support configuration [INF]. Ambón: own workspace root
-  (`~/.local/share/Ambon/Workspaces/<uuid>/`) with the same internal document types; importer for both
+  + Application Support configuration [INF]. OpenPresenter: own workspace root
+  (`~/.local/share/OpenPresenter/Workspaces/<uuid>/`) with the same internal document types; importer for both
   PP layouts.
 - Workspace-level documents [PROTO]: ProPresenterWorkspace (screens, looks, masks, inputs, stage
   mappings, audio, capture), PlaylistDocument (type Presentation/Media/Audio; root playlist tree,
@@ -1336,13 +1337,13 @@ inputs: computer keyboard or MIDI note (channel/pitch/velocity); separate macOS/
   across machines/OS [KB/PROTO URL.LocalRelativePath].
 - Import formats [INF/RN]: ProPresenter 6 `.pro6` (XML; fixtures in tests/fixtures/pro6), ProPresenter
   4/5, PowerPoint .pptx (v21 importer, optional backgrounds), Keynote (macOS), plain text/RTF/DOCX
-  (lyrics split on blank lines), ChordPro, SongSelect .usr/.txt, OpenLyrics XML (Ambón extra).
+  (lyrics split on blank lines), ChordPro, SongSelect .usr/.txt, OpenLyrics XML (OpenPresenter extra).
 - Export [INF]: presentation `.pro`, bundles (`.probundle` = zip of .pro + media), playlist
   (`.proplaylist` = zip of playlist doc + presentations + media), PDF/print, text.
 - Missing media warning: yellow ⚠ on slide; relink dialog [KB].
 - Autosave, no Save command; macOS "Ask to keep changes" prompt is OS behaviour [KB].
 - Cloud workspaces (v22, near-real-time sync, Presenter/Cloud Editor seats, Status popover shows
-  sync) [KB/RN] — Ambón P2 (optional self-hosted sync).
+  sync) [KB/RN] — OpenPresenter P2 (optional self-hosted sync).
 
 ### 4.24 Playlist types and item types [KB/PROTO]
 
@@ -1382,13 +1383,13 @@ playlist (not an item) shows all its presentations' slides consecutively in the 
   themes, timers (CRUD, start/stop/reset/increment, system time, video countdown), transport
   ({layer}: play, pause, skip_backward, skip_forward, go_to_end, time GET/PUT, auto_advance,
   current media), trigger (next, previous, cue index, media/audio next/previous), video inputs.
-  Streaming GETs with `?chunked=true` [INF]. Ambón: implement the same URL set (P1), JSON shapes per
+  Streaming GETs with `?chunked=true` [INF]. OpenPresenter: implement the same URL set (P1), JSON shapes per
   proto messages.
 - **TCP/IP API** [KB]: one JSON object per line terminated by CRLF; request `{"url","method"?,"body"?,
   "chunked"?}` (method defaults GET, POST if body); response `{"url","data"}` or `{"url","error"}`;
   204 → no response; chunked → one line per update.
 - **Remote app protocol**: ProPresenter Remote (v20+) uses the v1 API; Classic remote used legacy
-  websocket "Pro Remote" protocol (controller/observer passwords) [KB/PROTO]. Ambón: web remote first.
+  websocket "Pro Remote" protocol (controller/observer passwords) [KB/PROTO]. OpenPresenter: web remote first.
 - **Web Control** (≈ ProPresenter Control, View ▸ ProPresenter Control) [KB]: page with Looks,
   Macros, Audio transport, Audio playlists, System time, Capture, Screen toggles, Library playlist
   (view only), Timers, Messages, Announcement transport, etc. Not customisable.
@@ -1407,12 +1408,12 @@ playlist (not an item) shows all its presentations' slides consecutively in the 
   Props, 26–30 Clear Audio, 31–35 Clear Logo, 36–40 Transport Beginning, 41–45 Play, 46–50 Pause,
   51–55 Toggle Play/Pause, 56–60 Previous Cue, 61–65 Next Cue, 66–70 Start Timeline, 71–75 Stop
   Timeline, 76–80 Timeline Beginning.
-- **Stream Deck** plug-in (uses API) [KB]. Ambón: document API so Companion/Stream Deck plug-ins work.
+- **Stream Deck** plug-in (uses API) [KB]. OpenPresenter: document API so Companion/Stream Deck plug-ins work.
 
 ### 4.26 Test patterns (View ▸ Test Patterns) [KB/PROTO]
 
 Patterns: Audio Video Sync, Blend Grid (grid, circles, lines, invert, spacing), Color Bars, Focus,
-Greyscale, Lines, Logo Bounce (Ambón: own logo-less bouncing square), Radar, Solid Color (black,
+Greyscale, Lines, Logo Bounce (OpenPresenter: own logo-less bouncing square), Radar, Solid Color (black,
 white, custom, intensity), Text. Target screen selector; properties panel per pattern [KB/PROTO].
 
 ### 4.27 Misc
@@ -1439,8 +1440,9 @@ All are remappable in Key Mappings (§4.22). Columns: macOS / Windows (Linux = W
 |--------|-------|---------------|--------|
 | Next slide | → | → | [KB] |
 | Previous slide | ← | ← | [KB] |
-| Next slide (clicker / alt) | Space, ↓, Page Down | Space, ↓, Page Down | [INF] (presentation clickers send PgDn/PgUp) |
-| Previous slide (clicker / alt) | ↑, Page Up | ↑, Page Up | [INF] |
+| Next slide (clicker / alt) | Space, Page Down | Space, Page Down | [RV] Space; [INF] PgDn (presentation clickers send PgDn/PgUp) |
+| Previous slide (clicker / alt) | Page Up | Page Up | [INF] |
+| Select next / previous playlist item (or library presentation when a library is selected), without triggering it; → or Space then starts it at its first slide | ↓ / ↑ | ↓ / ↑ | [RV] Renewed Vision, "Volunteer Operator's Guide to ProPresenter 7": "use the up and down arrows to switch between different items in your playlist or library". The KB shortcut table has no ↑/↓ row. |
 | Next background (next cue in active media playlist) | ⌘→ | Alt+→ | [KB] |
 | Previous background | ⌘← | Alt+← | [KB] |
 | Jump to group by hot key | group's key (e.g. C = Chorus) | same | [PROTO/INF] |
@@ -1493,7 +1495,7 @@ All are remappable in Key Mappings (§4.22). Columns: macOS / Windows (Linux = W
 | Add search result to playlist | ⌘Return | Ctrl+Enter [KB] |
 
 Conflict note: on Windows/Linux Ctrl+S is "Show mode", NOT Save (autosave app) [KB]; Ctrl+C in a
-text field still copies — panel shortcuts only fire when focus is not in an editable field (Ambón
+text field still copies — panel shortcuts only fire when focus is not in an editable field (OpenPresenter
 rule; PP uses Ctrl+Shift+C for Timers on Windows precisely to avoid this [KB]).
 
 ### 5.5 Editing shortcuts used from Show mode
@@ -1509,7 +1511,7 @@ rule; PP uses Ctrl+Shift+C for Timers on Windows precisely to avoid this [KB]).
 | Import file | ⇧⌘I | Ctrl+Shift+I [KB] |
 | Reflow: insert slide break | ⌥Return | Alt+Enter [KB mac; INF win] |
 
-### 5.6 Focus & keyboard model (Ambón implementation rules) [INF]
+### 5.6 Focus & keyboard model (OpenPresenter implementation rules) [INF]
 
 1. Global live-control shortcuts (arrows, space, F-keys, hot keys) work whenever the main window is
    key and focus is not in a text input. Text inputs swallow them.
@@ -1714,5 +1716,5 @@ Shell
   Stream Actions; AirCast Receiver; How to Disable Screens.
 - Release notes page: renewedvision.com/propresenter/release-notes (v17 → 22.2 beta).
 - Feature list: renewedvision.com/propresenter/all-features.
-- Protobuf schema: `ambon/proto/*.proto` (ProPresenter 7 proto, MIT, greyshirtguy).
-- Fixtures: `ambon/tests/fixtures/pro7/*.pro`, `ambon/tests/fixtures/pro6/*.pro6`.
+- Protobuf schema: `proto/*.proto` (ProPresenter 7 proto, MIT, greyshirtguy).
+- Fixtures: `tests/fixtures/pro7/*.pro`, `tests/fixtures/pro6/*.pro6`.

@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Test pattern renderer (SPEC §4.26). Settings come from Screens.testPattern:
 // type: colorBars | grayScale | blendGrid | focus | lines | black | white | customColor | text | videoSync | bounce | radar

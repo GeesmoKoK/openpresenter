@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Editable list of actions (SPEC §4.17) used by the macro and calendar editors.
 // `actions` is a list of Actions.toMap() maps; every edit emits edited(newList).
@@ -67,7 +67,7 @@ Item {
                 }
                 DropArea {   // from the Action Palette
                     anchors.fill: parent
-                    onDropped: (d) => { const t = d.getDataAsString("application/x-ambon-action"); if (t) root.add(t); else d.accepted = false }
+                    onDropped: (d) => { const t = d.getDataAsString("application/x-openpresenter-action"); if (t) root.add(t); else d.accepted = false }
                 }
                 Text { anchors.centerIn: parent; visible: list.count === 0; text: qsTr("No actions"); color: Theme.textDisabled; font.pixelSize: Theme.small }
             }

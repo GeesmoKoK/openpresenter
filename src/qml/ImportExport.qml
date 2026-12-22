@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
-import Ambon
+import OpenPresenter
 
 // File ▸ Import / Export dialogs (SPEC §2.2). Instantiate once per window and call the functions.
 Item {

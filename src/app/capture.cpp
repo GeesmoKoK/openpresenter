@@ -1,4 +1,5 @@
 #include "capture.h"
+#include "notifications.h"
 #include "actions.h"
 #include "mediaengine.h"
 #include "prodoc.h"
@@ -230,6 +231,7 @@ void Capture::stop()
 void Capture::fail(const QString &why)
 {
     m_error = why;
+    Notifications::instance()->post("capture", tr("Capture stopped: %1").arg(why));
     m_tick.stop();
     if (std::exchange(m_active, false)) { m_recorder.stop(); listen(false); }
     m_status = "error";

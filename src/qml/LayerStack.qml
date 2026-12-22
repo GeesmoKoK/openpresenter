@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Audience layer stack for one screen (SPEC §4.2), bottom → top:
 // Screen Color, Live Video, Media, Slide (+ presentation/slide bg colours), Announcements, Props, Messages, Mask,

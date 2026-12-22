@@ -229,9 +229,9 @@ private slots:
     void canvasInteraction()
     {
         const QString qml = QML_DIR;
-        qmlRegisterSingletonInstance("Ambon", 1, 0, "EditorOps", ops);
-        qmlRegisterType<EditorSlideView>("Ambon", 1, 0, "EditorSlideView");
-        qmlRegisterSingletonType(QUrl::fromLocalFile(qml + "/Theme.qml"), "Ambon", 1, 0, "Theme");
+        qmlRegisterSingletonInstance("OpenPresenter", 1, 0, "EditorOps", ops);
+        qmlRegisterType<EditorSlideView>("OpenPresenter", 1, 0, "EditorSlideView");
+        qmlRegisterSingletonType(QUrl::fromLocalFile(qml + "/Theme.qml"), "OpenPresenter", 1, 0, "Theme");
         QQuickView v;
         v.engine()->setImportPathList({QLibraryInfo::path(QLibraryInfo::QmlImportsPath)}); // not the app module next to the binary
         v.setResizeMode(QQuickView::SizeRootObjectToView);

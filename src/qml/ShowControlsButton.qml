@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Small icon button used inside the Show Controls panels and their editors.
 AbstractButton {

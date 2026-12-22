@@ -1,4 +1,5 @@
 #include "appcontroller.h"
+#include "notifications.h"
 #include "docstore.h"
 #include "mediacue.h"
 #include "actions.h"
@@ -26,7 +27,8 @@ AppController::AppController(QObject *parent) : QObject(parent)
 {
     QSettings s;
     QString def = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath("ProPresenter");
-    m_root = qEnvironmentVariableIsSet("AMBON_ROOT") ? qEnvironmentVariable("AMBON_ROOT") : s.value("library/root", def).toString();
+    const QString envRoot = Prefs::env("ROOT");
+    m_root = !envRoot.isEmpty() ? envRoot : s.value("library/root", def).toString();
     m_library = s.value("library/current", "Default").toString();
     setupRoot();
     m_rescan.setSingleShot(true);
@@ -44,6 +46,7 @@ void AppController::setupRoot()
     QDir().mkpath(libraryDir());
     QDir().mkpath(QDir(m_root).filePath("Playlists"));
     QDir().mkpath(QDir(m_root).filePath("Media"));   // MediaBin lists the cwd if this is missing
+    QDir().mkpath(QDir(m_root).filePath("Content"));   // toolbar Content: the Media Bin lists it (FolderListModel shows the cwd if missing)
     const QStringList own = Prefs::instance()->value("media/searchPaths").toStringList();
     DocStore::instance()->setMediaDirs(!own.isEmpty() ? own : QStringList{QDir(m_root).filePath("Media"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
                                         QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)});
@@ -194,7 +197,7 @@ void AppController::loadPlaylists()
 {
     m_playlists.Clear();
     m_playlistTime = QFileInfo(playlistFile()).lastModified();
-    // earlier Ambón versions named the file after the library
+    // earlier OpenPresenter versions named the file after the library
     const QString file = QFileInfo::exists(playlistFile()) ? playlistFile() : QDir(m_root).filePath("Playlists/" + m_library);
     if (!pro::loadPlaylist(file, m_playlists) || !m_playlists.has_root_node()) {
         m_playlists.Clear();
@@ -268,13 +271,16 @@ QVariantList AppController::itemsOf(const QString &uuid) const
             QString path = pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")});
             m["path"] = path;
             m["missing"] = path.isEmpty();
+            if (path.isEmpty()) Notifications::instance()->post("media", tr("Missing presentation in playlist: %1").arg(m["name"].toString()));
             m["arrangement"] = pro::uuid(it.presentation().arrangement());
             m["arrangementName"] = QString::fromStdString(it.presentation().arrangement_name());
             m["announcements"] = it.presentation().content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS;
         } else if (it.has_cue()) {
             m["kind"] = "cue";
             for (const auto &a : it.cue().actions())
-                if (a.has_media()) { m["file"] = pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs()); m["missing"] = m["file"].toString().isEmpty(); break; }
+                if (a.has_media()) { m["file"] = pro::resolveUrl(a.media().element().url(), DocStore::instance()->mediaDirs()); m["missing"] = m["file"].toString().isEmpty();
+                    if (m["missing"].toBool()) Notifications::instance()->post("media", tr("Missing media in playlist: %1").arg(m["name"].toString()));
+                    break; }
         }
         else if (it.has_placeholder()) m["kind"] = "placeholder";
         else if (it.has_planning_center()) m["kind"] = "planningCenter";
@@ -450,6 +456,7 @@ void AppController::setSelectedPath(const QString &p)
 {
     m_selectedPath = toLocalFile(p);
     m_selectedItem = -1;
+    m_selectionMoved = true;
     emit selectionChanged();
 }
 
@@ -458,6 +465,7 @@ void AppController::setSelectedItem(int i)
     QVariantList items = playlistItems();
     m_selectedItem = i;
     m_cueNext = false;
+    m_selectionMoved = true;
     if (i >= 0 && i < items.size()) {
         QVariantMap m = items[i].toMap();
         if (m["kind"] == "presentation") m_selectedPath = m["path"].toString();
@@ -491,6 +499,7 @@ void AppController::trigger(const QString &path, int cue, int row)
 {
     auto *doc = DocStore::instance()->get(path);
     if (!doc || cue < 0 || cue >= doc->cues_size()) return;
+    m_selectionMoved = false;
     Builds::instance()->start(path, cue);
     if (doc->content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS) { // own layer (SPEC §4.6)
         Screens::instance()->triggerAnnouncement(path, cue);
@@ -521,7 +530,8 @@ void AppController::next()
         else if (auto order = pro::slidesInOrder(*DocStore::instance()->get(m_selectedPath)); !order.isEmpty()) trigger(m_selectedPath, order.first().cueIndex);
         return;
     }
-    if (m_livePath.isEmpty() && !m_selectedPath.isEmpty()) {
+    // nothing live, or another item was selected (Up/Down, click): start the selected one at its first slide
+    if (!m_selectedPath.isEmpty() && (m_livePath.isEmpty() || (m_selectionMoved && m_livePath != m_selectedPath))) {
         m_livePath = m_selectedPath;
         QVector<int> order = liveOrder();
         if (!order.isEmpty()) trigger(m_selectedPath, order.first());

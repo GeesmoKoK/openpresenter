@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Masks (SPEC §4.5): masks are slides whose black shapes block the output; assigned per screen in Looks.
 ScreensToolWindow {

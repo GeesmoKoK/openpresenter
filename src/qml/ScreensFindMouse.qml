@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Find My Mouse (Window ▸ Find My Mouse, Alt+M): a shrinking ring around the pointer of this window.
 Item {

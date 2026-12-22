@@ -2,14 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
-import Ambon
+import OpenPresenter
 
 ApplicationWindow {
     id: win
     width: 1600; height: 950
     minimumWidth: 1280; minimumHeight: 720
     visible: true
-    title: "Ambón" + (App.selectedPath ? " — " + DocStore.name(App.selectedPath) : "")
+    title: "OpenPresenter" + (App.selectedPath ? " — " + DocStore.name(App.selectedPath) : "")
     onClosing: Qt.quit()   // output windows would otherwise keep the app alive without its operator UI
     color: Theme.window
     font.family: Theme.font
@@ -61,6 +61,13 @@ ApplicationWindow {
         onThemeRequested: (p) => win.editTheme(p)
         onMoreRequested: (e) => { if (e === "props") Props.openEditor(); else if (e === "ccli") ccli.show() }
         onSearchRequested: quickSearch.open()
+        contentShown: mediaBin.content
+        // SPEC §1.2 #5: opens the bin on Content, switches to it if the bin shows a playlist, closes it if Content is shown
+        onContentRequested: {
+            if (!mediaBinOpen) { mediaBinOpen = true; mediaBin.content = true }
+            else if (!mediaBin.content) mediaBin.content = true
+            else mediaBinOpen = false
+        }
     }
 
     SplitView {
@@ -90,6 +97,7 @@ ApplicationWindow {
                 }
             }
             MediaBin {
+                id: mediaBin
                 SplitView.preferredHeight: 280
                 SplitView.minimumHeight: 120
                 visible: toolbar.mediaBinOpen && win.mode === "show"
@@ -128,18 +136,21 @@ ApplicationWindow {
     Component.onCompleted: KeyMap.attach(win)
     Dialog {
         id: about
-        title: qsTr("About Ambón")
+        title: qsTr("About OpenPresenter")
         anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok
-        Label { text: qsTr("Ambón %1\n\nPresentation software that reads and writes ProPresenter 7 files.\nNot affiliated with the makers of ProPresenter.\n\nWorkspace: %2").arg(Prefs.version).arg(App.proRoot) }
+        Label { text: qsTr("OpenPresenter %1\n\nPresentation software that reads and writes ProPresenter 7 files.\nNot affiliated with the makers of ProPresenter.\n\nWorkspace: %2").arg(Prefs.version).arg(App.proRoot) }
     }
     function openWindowedOutput(kind) { const u = Screens.firstScreen(kind); if (u) Screens.toggleWindowedOutput(u) }
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
     readonly property bool typing: !!activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")
     readonly property bool showKeys: win.mode === "show" && !typing
-    Shortcut { sequences: ["Space", "Down", "PgDown"]; enabled: win.showKeys; onActivated: App.next() }
-    Shortcut { sequences: ["Up", "PgUp"]; enabled: win.showKeys; onActivated: App.previous() }
+    // Right/Left live in MainMenu (Next/Previous Slide); Space and PgDn/PgUp are what clickers send
+    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.showKeys; onActivated: App.next() }
+    Shortcut { sequence: "PgUp"; enabled: win.showKeys; onActivated: App.previous() }
+    Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: library.stepItem(1) }
+    Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: library.stepItem(-1) }
     Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: grid.triggerSelected() }
     Shortcut { sequence: "Delete"; enabled: win.showKeys; onActivated: grid.command("delete") }
 }

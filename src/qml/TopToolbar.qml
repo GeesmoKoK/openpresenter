@@ -1,13 +1,16 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // SPEC §1.2: Search Text Theme | Show Edit Reflow Bible More | Content Media Looks | Live | Audience Stage | Notifications Status
 Rectangle {
     id: bar
     property string mode: "show"
     property bool mediaBinOpen: true
+    property bool contentShown: false    // the Media Bin shows the Content folder
+    signal contentRequested()
+    readonly property alias textPopover: textPop
     readonly property bool audienceOn: Screens.audienceEnabled
     readonly property bool stageOn: Screens.stageEnabled
     signal modeRequested(string mode)
@@ -26,7 +29,7 @@ Rectangle {
         spacing: 2
 
         ToolButtonPP { text: qsTr("Search"); iconName: "search"; showLabel: !bar.compact; onClicked: bar.searchRequested() }
-        ToolButtonPP { text: qsTr("Text"); iconName: "text"; showLabel: !bar.compact }
+        ToolButtonPP { text: qsTr("Text"); iconName: "text"; showLabel: !bar.compact; objectName: "textButton"; enabled: bar.mode === "show" && App.selectedPath !== ""; onClicked: textPop.open(); TextPopover { id: textPop; cue: bar.cue; y: parent.height + 4 } }
         ToolButtonPP { text: qsTr("Theme"); iconName: "theme"; showLabel: !bar.compact; objectName: "themeButton"; onClicked: themePop.open(); enabled: bar.mode !== "theme"; ThemePopover { id: themePop; cue: bar.cue; y: parent.height + 4; onEditRequested: (p) => bar.themeRequested(p) } }
 
         Item { Layout.fillWidth: true }
@@ -69,6 +72,7 @@ Rectangle {
 
         Item { Layout.fillWidth: true }
 
+        ToolButtonPP { objectName: "contentButton"; text: qsTr("Content"); iconName: "content"; active: bar.mediaBinOpen && bar.contentShown; showLabel: !bar.compact; onClicked: bar.contentRequested(); ToolTip.text: qsTr("Content folder in the Media Bin") }
         ToolButtonPP { objectName: "mediaToggle"; text: qsTr("Media"); iconName: "media"; active: bar.mediaBinOpen; showLabel: !bar.compact; onClicked: bar.mediaBinOpen = !bar.mediaBinOpen }
         ToolButtonPP { objectName: "looksButton"; text: qsTr("Looks"); iconName: "looks"; showLabel: !bar.compact; onClicked: looksPop.open(); LooksPopover { id: looksPop; y: parent.height + 4 } }
         Rectangle { width: 1; height: 30; color: Theme.highlight }
@@ -99,6 +103,49 @@ Rectangle {
             Rectangle { width: 6; height: 6; radius: 3; color: bar.stageOn ? Theme.on : Theme.textDisabled; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5 }
         }
         Rectangle { width: 1; height: 30; color: Theme.highlight }
+        ToolButtonPP {
+            objectName: "notificationsButton"
+            text: qsTr("Notifications"); iconName: "bell"; showLabel: !bar.compact
+            onClicked: { notePop.open(); Notifications.markRead() }
+            Rectangle { visible: Notifications.unread > 0; width: 8; height: 8; radius: 4; color: Theme.err; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 5 }
+            Popup {
+                id: notePop
+                objectName: "notificationsPopover"
+                y: parent.height + 4; x: parent.width - width
+                width: 360; height: Math.min(420, Math.max(90, list.contentHeight + 50))
+                padding: 0
+                background: Rectangle { color: Theme.panel; radius: 6; border.color: Theme.separator }
+                ColumnLayout {
+                    anchors.fill: parent; spacing: 0
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.margins: 8
+                        Text { text: qsTr("Notifications"); color: Theme.text; font.pixelSize: Theme.body; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                        Button { text: qsTr("Clear"); implicitHeight: 22; font.pixelSize: Theme.small; enabled: Notifications.items.length > 0; onClicked: Notifications.clear() }
+                    }
+                    ListView {
+                        id: list
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        clip: true
+                        model: Notifications.items
+                        ScrollBar.vertical: ScrollBar {}
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: list.width; height: Math.max(34, msg.implicitHeight + 16)
+                            color: "transparent"
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
+                            Icon { id: ic; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 14; name: "warning"; color: modelData.kind === "media" ? Theme.warn : Theme.err }
+                            Text {
+                                id: msg
+                                anchors { left: ic.right; leftMargin: 8; right: when.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                                text: modelData.text; color: Theme.text; font.pixelSize: Theme.small; wrapMode: Text.Wrap
+                            }
+                            Text { id: when; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: Qt.formatTime(modelData.time, "HH:mm"); color: Theme.textDim; font.pixelSize: Theme.tiny }
+                        }
+                        Text { anchors.centerIn: parent; visible: list.count === 0; text: qsTr("No notifications"); color: Theme.textDisabled; font.pixelSize: Theme.body }
+                    }
+                }
+            }
+        }
         ToolButtonPP { text: qsTr("Status"); iconName: "user"; showLabel: !bar.compact; ToolTip.text: qsTr("Workspace: %1").arg(App.proRoot); onClicked: settingsWindow.openTab("library") }
     }
 }

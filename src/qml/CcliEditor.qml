@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // More > CCLI Editor (SPEC §3.2.7): the copyright record of each presentation of the current library.
 // When and how it is shown on the audience screens: Settings > General > Copyright Display.

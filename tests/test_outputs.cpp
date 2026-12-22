@@ -20,6 +20,7 @@
 #include "mediaengine.h"
 #include "mediaplaylists.h"
 #include "screens.h"
+#include "settings.h"
 #include "stage.h"
 #include "slideview.h"
 #include "themedoc.h"
@@ -42,6 +43,35 @@ struct RedItem : QQuickPaintedItem { void paint(QPainter *p) override { p->fillR
 class TestOutputs : public QObject {
     Q_OBJECT
 private slots:
+    // first, before anything writes settings: a start after the rename copies the old "Ambon" settings and folders
+    void settingsMigrateFromTheOldName()
+    {
+        QVERIFY(QSettings().allKeys().isEmpty());
+        {
+            QSettings old(QSettings::NativeFormat, QSettings::UserScope, "Ambon", "Ambon");
+            old.setValue("prefs/show/easySize", 24);
+            old.setValue("mediaBin/thumb", 180);
+        }
+        const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME"), oldFile = cfg + "/Ambon/Ambon/Workspace/fake.txt";
+        QVERIFY(QDir().mkpath(QFileInfo(oldFile).absolutePath()));
+        { QFile f(oldFile); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("old workspace"); }
+        QVERIFY(Prefs::migrateSettings());
+        QCOMPARE(QSettings().value("prefs/show/easySize").toInt(), 24);
+        QCOMPARE(QSettings().value("mediaBin/thumb").toInt(), 180);
+        const QString newFile = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/Workspace/fake.txt";
+        QVERIFY(newFile.contains("OpenPresenter"));
+        QVERIFY(QFile::exists(newFile));
+        // copied, never moved: the old ones are still there
+        QVERIFY(QFile::exists(oldFile));
+        QCOMPARE(QSettings(QSettings::NativeFormat, QSettings::UserScope, "Ambon", "Ambon").value("prefs/show/easySize").toInt(), 24);
+        // the next start copies nothing again, so new values are kept
+        QSettings().setValue("prefs/show/easySize", 12);
+        QVERIFY(!Prefs::migrateSettings());
+        QCOMPARE(QSettings().value("prefs/show/easySize").toInt(), 12);
+        // the other tests start from defaults
+        QSettings().clear();
+        QFile::remove(newFile);
+    }
     void defaults()
     {
         auto *s = Screens::instance();
@@ -376,14 +406,14 @@ private slots:
         MediaEngine::instance()->setVolume(0);
         auto *sm = SlideMedia::instance();
         auto *lv = LiveVideo::instance();
-        const QString id = lv->addInput("Fill", "ambon:test", "Test Signal");
+        const QString id = lv->addInput("Fill", "openpresenter:test", "Test Signal");
         rv::data::Slide s;
         auto *film = s.add_elements()->mutable_element()->mutable_fill(), *cam = s.add_elements()->mutable_element()->mutable_fill();
         film->set_enable(true);
         pro::setFileUrl(film->mutable_media()->mutable_url(), f);
         film->mutable_media()->mutable_video()->mutable_transport()->set_playback_behavior(rv::data::Media::TransportProperties::PLAYBACK_BEHAVIOR_LOOP);
         cam->set_enable(true);
-        cam->mutable_media()->mutable_live_video()->mutable_live_video()->mutable_video_device()->set_unique_id("ambon:test");
+        cam->mutable_media()->mutable_live_video()->mutable_live_video()->mutable_video_device()->set_unique_id("openpresenter:test");
         auto running = [&] { return lv->inputs()[0].toMap()["running"].toBool(); };
         QVERIFY(!SlideMedia::still(cam->media()).isNull() && !running());   // a thumbnail starts nothing
         QCOMPARE(sm->frame(film->media()).size(), QSize(1, 1));
@@ -407,7 +437,7 @@ private slots:
     void liveVideoTestSignal()
     {
         auto *lv = LiveVideo::instance();
-        const QString id = lv->addInput("Cam 1", "ambon:test", "Test Signal");
+        const QString id = lv->addInput("Cam 1", "openpresenter:test", "Test Signal");
         QVERIFY(!lv->inputs()[0].toMap()["running"].toBool());   // adding an input does not start it
         QVideoSink sink;
         lv->attach(&sink, id);
@@ -780,10 +810,11 @@ int main(int argc, char **argv)
     qputenv("XDG_CONFIG_HOME", tmp.filePath("config").toUtf8());
     qputenv("QT_QUICK_BACKEND", "software");
     qputenv("XDG_CACHE_HOME", tmp.filePath("cache").toUtf8());
-    qputenv("AMBON_ROOT", tmp.filePath("root").toUtf8());
+    qputenv("XDG_DATA_HOME", tmp.filePath("data").toUtf8());
+    qputenv("OPENPRESENTER_ROOT", tmp.filePath("root").toUtf8());
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("Ambon");
-    app.setApplicationName("Ambon");
+    app.setOrganizationName("OpenPresenter");
+    app.setApplicationName("OpenPresenter");
     TestOutputs t;
     return QTest::qExec(&t, argc, argv);
 }

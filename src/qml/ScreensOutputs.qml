@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // Owns every output window (SPEC §4.1) and the output-system tool windows. Instantiate once in Main.
 // Open a tool window from anywhere with Screens.openWindow(name).

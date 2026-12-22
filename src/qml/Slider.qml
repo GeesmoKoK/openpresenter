@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Templates as T
-import Ambon
+import OpenPresenter
 
-// Slim dark slider; shadows QtQuick.Controls' Slider in every file that imports Ambon last.
+// Slim dark slider; shadows QtQuick.Controls' Slider in every file that imports OpenPresenter last.
 T.Slider {
     id: s
     implicitWidth: horizontal ? 120 : 18

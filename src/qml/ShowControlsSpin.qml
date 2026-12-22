@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // Compact seconds editor (value in tenths, arrows / wheel / typing).
 SpinBox {

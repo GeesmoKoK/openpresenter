@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Actions attached to one slide (SPEC §4.17) and its Go To Next timer (§3.1.4).
 ShowControlsWindow {

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import Ambon
+import OpenPresenter
 
 // Bible mode (SPEC §3.4): translations (left), Book ▾ / passage / keyword search (top),
 // generated slides (centre, triggerable), Slide Options and the cog menu (bottom).
@@ -217,7 +217,7 @@ Rectangle {
         title: qsTr("Import Failed")
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok
-        Label { text: qsTr("At least one file is not a Bible in a format Ambón reads.") }
+        Label { text: qsTr("At least one file is not a Bible in a format OpenPresenter reads.") }
     }
     Dialog {
         id: bibleError

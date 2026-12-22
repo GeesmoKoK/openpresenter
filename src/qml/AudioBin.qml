@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Show Controls ▸ Audio (SPEC §4.13): audio playlists (collapsible, left), tracks (right),
 // playback behaviour, Tune / Sound Effect per track. Click a track to play it.

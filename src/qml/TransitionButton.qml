@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Footer button for the global slide (orange) / media (purple) transition (SPEC §1.5, §1.8, §3.7):
 // Cut, Dissolve (0.1–5.0 s), Advanced…

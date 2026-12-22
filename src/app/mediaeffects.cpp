@@ -19,7 +19,7 @@ static const struct Type { const char *id, *name; int mode; double amount; const
 
 static QString renderId(const Type &t) // stable id of our own: the original's effect ids are not published
 {
-    return QUuid::createUuidV5(QUuid("6ba7b811-9dad-11d1-80b4-00c04fd430c8"), QString("ambon.effect.") + t.id).toString(QUuid::WithoutBraces).toUpper();
+    return QUuid::createUuidV5(QUuid("6ba7b811-9dad-11d1-80b4-00c04fd430c8"), QString("ambon.effect.") /* seed of ids already written in files: must not change */ + t.id).toString(QUuid::WithoutBraces).toUpper();
 }
 
 QVariantList types()

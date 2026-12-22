@@ -174,6 +174,29 @@ QString SlideOps::newGroup(const QString &path, int cue, const QString &name, co
     return id;
 }
 
+QString SlideOps::assignGroup(const QString &path, int cue, const QVariantMap &group)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return {};
+    const QString uuid = group.value("uuid").toString().toUpper(), name = group.value("name").toString();
+    for (const auto &cg : p->cue_groups())
+        if ((!uuid.isEmpty() && pro::uuid(cg.group().uuid()) == uuid) || QString::fromStdString(cg.group().name()).compare(name, Qt::CaseInsensitive) == 0) {
+            const QString id = pro::uuid(cg.group().uuid());
+            if (cue >= 0) setGroup(path, cue, id);
+            return id;
+        }
+    auto *g = p->add_cue_groups()->mutable_group();
+    if (uuid.isEmpty()) pro::newUuid(g->mutable_uuid());
+    else g->mutable_uuid()->set_string(uuid.toStdString());
+    g->set_name(name.toStdString());
+    pro::setColor(g->mutable_color(), group.value("color").value<QColor>());
+    if (const auto code = hotkey::code(group.value("hotKey").toString()); code) g->mutable_hotkey()->set_code(code);
+    const QString id = pro::uuid(g->uuid());
+    if (cue >= 0) setGroup(path, cue, id);
+    else commit(path);
+    return id;
+}
+
 void SlideOps::toggleEnabled(const QString &path, int cue)
 {
     auto *p = DocStore::instance()->get(path);

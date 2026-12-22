@@ -1,4 +1,5 @@
 #include "mediacue.h"
+#include "notifications.h"
 #include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
@@ -80,6 +81,8 @@ QVariantMap toMap(const Action &a)
     const auto &t = el.video().transport();
     const QString file = pro::resolveUrl(el.url(), DocStore::instance()->mediaDirs());
     const bool video = m.has_video() || el.has_video();
+    if (file.isEmpty())
+        Notifications::instance()->post("media", QObject::tr("Missing media: %1 (%2)").arg(QString::fromStdString(a.name()), QString::fromStdString(el.url().absolute_string())));
     QVariantMap r{
         {"uuid", pro::uuid(a.uuid())}, {"name", QString::fromStdString(a.name())}, {"file", file}, {"missing", file.isEmpty()},
         {"url", file.isEmpty() ? QString() : QUrl::fromLocalFile(file).toString()},

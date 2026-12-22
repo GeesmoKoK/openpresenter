@@ -1,5 +1,5 @@
 import QtQuick
-import Ambon
+import OpenPresenter
 
 // One slide thumbnail with its label bar (SPEC §1.5 "Slide thumbnail anatomy").
 Item {
@@ -20,6 +20,12 @@ Item {
     property bool easy: false       // Easy view: the text large instead of the rendered slide
     property string text
     property int easySize: 18
+    property string easyFont: Theme.font      // Easy view text options ("…" menu)
+    property color easyColor: Theme.text
+    property bool easyBold: false
+    property bool easyItalic: false
+    property int easyAlign: 1                 // 0 left, 1 centre, 2 right
+    property string easyTruncate: "end"       // start | middle | end
     property bool showActions: true
     readonly property var glyphs: ({ media: "image", audio: "audio", videoInput: "livevideo", macro: "macros", timer: "timers", clear: "x", clearGroup: "x",
         prop: "props", message: "messages", stageLayout: "stage", slideDestination: "stage", look: "eye", mask: "shape", communication: "link",
@@ -52,8 +58,11 @@ Item {
             color: Theme.panelAlt
             Text {
                 anchors.fill: parent; anchors.margins: 6
-                text: tile.text; color: Theme.text; font.family: Theme.font; font.pixelSize: tile.easySize
-                wrapMode: Text.Wrap; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                text: tile.easyTruncate === "end" ? tile.text : tile.text.replace(/\s*\n\s*/g, " / ")
+                color: tile.easyColor; font.family: tile.easyFont; font.pixelSize: tile.easySize; font.bold: tile.easyBold; font.italic: tile.easyItalic
+                wrapMode: tile.easyTruncate === "end" ? Text.Wrap : Text.NoWrap
+                elide: ({ start: Text.ElideLeft, middle: Text.ElideMiddle, end: Text.ElideRight })[tile.easyTruncate] ?? Text.ElideRight
+                horizontalAlignment: [Text.AlignLeft, Text.AlignHCenter, Text.AlignRight][tile.easyAlign] ?? Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             }
         }
         Rectangle {

@@ -54,7 +54,7 @@ Item {
         readonly property real mode: host.shaderMode
         readonly property real aspect: host.width / Math.max(1, host.height)
         readonly property vector2d dir: { const d = host.vectorOf(host.active.direction || "left"); return Qt.vector2d(d.x, d.y) }
-        fragmentShader: "qrc:/ambon/shaders/transition.frag.qsb"
+        fragmentShader: "qrc:/openpresenter/shaders/transition.frag.qsb"
     }
     Rectangle {   // Fade Through Color
         anchors.fill: parent; z: 2

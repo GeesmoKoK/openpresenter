@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Edit > Key Mappings… (SPEC §4.22): Command | Shortcut. Double-click a row, press the keys, Enter saves.
 ShowControlsWindow {

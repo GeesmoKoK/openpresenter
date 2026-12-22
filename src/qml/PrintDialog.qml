@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // File > Print…: makes a PDF of the slides; the system's PDF viewer prints it.
 Dialog {

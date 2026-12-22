@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
-import Ambon
+import OpenPresenter
 
 // Calendar (View ▸ Calendar, SPEC §4.20): enable, events, repeat rules, actions, Test.
 ShowControlsWindow {

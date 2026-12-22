@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Screens ▸ Configure Screens… (Ctrl+Alt+1, SPEC §4.1): screens list | arrangement | output inspector.
 ScreensToolWindow {

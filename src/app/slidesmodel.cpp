@@ -110,6 +110,15 @@ QVariantList SlidesModel::arrangements() const
     return out;
 }
 
+QVariantMap SlidesModel::get(int row) const
+{
+    QVariantMap out;
+    if (row < 0 || row >= m_rows.size()) return out;
+    const auto names = roleNames();
+    for (auto i = names.begin(); i != names.end(); ++i) out[QString::fromUtf8(i.value())] = data(index(row), i.key());
+    return out;
+}
+
 QVariantList SlidesModel::groups() const
 {
     QVariantList out;

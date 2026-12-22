@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Ambon
+import OpenPresenter
 
 // "Press a key" dialog for the single-key hot keys of slides and playlists (SPEC §3.1.3).
 Dialog {

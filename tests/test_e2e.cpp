@@ -29,8 +29,10 @@
 #include "timeline.h"
 #include "prodoc.h"
 #include "screens.h"
+#include "slidesmodel.h"
+#include "keymap.h"
 
-extern void qml_register_types_Ambon();
+extern void qml_register_types_OpenPresenter();
 static QTemporaryDir *tmp;
 static QString binary;
 
@@ -102,7 +104,7 @@ private slots:
             QVERIFY(i.save(tmp->filePath(QString("root/Media/%1.png").arg(n))));
         }
         engine = new QQmlApplicationEngine;
-        engine->loadFromModule("Ambon", "Main");
+        engine->loadFromModule("OpenPresenter", "Main");
         QVERIFY(!engine->rootObjects().isEmpty());
         win = qobject_cast<QQuickWindow *>(engine->rootObjects().first());
         QVERIFY(win);
@@ -170,16 +172,18 @@ private slots:
         QVERIFY(p);
         auto grab = [&] { const QPointF o = p->mapToScene({0, 0}); return win->grabWindow().copy(QRect(o.toPoint(), QSize(int(p->width()), int(p->height())))); };
         auto whites = [&] { const QImage i = grab(); int n = 0; for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) n += qGray(i.pixel(x, y)) > 200; return n; };
+        // the media shader may round a channel by one level
+        auto near = [&](QColor want) { const QColor c = grab().pixelColor(3, 3); return qAbs(c.red() - want.red()) <= 2 && qAbs(c.green() - want.green()) <= 2 && qAbs(c.blue() - want.blue()) <= 2; };
         QTRY_COMPARE(whites(), 0);
         click(tile(0));
         QTRY_VERIFY(whites() > 100);
         app->triggerMedia(tmp->filePath("root/Media/red.png"));
-        QTRY_COMPARE(grab().pixelColor(3, 3), QColor(Qt::red));
+        QTRY_VERIFY2(near(Qt::red), qPrintable(grab().pixelColor(3, 3).name()));
         key(Qt::Key_F2);
         QTRY_COMPARE(whites(), 0);
-        QTRY_COMPARE(grab().pixelColor(3, 3), QColor(Qt::red));
+        QTRY_VERIFY2(near(Qt::red), qPrintable(grab().pixelColor(3, 3).name()));
         key(Qt::Key_F1);
-        QTRY_COMPARE(grab().pixelColor(3, 3), QColor(Qt::black));
+        QTRY_VERIFY2(near(Qt::black), qPrintable(grab().pixelColor(3, 3).name()));
     }
 
     void repeatedGroupsAdvance()
@@ -353,9 +357,9 @@ private slots:
         QCOMPARE(app->documents().size(), docs);
     }
 
-    static void shot(QQuickWindow *w, const QString &name)   // AMBON_E2E_SHOTS=<dir>: pictures of the windows to look at
+    static void shot(QQuickWindow *w, const QString &name)   // OPENPRESENTER_E2E_SHOTS=<dir>: pictures of the windows to look at
     {
-        if (const QString dir = qEnvironmentVariable("AMBON_E2E_SHOTS"); !dir.isEmpty()) w->grabWindow().save(dir + "/" + name + ".png");
+        if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) w->grabWindow().save(dir + "/" + name + ".png");
     }
 
     void showModeEditsCanBeUndone()
@@ -487,6 +491,7 @@ private slots:
         QTRY_COMPARE(l->property("count").toInt(), 1);
         QTest::mouseDClick(w, Qt::LeftButton, {}, l->mapToScene(QPointF(30, 10)).toPoint());
         QTRY_VERIFY(!w->property("editing").toString().isEmpty());
+        QTRY_VERIFY(w->isActive() && w->activeFocusItem() && w->activeFocusItem()->objectName() == "keyRecorder");   // keys sent earlier are lost
         QTest::keyClick(w, Qt::Key_J, Qt::ControlModifier | Qt::ShiftModifier);
         QTest::keyClick(w, Qt::Key_Return);
         QCOMPARE(js("KeyMap.sequence('menu', 'Presentation/Configure Clear Groups…')").toString(), QString("Ctrl+Shift+J"));
@@ -579,13 +584,13 @@ private slots:
         QTRY_COMPARE(bin->items().size(), 2);
         // bin cue onto a slide, then the slide brings its media
         QMimeData cue;
-        cue.setData("application/x-ambon-media", "1");
+        cue.setData("application/x-openpresenter-media", "1");
         drop(tile(2), &cue);
         QCOMPARE(bin->slideMedia(lib("Amazing Grace"), 2)["name"].toString(), QString("blue"));
         click(tile(2));
         QVERIFY(app->mediaSource().endsWith("blue.png"));
         // video input: click puts it on air, the clear button takes it off
-        LiveVideo::instance()->addInput("Cam", "ambon:test", "Test Signal");
+        LiveVideo::instance()->addInput("Cam", "openpresenter:test", "Test Signal");
         auto *outline = item("mediaOutline");
         QTest::mouseClick(win, Qt::LeftButton, {}, outline->mapToScene(QPointF(30, 10)).toPoint());
         QTRY_VERIFY(item("liveVideoGrid")->isVisible());
@@ -617,7 +622,7 @@ private slots:
         QFile f(pdf);
         QVERIFY(f.open(QIODevice::ReadOnly) && f.read(5) == "%PDF-" && f.size() > 2000);
         QVERIFY(!js("LibraryOps.writePdf('/no/such.pro', '" + pdf + "', 6)").toBool());
-        if (const QString dir = qEnvironmentVariable("AMBON_E2E_SHOTS"); !dir.isEmpty()) { QFile::remove(dir + "/print.pdf"); QFile::copy(pdf, dir + "/print.pdf"); }
+        if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) { QFile::remove(dir + "/print.pdf"); QFile::copy(pdf, dir + "/print.pdf"); }
     }
 
     void cleanUpFindsOnlyUnusedMedia()
@@ -672,7 +677,7 @@ private slots:
     }
     QByteArray get(const QByteArray &path, const QByteArray &extra = {}, const QByteArray &method = "GET", const QByteArray &body = {})
     {
-        return ask(method + ' ' + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Ambon-Request: 1\r\n" + extra + (body.isEmpty() ? QByteArray() : "Content-Length: " + QByteArray::number(body.size()) + "\r\n") + "\r\n" + body);
+        return ask(method + ' ' + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nX-OpenPresenter-Request: 1\r\n" + extra + (body.isEmpty() ? QByteArray() : "Content-Length: " + QByteArray::number(body.size()) + "\r\n") + "\r\n" + body);
     }
 
     void networkApiIsClosedByDefault()
@@ -770,11 +775,11 @@ private slots:
         QVERIFY(app->slideLayer());
         QVERIFY(ask("GET /v1/status/slide HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").startsWith("HTTP/1.1 200"));   // reading needs nothing
         // the same request with the header, and as the web page sends it
-        QVERIFY(ask("GET /v1/trigger/next HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Ambon-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
+        QVERIFY(ask("GET /v1/trigger/next HTTP/1.1\r\nHost: 127.0.0.1\r\nX-OpenPresenter-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
         QCOMPARE(app->liveRow(), 1);
         const QByteArray page = ask("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: none\r\n\r\n");
-        QVERIFY(page.startsWith("HTTP/1.1 200") && page.contains("'X-Ambon-Request':'1'"));
-        QVERIFY(ask("GET /v1/trigger/previous HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nX-Ambon-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
+        QVERIFY(page.startsWith("HTTP/1.1 200") && page.contains("'X-OpenPresenter-Request':'1'"));
+        QVERIFY(ask("GET /v1/trigger/previous HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nX-OpenPresenter-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
         QCOMPARE(app->liveRow(), 0);
         // with a password: a plain client may leave the header out, a browser may not (it may have the password cached)
         NetworkApi::instance()->setPassword("sesame");
@@ -806,6 +811,174 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(win));
     }
 
+    // audit round 1, F1: Up/Down select playlist or library items without triggering; Right/Space then start them
+    void upDownSelectItemsNotSlides()
+    {
+        const QString pl = app->createPlaylist("Arrows");
+        app->setCurrentPlaylist(pl);
+        app->addToPlaylist(lib("It Is Well"));
+        app->addHeader("Break", Qt::blue);
+        app->addToPlaylist(lib("Amazing Grace"));
+        QTRY_COMPARE(item("detailList")->property("count").toInt(), 3);
+        app->setSelectedItem(0);
+        QTRY_VERIFY(tile(0));
+        click(tile(0));
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        focusSlides();
+        key(Qt::Key_Down);
+        QCOMPARE(app->selectedItem(), 2);              // the header is skipped
+        QCOMPARE(app->selectedPath(), lib("Amazing Grace"));
+        QCOMPARE(app->livePath(), lib("It Is Well"));  // nothing was triggered
+        QCOMPARE(app->liveRow(), 0);
+        key(Qt::Key_Up);
+        QCOMPARE(app->selectedItem(), 0);
+        key(Qt::Key_Down);
+        key(Qt::Key_Right);
+        QCOMPARE(app->livePath(), lib("Amazing Grace"));
+        QCOMPARE(app->liveRow(), 0);
+        key(Qt::Key_PageDown);
+        QCOMPARE(app->liveRow(), 1);
+        // a library: the next presentation of the list as shown
+        app->setCurrentPlaylist({});
+        QTRY_VERIFY(!js("library.playlistMode").toBool());
+        app->setSelectedPath(lib("Amazing Grace"));
+        const QStringList names = js("library.libraryModel.map(d => d.name)").toStringList();
+        key(Qt::Key_Down);
+        QCOMPARE(app->selectedPath(), lib(names.value(names.indexOf("Amazing Grace") + 1)));
+        key(Qt::Key_Up);
+        QCOMPARE(app->selectedPath(), lib("Amazing Grace"));
+        QCOMPARE(app->livePath(), lib("Amazing Grace"));
+        QCOMPARE(app->liveRow(), 1);
+    }
+
+    // F2: Group ▸ offers Settings ▸ Groups, the file's own groups and Other…
+    void groupMenuOffersGlobalGroups()
+    {
+        select("Amazing Grace");
+        const QString f = lib("Amazing Grace");
+        const QStringList choices = js("grid.groupChoices.map(g => g.name)").toStringList();
+        QStringList global;
+        for (const QVariant &g : Prefs::instance()->groups()) global << g.toMap()["name"].toString();
+        QCOMPARE(choices.mid(0, global.size()), global);
+        // a global group with a hot key that this file does not have yet
+        const QString chorus = "Refrain";
+        const QVariantList original = Prefs::instance()->groups();
+        QVariantList withRefrain = original;
+        withRefrain << QVariantMap{{"name", chorus}, {"color", QColor("#12A4B6")}, {"hotKey", "R"}};
+        Prefs::instance()->setGroups(withRefrain);
+        QTRY_VERIFY(js("grid.groupChoices.some(g => g.name === 'Refrain')").toBool());
+        auto groupOf = [&](int cue) {
+            const auto *p = DocStore::instance()->get(f);
+            for (const auto &cg : p->cue_groups())
+                for (const auto &id : cg.cue_identifiers())
+                    if (pro::uuid(id) == pro::uuid(p->cues(cue).uuid())) return cg.group();
+            return rv::data::Group();
+        };
+        const int before = DocStore::instance()->get(f)->cue_groups_size();
+        const char *pick = R"((function(cue, name) {
+            for (const o of grid.resources) if (o.hasOwnProperty("cue") && o.popup) {
+                o.cue = cue
+                for (let i = 0; i < o.count; ++i) { const it = o.itemAt(i); if (it && it.text === "Group")
+                    for (let j = 0; j < it.subMenu.count; ++j) { const x = it.subMenu.itemAt(j); if (x && x.text === name) { x.triggered(); return true } } }
+            }
+            return false })(%1, "%2"))";
+        QVERIFY(js(QString(pick).arg(0).arg(chorus)).toBool());
+        QCOMPARE(QString::fromStdString(groupOf(0).name()), chorus);
+        QCOMPARE(pro::color(groupOf(0).color(), true).name(), QString("#12a4b6"));
+        QCOMPARE(groupOf(0).hotkey().code(), hotkey::code("R"));
+        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before + 1);
+        QVERIFY(js(QString(pick).arg(1).arg(chorus)).toBool());   // reused, not added twice
+        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before + 1);
+        QCOMPARE(QString::fromStdString(groupOf(1).name()), chorus);
+        js("grid.assignOtherGroup(2, 'Coda')");
+        QCOMPARE(QString::fromStdString(groupOf(2).name()), QString("Coda"));
+        QVERIFY(js("Prefs.groups.some(g => g.name === 'Coda')").toBool());
+        QVERIFY(js("grid.groupChoices.filter(g => g.name === 'Coda').length === 1").toBool());
+        for (int i = 0; i < 3; ++i) js("EditorOps.undo()");
+        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before);
+        Prefs::instance()->setGroups(original);
+    }
+
+    // F3: toolbar Text formats the selected slide, or every slide, in one undo step
+    void textButtonFormatsSlides()
+    {
+        select("Holy Holy Holy");
+        const QString f = lib("Holy Holy Holy");
+        auto size = [&](int cue) { return js(QString("EditorOps.slideTextStyle(App.selectedPath, %1)['font.size']").arg(cue)).toDouble(); };
+        const int n = DocStore::instance()->get(f)->cues_size();
+        QVERIFY(n > 2);
+        const double s1 = size(1);
+        click(item("textButton"));
+        QTRY_VERIFY(js("toolbar.textPopover.opened").toBool());
+        js("toolbar.textPopover.set('font.size', 61); toolbar.textPopover.set('bold', true)");
+        click(item("textApply"));
+        for (int c = 0; c < n; ++c) if (js(QString("!!EditorOps.slideTextStyle(App.selectedPath, %1)['hasText']").arg(c)).toBool()) QCOMPARE(size(c), 61.0);
+        QVERIFY(js("EditorOps.slideTextStyle(App.selectedPath, 0).bold").toBool());
+        js("EditorOps.undo()");
+        QCOMPARE(size(1), s1);
+        // one selected slide
+        js("grid.selectedRow = 1");
+        const int cue = js("grid.currentCue").toInt(), other = cue == 0 ? 2 : 0;
+        const double otherSize = size(other);
+        click(item("textButton"));
+        QTRY_VERIFY(js("toolbar.textPopover.opened").toBool());
+        QCOMPARE(js("toolbar.textPopover.cue").toInt(), cue);
+        js("toolbar.textPopover.set('font.size', 33)");
+        click(item("textApply"));
+        QCOMPARE(size(cue), 33.0);
+        QCOMPARE(size(other), otherSize);
+        js("EditorOps.undo(); grid.selectedRow = -1");
+    }
+
+    // U1/U2: table group rows and the "…" options, saved in settings
+    void slideViewOptions()
+    {
+        select("Amazing Grace");
+        js("grid.viewMode = 'table'");
+        QTRY_VERIFY(item("tableGroupHeader"));
+        QVERIFY(item("tableNumber"));
+        js("grid.setOpt('table', 'truncate', 'middle'); grid.setOpt('table', 'bg', '#203040')");
+        QCOMPARE(Prefs::instance()->value("show/viewOptions").toMap().value("table.truncate").toString(), QString("middle"));
+        QCOMPARE(Prefs::instance()->value("show/viewOptions").toMap().value("table.bg").toString(), QString("#203040"));
+        js("grid.viewMode = 'grid'; grid.columns = 4; grid.setOpt('grid', 'byGroup', true)");
+        // every group starts a row of 4; the slides keep their order
+        SlidesModel m;
+        m.setPath(lib("Amazing Grace"));
+        QVariantList expect;
+        for (int r = 0; r < m.count(); ++r) {
+            if (r > 0 && m.get(r)["groupId"] != m.get(r - 1)["groupId"]) while (expect.size() % 4) expect << -1;
+            expect << r;
+        }
+        QVERIFY(expect.contains(-1));
+        QTRY_COMPARE(js("grid.cells").toList(), expect);   // the grid model follows the document once it is saved
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), expect.size());
+        js("grid.setOpt('grid', 'byGroup', false); grid.setOpt('table', 'bg', ''); grid.setOpt('table', 'truncate', 'end')");
+        QTRY_COMPARE(item("slideGrid")->property("count").toInt(), m.count());
+    }
+
+    // toolbar Content and Notifications
+    void contentAndNotifications()
+    {
+        js("toolbar.mediaBinOpen = false; mediaBin.content = false");
+        js("toolbar.contentRequested()");
+        QVERIFY(js("toolbar.mediaBinOpen && mediaBin.content").toBool());
+        js("mediaBin.content = false; toolbar.contentRequested()");
+        QVERIFY(js("toolbar.mediaBinOpen && mediaBin.content").toBool());
+        js("toolbar.contentRequested()");
+        QVERIFY(!js("toolbar.mediaBinOpen").toBool());
+        js("toolbar.mediaBinOpen = true; mediaBin.content = false");
+        QVERIFY(QDir(tmp->filePath("root/Content")).exists());
+        js("Notifications.clear()");
+        js("LibraryOps.importFiles(['" + tmp->filePath("no-such-song.pro") + "'])");
+        QTRY_COMPARE(js("Notifications.items.length").toInt(), 1);
+        QCOMPARE(js("Notifications.items[0].kind").toString(), QString("import"));
+        QVERIFY(js("Notifications.unread").toInt() > 0);
+        QMetaObject::invokeMethod(item("notificationsButton"), "clicked");   // the import error dialog is modal over the window
+        QCOMPARE(js("Notifications.unread").toInt(), 0);
+        js("Notifications.clear()");
+        key(Qt::Key_Escape);
+    }
+
     void sidebarFoldsIntoADropDown()
     {
         js("library.outlineCollapsed = true");
@@ -833,18 +1006,18 @@ private slots:
 
 int main(int argc, char **argv)
 {
-    [[maybe_unused]] volatile auto keepTypes = &qml_register_types_Ambon;
+    [[maybe_unused]] volatile auto keepTypes = &qml_register_types_OpenPresenter;
     if (argc > 1 && QFileInfo(argv[1]).isExecutable()) { binary = argv[1]; for (int i = 1; i + 1 < argc; ++i) argv[i] = argv[i + 1]; --argc; }
     QTemporaryDir dir;
     tmp = &dir;
     if (!dir.isValid()) return 1;
-    qputenv("AMBON_ROOT", dir.filePath("root").toUtf8());
+    qputenv("OPENPRESENTER_ROOT", dir.filePath("root").toUtf8());
     for (const char *v : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}) qputenv(v, dir.filePath(v).toUtf8());
     if (!qEnvironmentVariableIsSet("QT_AUDIO_BACKEND")) qputenv("QT_AUDIO_BACKEND", "pulseaudio");
     QStandardPaths::setTestModeEnabled(true); // macOS and Windows ignore XDG_*
     QGuiApplication app(argc, argv);
-    app.setOrganizationName("AmbonE2E");
-    app.setApplicationName("Ambon");
+    app.setOrganizationName("OpenPresenterE2E");
+    app.setApplicationName("OpenPresenter");
     app.setProperty("noDisplayOutputs", true);
     QQuickStyle::setStyle("Basic");
     TestE2E t;

@@ -1,4 +1,5 @@
 #include "editorops.h"
+#include "settings.h"
 #include "docstore.h"
 #include "mediathumbs.h"
 #include "renderer.h"
@@ -481,6 +482,55 @@ void EditorOps::beginSlideOp()
     endText(true);
     snap();
     m_own = true;
+}
+
+QString EditorOps::env(const QString &name) const
+{
+    return name.startsWith("OPENPRESENTER_") ? Prefs::env(name.mid(14)) : qEnvironmentVariable(qPrintable(name));
+}
+
+int EditorOps::formatSlides(const QString &path, const QVariantList &cues, const QVariantMap &style)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p || style.isEmpty()) return 0;
+    endText(true);
+    m_lastMerge.clear();
+    const QString keep = std::exchange(m_path, path);   // snap() records the document it is pointed at
+    snap();
+    m_path = keep;
+    QList<int> which;
+    for (const QVariant &c : cues) which << c.toInt();
+    if (which.isEmpty()) for (int i = 0; i < p->cues_size(); ++i) which << i;
+    int n = 0;
+    for (int i : which) {
+        if (i < 0 || i >= p->cues_size()) continue;
+        auto *ps = pro::mutableSlideOf(p->mutable_cues(i));
+        if (!ps) continue;
+        auto *s = ps->mutable_base_slide();
+        for (auto &se : *s->mutable_elements()) {
+            if (!se.element().has_text()) continue;
+            for (auto v = style.begin(); v != style.end(); ++v) setElementProp(*s, se, v.key(), v.value());
+            ++n;
+        }
+    }
+    m_pending.insert(path);
+    m_saveTimer.start();
+    refresh();
+    emit slideEdited(path);
+    return n;
+}
+
+QVariantMap EditorOps::slideTextStyle(const QString &path, int cue) const
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return {};
+    for (int i = std::max(0, cue); i < p->cues_size(); ++i) {
+        if (auto *ps = pro::mutableSlideOf(p->mutable_cues(i)))
+            for (const auto &se : ps->base_slide().elements())
+                if (se.element().has_text()) return elementProps(se);
+        if (cue >= 0) break;
+    }
+    return {};
 }
 
 void EditorOps::undo()

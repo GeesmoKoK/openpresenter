@@ -302,7 +302,7 @@ QString Actions::describe(const QVariantMap &m)
 {
     const QString t = m.value("type").toString();
     const QString target = m.value("targetName").toString();
-    // kept in the file, but Ambón cannot run them
+    // kept in the file, but OpenPresenter cannot run them
     static const QHash<QString, QString> foreign = {{"audioInput", tr("Audio Input")}, {"background", tr("Background")}, {"multiScreen", tr("Multi Screen")},
                                                     {"externalPresentation", tr("External Presentation")}, {"unknown", tr("Unknown Action")}};
     if (foreign.contains(t)) return tr("%1 (not supported)").arg(foreign[t]);

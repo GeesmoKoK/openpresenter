@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Ambon
+import OpenPresenter
 
 // Right column top: Preview, screen picker, Clear row, Transport (SPEC §1.6).
 Rectangle {
