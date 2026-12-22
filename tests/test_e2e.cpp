@@ -34,6 +34,7 @@
 #include <QNetworkInterface>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include "schedule.h"
 #include "timeline.h"
 #include "prodoc.h"
 #include "screens.h"
@@ -159,6 +160,17 @@ private slots:
             QImage i(64, 36, QImage::Format_RGB32);
             i.fill(QColor(c));
             QVERIFY(i.save(tmp->filePath(QString("root/Media/%1.png").arg(n))));
+        }
+        {   // a calendar as older versions wrote it: one action, not a list
+            rv::data::Calendar c;
+            auto *e = c.add_events();
+            pro::newUuid(e->mutable_uuid());
+            e->set_name("Old");
+            e->mutable_date()->set_seconds(QDateTime::currentSecsSinceEpoch() - 86400);
+            e->mutable_action()->mutable_playlist()->mutable_playlist_uuid()->set_string("0F0F0F0F-1111-4222-8333-444444444444");
+            QDir().mkpath(tmp->filePath("root/Configuration"));
+            QFile out(tmp->filePath("root/Configuration/Calendar"));
+            QVERIFY(out.open(QIODevice::WriteOnly) && out.write(QByteArray::fromStdString(c.SerializeAsString())) > 0);
         }
         engine = new QQmlApplicationEngine;
         engine->loadFromModule("OpenPresenter", "Main");
@@ -2699,6 +2711,279 @@ private slots:
         focusSlides();
         key(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(DocStore::instance()->get(f)->cues_size(), n);
+    }
+
+    // the visible icons that say "the calendar starts this"
+    int scheduledIcons(QQuickItem *from = nullptr)
+    {
+        if (!from) from = win->contentItem();
+        int n = from->objectName() == "scheduledIcon" && from->isVisible();
+        for (QQuickItem *c : from->childItems()) n += scheduledIcons(c);
+        return n;
+    }
+
+    // round 5, F1 and U2
+    void calendarStartsWithAnotherLibraryOpen()
+    {
+        auto *cal = CalendarSchedule::instance();
+        const QString before = app->currentLibrary(), old = cal->events()[0].toMap()["uuid"].toString();
+        const QString song = lib("It Is Well"), loop = lib("Holy Holy Holy"), image = tmp->filePath("root/Media/blue.png");
+        QVERIFY(app->createLibrary("Other"));
+        app->setCurrentLibrary("Other");
+        QCOMPARE(app->documents().size(), 0);
+        const QString pl = app->createPlaylist("Loop"), empty = app->createPlaylist("Nothing");
+        app->setCurrentPlaylist(pl);
+        app->addHeader("H", Qt::red);
+        app->addPlaceholder("P");
+        app->addToPlaylist(song);
+        app->addMediaToPlaylist({image});
+        app->addToPlaylist(loop);
+        const QVariantList items = app->playlistItems();
+        auto idOf = [&](int i) { return items[i].toMap()["uuid"].toString(); };
+
+        const QString ev = cal->add("Sunday");   // in an hour
+        cal->setActive(true);
+        auto fire = [&](const QVariantMap &values) {
+            app->clearAll();
+            app->setCurrentPlaylist({});
+            app->setSelectedPath({});
+            js("Notifications.clear()");
+            cal->setActions(ev, QVariantList{Actions::toMap(Actions::fromMap(values))});
+            cal->check(QDateTime::currentDateTime());
+            cal->check(QDateTime::currentDateTime().addSecs(7200));   // its time comes
+            cal->check(QDateTime::currentDateTime());
+            QCoreApplication::processEvents();
+        };
+        const QVariantMap list{{"type", "libraryPlaylist"}, {"playlist", pl}, {"playlistName", "Loop"}};
+        auto with = [](QVariantMap m, const QVariantMap &more) { m.insert(more); return m; };
+
+        fire(list);
+        QCOMPARE(app->livePath(), song);
+        QCOMPARE(app->selectedItem(), 2);
+        QVERIFY(app->slideLayer());
+        QCOMPARE(cal->starts(), QStringList({pl, idOf(2)}));
+        QTRY_COMPARE(scheduledIcons(), 2);     // the playlist and its item
+        cal->setActive(false);
+        QTRY_COMPARE(scheduledIcons(), 0);
+        cal->setActive(true);
+
+        fire(with(list, {{"item", idOf(4)}, {"itemName", "Holy Holy Holy"}}));
+        QCOMPARE(app->livePath(), loop);
+        fire(with(list, {{"item", idOf(3)}, {"itemName", "blue"}}));
+        QCOMPARE(QUrl(app->mediaSource()).toLocalFile(), image);
+        // written on another computer: only the names are the same
+        fire({{"type", "libraryPlaylist"}, {"playlist", "AAAAAAAA-1111-4222-8333-444444444444"}, {"playlistName", "Loop"},
+              {"item", "BBBBBBBB-1111-4222-8333-444444444444"}, {"itemName", items[4].toMap()["name"]}});
+        QCOMPARE(app->livePath(), loop);
+        QVERIFY(app->slideLayer());
+
+        fire({{"type", "presentation"}, {"target", ""}, {"targetName", "Amazing Grace"}});
+        QCOMPARE(app->livePath(), lib("Amazing Grace"));
+        QVERIFY(app->slideLayer());
+        QCOMPARE(js("Notifications.items.length").toInt(), 0);
+        // the open library first, but the uuid decides
+        rv::data::Presentation p;
+        QVERIFY(pro::loadPresentation(lib("Amazing Grace"), p));
+        const QString id = pro::uuid(p.uuid()), twin = tmp->filePath("root/Libraries/Other/Amazing Grace.pro");
+        pro::newUuid(p.mutable_uuid());
+        QVERIFY(pro::savePresentation(twin, p));
+        QCOMPARE(app->findPresentation("Amazing Grace"), twin);
+        QCOMPARE(app->findPresentation("Amazing Grace", id), lib("Amazing Grace"));
+        QCOMPARE(app->findPresentation("Renamed since", pro::uuid(p.uuid())), twin);
+        QCOMPARE(app->findPresentation("Renamed since", id), QString());   // two fixtures have this uuid
+        QCOMPARE(app->findPresentation("../Default/Amazing Grace"), QString());
+        QVERIFY(QFile::remove(twin));
+
+        fire({{"type", "presentation"}, {"target", ""}, {"targetName", "Amazing Grace"}, {"announcements", true}});
+        QCOMPARE(Screens::instance()->announcementPath(), lib("Amazing Grace"));
+        QVERIFY(Screens::instance()->announcementCue() >= 0);
+
+        // nothing to start: the operator is told
+        for (const QVariantMap &m : {QVariantMap{{"type", "presentation"}, {"target", ""}, {"targetName", "Gone"}}, QVariantMap{{"type", "libraryPlaylist"}, {"playlistName", "Gone"}},
+                                     QVariantMap{{"type", "libraryPlaylist"}, {"playlist", empty}, {"playlistName", "Nothing"}}, with(list, {{"itemName", "Gone"}})}) {
+            fire(m);
+            QVERIFY(!app->slideLayer());
+            QTRY_COMPARE(js("Notifications.items.length").toInt(), 1);
+        }
+        js("Notifications.clear()");
+
+        // a slide that starts its own playlist does not go on for ever
+        const int first = cueOf(song, 0);
+        const QVariantList had = Actions::instance()->slideActions(song, first);
+        Actions::instance()->setSlideActions(song, first, QVariantList{Actions::toMap(Actions::fromMap(list))});
+        fire(list);
+        QCOMPARE(app->livePath(), song);
+        Actions::instance()->setSlideActions(song, first, had);
+
+        // the old form of an event starts its playlist too, and shows as an action
+        app->playlistNode(pl)->mutable_uuid()->set_string("0F0F0F0F-1111-4222-8333-444444444444");
+        app->commitPlaylists();
+        app->clearAll();
+        app->setCurrentPlaylist({});
+        QCOMPARE(cal->actions(old).size(), 1);
+        cal->test(old);
+        QCOMPARE(app->livePath(), song);
+        QVERIFY(app->slideLayer());
+
+        cal->remove(ev);
+        cal->setActive(false);
+        app->clearAll();
+        app->setCurrentPlaylist({});
+        app->deletePlaylist("0F0F0F0F-1111-4222-8333-444444444444");
+        app->deletePlaylist(empty);
+        app->setCurrentLibrary(before);
+    }
+
+    // round 5, U1: what the editor of the event shows is what the event has
+    void actionPickersShowTheChoice()
+    {
+        auto *cal = CalendarSchedule::instance();
+        const QString pl = app->createPlaylist("Picked"), other = app->createPlaylist("Not this");
+        app->addToPlaylist(lib("It Is Well"), -1, pl);
+        app->addToPlaylist(lib("Holy Holy Holy"), -1, pl);
+        const QVariantList items = app->itemsOf(pl);
+        const QString ev = cal->add("Pick");
+        js("CalendarSchedule.openWindow()");
+        QTRY_VERIFY(titled("Calendar"));
+        QQuickWindow *w = titled("Calendar");
+        w->setProperty("pick", ev);
+        auto show = [&](const QVariantMap &m) { cal->setActions(ev, QVariantList{Actions::toMap(Actions::fromMap(m))}); };
+        auto text = [&](const char *box) { QQuickItem *i = item(box, w->contentItem()); return i && i->isVisible() ? i->property("displayText").toString() : QString("(hidden)"); };
+        auto pick = [&](const char *box, int i) { QQuickItem *c = item(box, w->contentItem()); c->setProperty("currentIndex", i); QMetaObject::invokeMethod(c, "activated", Q_ARG(int, i)); };
+
+        show({{"type", "presentation"}, {"target", ""}, {"targetName", "Holy Holy Holy"}});
+        QTRY_COMPARE(text("actionPresentation"), QString("Holy Holy Holy"));
+        show({{"type", "presentation"}, {"target", "AAAAAAAA-1111-4222-8333-444444444444"}, {"targetName", "Plain Song"}});   // by ProPresenter
+        QTRY_COMPARE(text("actionPresentation"), QString("Plain Song"));
+        show({{"type", "presentation"}, {"target", ""}, {"targetName", "In another library"}});
+        QTRY_COMPARE(text("actionPresentation"), QString("In another library"));
+        shot(w, "calendar-picker");
+
+        const QString look = Screens::instance()->addLook("Second look"), mask = js("Screens.addMask('Round')").toString();
+        show({{"type", "look"}, {"target", look}, {"targetName", "Second look"}});
+        QTRY_COMPARE(text("actionLookMask"), QString("Second look"));
+        if (!mask.isEmpty()) {
+            show({{"type", "mask"}, {"target", mask}, {"targetName", "Round"}});
+            QTRY_COMPARE(text("actionLookMask"), QString("Round"));
+        }
+        show({{"type", "mask"}});
+        QTRY_COMPARE(text("actionLookMask"), QString("None"));
+        show({{"type", "look"}, {"target", ""}, {"targetName", "Second look"}});
+        QTRY_COMPARE(text("actionLookMask"), QString("Second look"));
+
+        show({{"type", "libraryPlaylist"}});
+        QTRY_COMPARE(text("actionPlaylist"), QString());   // none chosen yet, not the first one
+        pick("actionPlaylist", js("App.playlists.filter(p => !p.folder).findIndex(p => p.uuid === '" + pl + "')").toInt());
+        QTRY_COMPARE(text("actionPlaylist"), QString("Picked"));
+        QTRY_COMPARE(text("actionItem"), QString("First Item"));
+        pick("actionItem", 2);
+        const QString second = items[1].toMap()["name"].toString();
+        QTRY_COMPARE(text("actionItem"), second);
+        QVariantMap a = cal->actions(ev)[0].toMap();
+        QCOMPARE(a["item"], items[1].toMap()["uuid"]);
+        QCOMPARE(a["itemName"].toString(), second);
+        shot(w, "calendar-item");
+        pick("actionPlaylist", js("App.playlists.filter(p => !p.folder).findIndex(p => p.uuid === '" + other + "')").toInt());
+        QTRY_COMPARE(text("actionItem"), QString("First Item"));
+        QCOMPARE(cal->actions(ev)[0].toMap()["item"].toString(), QString());
+
+        cal->remove(ev);
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+        // the slide menu offers the items too
+        const QString f = lib("Plain Song");
+        select("Plain Song");
+        const int cue = cueOf(f, 0);
+        const QVariantList had = Actions::instance()->slideActions(f, cue);
+        Actions::instance()->setSlideActions(f, cue, {});
+        QVERIFY(slideMenu(cue, {"Add Action", "Presentation", "Library Playlist", "Picked", items[0].toMap()["name"].toString()}));
+        QVERIFY(slideMenu(cue, {"Add Action", "Presentation", "Library Playlist", "Picked", "First Item"}));
+        QCOMPARE(Actions::instance()->slideActions(f, cue)[0].toMap()["item"], items[0].toMap()["uuid"]);
+        QCOMPARE(Actions::instance()->slideActions(f, cue)[1].toMap()["item"].toString(), QString());
+        Actions::instance()->setSlideActions(f, cue, had);
+        js("Screens.removeLook('" + look + "')");
+        app->deletePlaylist(pl);
+        app->deletePlaylist(other);
+    }
+
+    // round 5, U3
+    void timelineShowsItsAudio()
+    {
+        const QString f = lib("It Is Well"), wav = silence(tmp->filePath("root/Media/backing.wav"), 400);
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(item("timelineButton"));
+        QTRY_VERIFY(item("timelinePanel")->isVisible());
+        QTest::qWait(50);
+        QVERIFY(!item("timelineAudio")->isVisible());
+        auto audio = [&] { return Timeline::instance()->state(f)["audio"].toString(); };
+        QMimeData image, sound;
+        image.setUrls({QUrl::fromLocalFile(tmp->filePath("root/Media/red.png"))});
+        sound.setUrls({QUrl::fromLocalFile(wav)});
+        drop(item("timelinePanel"), &image);
+        QCOMPARE(audio(), QString());
+        drop(item("timelinePanel"), &sound);
+        QCOMPARE(audio(), QString("backing.wav"));
+        QQuickItem *bar = item("timelineAudio");
+        QTRY_VERIFY(bar->isVisible() && bar->width() > 100 && bar->height() > 4);
+        QVERIFY(labelled("backing.wav", bar));
+        shot(win, "timeline-audio");
+        js("EditorOps.undo()");
+        QCOMPARE(audio(), QString());
+        // on the transport row as well
+        drop(item("timelinePlay"), &sound);
+        QCOMPARE(audio(), QString("backing.wav"));
+        // right click: Replace, Remove
+        QTRY_VERIFY(bar->isVisible());
+        click(bar, Qt::RightButton);
+        QObject *menu = item("timelinePanel")->findChild<QObject *>("timelineAudioMenu");
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QQuickItem *entry = nullptr;
+        QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, entry), Q_ARG(int, 1));
+        QCOMPARE(entry->property("text").toString(), QString("Remove"));
+        click(entry);
+        QTRY_COMPARE(audio(), QString());
+        QTRY_VERIFY(!bar->isVisible());
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        click(item("timelineButton"));
+    }
+
+    // Space, Enter and arrows in a tool window are its own
+    void toolWindowsDoNotRunTheShow()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(0));
+        QCOMPARE(app->liveRow(), 0);
+        key(Qt::Key_Space);
+        QCOMPARE(app->liveRow(), 1);
+        js("CalendarSchedule.openWindow()");
+        QTRY_VERIFY(titled("Calendar"));
+        QQuickWindow *w = titled("Calendar");
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);   // "active" would be true for the main window
+        for (Qt::Key k : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Right, Qt::Key_Left, Qt::Key_Up, Qt::Key_Down, Qt::Key_PageDown, Qt::Key_PageUp}) {
+            QTest::keyClick(w, k);
+            QVERIFY2(app->liveRow() == 1, qPrintable(QKeySequence(k).toString()));
+            QCOMPARE(app->selectedPath(), lib("It Is Well"));
+        }
+        // its controls get them
+        QQuickItem *box = item("calendarEnable", w->contentItem());
+        const bool on = CalendarSchedule::instance()->active();
+        box->forceActiveFocus();
+        QTest::keyClick(w, Qt::Key_Space);
+        QCOMPARE(CalendarSchedule::instance()->active(), !on);
+        QCOMPARE(app->liveRow(), 1);
+        CalendarSchedule::instance()->setActive(on);
+        w->close();
+
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+        focusSlides();
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveRow(), 2);
     }
 
     void realBinaryStartsAndPaints()
