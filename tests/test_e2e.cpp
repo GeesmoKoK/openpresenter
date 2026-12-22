@@ -3072,6 +3072,60 @@ private slots:
         QTRY_COMPARE(s->announcementCue(), cueOf(ann, 1));
     }
 
+    // A clicker works wherever the keyboard is: on an output window as on the main one.
+    void outputWindowsRunTheShow()
+    {
+        auto *s = Screens::instance();
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(0));
+        js("quickSearch.open()");       // a text field that had the keyboard before does not matter
+        QTRY_VERIFY(js("typing").toBool());
+        const QString screen = s->firstScreen("audience");
+        s->toggleWindowedOutput(screen);
+        auto closed = qScopeGuard([&] { s->toggleWindowedOutput(screen); win->requestActivate(); });
+        const QString title = s->screen(screen)["name"].toString() + QString::fromUtf8(" — Windowed Output");
+        QTRY_VERIFY(titled(title));
+        QQuickWindow *w = titled(title);
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        for (const auto &[k, to] : {std::pair{Qt::Key_Space, 1}, {Qt::Key_PageDown, 2}, {Qt::Key_Right, 3}, {Qt::Key_Left, 2}, {Qt::Key_PageUp, 1}}) {
+            QTest::keyClick(w, k);
+            QVERIFY2(app->liveRow() == to, qPrintable(QKeySequence(k).toString() + " " + QString::number(app->liveRow())));
+        }
+        js("quickSearch.close()");
+        QTRY_VERIFY(!js("quickSearch.visible").toBool());
+        QTest::keyClick(w, Qt::Key_3);     // a slide number, then Enter
+        QTest::keyClick(w, Qt::Key_Return);
+        QCOMPARE(app->liveRow(), 2);
+        const int row = app->liveRow();
+        QTest::keyClick(w, Qt::Key_F2);
+        QVERIFY(!app->slideLayer());
+        // the user's own keys
+        const QString macro = Macros::instance()->add("From the output");
+        QSignalSpy ran(Macros::instance(), &Macros::triggered);
+        KeyMap::instance()->assign("macro", macro, "From the output", "Ctrl+Shift+J");
+        QTest::keyClick(w, Qt::Key_J, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(ran.size(), 1);
+        KeyMap::instance()->reset("macro", macro);
+        Macros::instance()->remove(macro);
+        // nothing is edited from there, and only Show mode has these keys
+        const int cues = DocStore::instance()->get(lib("It Is Well"))->cues_size();
+        QTest::keyClick(w, Qt::Key_Delete);
+        QCOMPARE(DocStore::instance()->get(lib("It Is Well"))->cues_size(), cues);
+        click(tile(row));
+        QCOMPARE(QGuiApplication::focusWindow(), w);
+        win->setProperty("mode", "edit");
+        QTest::keyClick(w, Qt::Key_Space);
+        QTest::keyClick(w, Qt::Key_Right);
+        QCOMPARE(app->liveRow(), row);
+        win->setProperty("mode", "show");
+        closed.dismiss();
+        s->toggleWindowedOutput(screen);
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");

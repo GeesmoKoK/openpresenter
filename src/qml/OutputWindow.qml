@@ -30,6 +30,7 @@ Window {
     visibility: windowed ? Window.Windowed : Window.FullScreen
     color: "black"
     title: (scr.name || "") + (windowed ? " — " + qsTr("Windowed Output") : "")
+    Component.onCompleted: KeyMap.attachOutput(w)   // the show keys work from here too
     // deferred: quitting also closes every window, and must not forget which outputs were open
     onClosing: if (windowed) { const u = screenUuid; Qt.callLater(() => Screens.toggleWindowedOutput(u)) }
 

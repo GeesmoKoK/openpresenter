@@ -30,12 +30,15 @@ class KeyMap : public QObject {
     Q_PROPERTY(bool peek MEMBER m_peek NOTIFY peekChanged)                     // ~ held down: Easy view
     // The keyboard is on the main window, not on a tool window (whose `active` says the same for both: one belongs to the other)
     Q_PROPERTY(bool mainFocused READ mainFocused NOTIFY mainFocusedChanged)
+    // The keyboard is on an output window: a clicker has to work there too
+    Q_PROPERTY(bool outputFocused READ outputFocused NOTIFY mainFocusedChanged)
 public:
     static KeyMap *instance();
     static KeyMap *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
 
     int revision() const { return m_rev; }
     Q_INVOKABLE void attach(QQuickWindow *w);
+    Q_INVOKABLE void attachOutput(QQuickWindow *w);
     // Portable text ("Ctrl+Shift+K"); undefined when not mapped, "" when the default was removed.
     Q_INVOKABLE QVariant sequence(const QString &kind, const QString &id) const;
     Q_INVOKABLE void assign(const QString &kind, const QString &id, const QString &name, const QString &sequence);
@@ -50,6 +53,7 @@ public:
     Q_INVOKABLE int takeNumber();   // on Enter: the number typed (0 = no slide has it), -1 = none
 
     bool mainFocused() const;
+    bool outputFocused() const;
     bool handle(int key, Qt::KeyboardModifiers mods);   // true if something was triggered
     bool eventFilter(QObject *o, QEvent *e) override;
 
@@ -69,6 +73,7 @@ private:
     bool trigger(const QString &kind, const QString &id);
     rv::data::KeyMappingDocument m_doc;
     QPointer<QQuickWindow> m_window;
+    QList<QPointer<QQuickWindow>> m_outputs;
     void setNumber(const QString &n);
     QString m_number;
     QTimer m_numberTimer;

@@ -68,6 +68,12 @@ bool KeyMap::mainFocused() const
     return !w || w == m_window;
 }
 
+bool KeyMap::outputFocused() const
+{
+    const QWindow *w = QGuiApplication::focusWindow();
+    return w && m_outputs.contains(w);
+}
+
 // Digits, then Enter: go to that slide (SPEC §5.1).
 void KeyMap::setNumber(const QString &n)
 {
@@ -229,6 +235,15 @@ void KeyMap::attach(QQuickWindow *w)
     if (w) w->installEventFilter(this);
 }
 
+void KeyMap::attachOutput(QQuickWindow *w)
+{
+    if (!w) return;
+    m_outputs.removeAll(nullptr);
+    m_outputs << w;
+    w->installEventFilter(this);
+    emit mainFocusedChanged();
+}
+
 bool KeyMap::eventFilter(QObject *o, QEvent *e)
 {
     if (e->type() == QEvent::ShortcutOverride && !m_number.isEmpty()) {
@@ -237,7 +252,7 @@ bool KeyMap::eventFilter(QObject *o, QEvent *e)
         return false;
     }
     if (o == m_window && e->type() == QEvent::MouseButtonPress) emit pressed(static_cast<QMouseEvent *>(e)->scenePosition());
-    if (o != m_window || (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)) return false;
+    if ((o != m_window && !m_outputs.contains(o)) || (e->type() != QEvent::KeyPress && e->type() != QEvent::KeyRelease)) return false;
     auto *k = static_cast<QKeyEvent *>(e);
     if (k->isAutoRepeat()) return false;
     const bool press = e->type() == QEvent::KeyPress;
@@ -246,6 +261,11 @@ bool KeyMap::eventFilter(QObject *o, QEvent *e)
         return false;
     }
     if (!press) return false;
+    if (o != m_window && m_window) {   // first what is a shortcut on the main window, as there
+        QVariant taken;
+        QMetaObject::invokeMethod(m_window, "outputKey", Q_RETURN_ARG(QVariant, taken), Q_ARG(QVariant, sequenceOf(k->key(), k->modifiers())));
+        if (taken.toBool()) { setNumber({}); return true; }
+    }
     const QString typed = m_number;
     if (handle(k->key(), k->modifiers())) { if (!typed.isEmpty() && m_number == typed) setNumber({}); return true; }   // a hot key: not part of a number
     const bool digit = k->key() >= Qt::Key_0 && k->key() <= Qt::Key_9 && !(k->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier));   // Shift: French keyboards

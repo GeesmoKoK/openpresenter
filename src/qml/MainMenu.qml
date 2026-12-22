@@ -34,6 +34,12 @@ MenuBar {
     function applyKeys() {
         for (const c of commands) { const own = KeyMap.sequence("menu", c.id); c.action.shortcut = own !== undefined ? own : c.def }
     }
+    component LiveAction: Action { readonly property bool live: true }   // runs the show: its shortcut works from output windows too
+    function press(sequence) {
+        const c = commands.find(c => c.action.live === true && c.action.enabled && c.action.shortcut && KeyMap.normalized(String(c.action.shortcut)) === sequence)
+        if (c) c.action.trigger()
+        return !!c
+    }
     Component.onCompleted: {
         const out = []
         for (let i = 0; i < mb.count; ++i) collect(mb.menuAt(i), mb.menuAt(i).title.replace("&", "") + "/", out)
@@ -109,19 +115,19 @@ MenuBar {
     Menu {
         title: qsTr("&Presentation")
         Action { text: qsTr("New Slide"); shortcut: "Ctrl+Shift+N"; enabled: App.selectedPath.length > 0; onTriggered: SlideOps.addSlide(App.selectedPath, "") }
-        Action { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.showKeys; onTriggered: App.next() }
-        Action { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.showKeys; onTriggered: App.previous() }
-        Action { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: if (KeyMap.mainFocused) MediaPlaylists.step(1) }
-        Action { text: qsTr("Previous Background"); shortcut: "Alt+Left"; onTriggered: if (KeyMap.mainFocused) MediaPlaylists.step(-1) }
+        LiveAction { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.showKeys; onTriggered: App.next() }
+        LiveAction { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.showKeys; onTriggered: App.previous() }
+        LiveAction { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: if (KeyMap.mainFocused || KeyMap.outputFocused) MediaPlaylists.step(1) }
+        LiveAction { text: qsTr("Previous Background"); shortcut: "Alt+Left"; onTriggered: if (KeyMap.mainFocused || KeyMap.outputFocused) MediaPlaylists.step(-1) }
         MenuSeparator {}
-        Action { text: qsTr("Clear All"); shortcut: "F1"; onTriggered: App.clearAll() }
-        Action { text: qsTr("Clear Slide"); shortcut: "F2"; onTriggered: App.clearSlide() }
-        Action { text: qsTr("Clear Media"); shortcut: "F3"; onTriggered: App.clearMedia() }
-        Action { text: qsTr("Clear Props"); shortcut: "F4"; onTriggered: App.clearRequested("props") }
-        Action { text: qsTr("Clear Audio"); shortcut: "F5"; onTriggered: App.clearAudio() }
-        Action { text: qsTr("Clear Live Video"); onTriggered: App.clearRequested("livevideo") }
-        Action { text: qsTr("Clear Messages"); shortcut: "F6"; onTriggered: App.clearRequested("messages") }
-        Action { text: qsTr("Clear Announcements"); shortcut: "F7"; onTriggered: App.clearRequested("announcements") }
+        LiveAction { text: qsTr("Clear All"); shortcut: "F1"; onTriggered: App.clearAll() }
+        LiveAction { text: qsTr("Clear Slide"); shortcut: "F2"; onTriggered: App.clearSlide() }
+        LiveAction { text: qsTr("Clear Media"); shortcut: "F3"; onTriggered: App.clearMedia() }
+        LiveAction { text: qsTr("Clear Props"); shortcut: "F4"; onTriggered: App.clearRequested("props") }
+        LiveAction { text: qsTr("Clear Audio"); shortcut: "F5"; onTriggered: App.clearAudio() }
+        LiveAction { text: qsTr("Clear Live Video"); onTriggered: App.clearRequested("livevideo") }
+        LiveAction { text: qsTr("Clear Messages"); shortcut: "F6"; onTriggered: App.clearRequested("messages") }
+        LiveAction { text: qsTr("Clear Announcements"); shortcut: "F7"; onTriggered: App.clearRequested("announcements") }
         Menu {
             title: qsTr("Clear Groups")
             Repeater { model: ClearGroups.list; MenuItem { text: modelData.name; onTriggered: ClearGroups.trigger(modelData.uuid) } }

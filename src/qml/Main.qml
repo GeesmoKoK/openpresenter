@@ -156,12 +156,25 @@ ApplicationWindow {
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
     readonly property bool typing: !!activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")
-    readonly property bool showKeys: win.mode === "show" && !typing && KeyMap.mainFocused   // not from a tool window, whose keys also arrive here
+    readonly property bool showKeys: win.mode === "show" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused)   // not from a tool window, whose keys also arrive here
     // Right/Left live in MainMenu (Next/Previous Slide); Space and PgDn/PgUp are what clickers send
-    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.showKeys; onActivated: App.next() }
-    Shortcut { sequence: "PgUp"; enabled: win.showKeys; onActivated: App.previous() }
-    Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: library.stepItem(1) }
-    Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: library.stepItem(-1) }
-    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: { const n = KeyMap.takeNumber(); if (n < 0) grid.triggerSelected(); else grid.triggerNumber(n) } }
+    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.showKeys; onActivated: win.showKey("PgDown") }
+    Shortcut { sequence: "PgUp"; enabled: win.showKeys; onActivated: win.showKey("PgUp") }
+    Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: win.showKey("Down") }
+    Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: win.showKey("Up") }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: win.showKey("Return") }
+    function showKey(key) {
+        switch (key) {
+        case "Space": case "PgDown": App.next(); break
+        case "PgUp": App.previous(); break
+        case "Down": library.stepItem(1); break
+        case "Up": library.stepItem(-1); break
+        case "Return": case "Enter": { const n = KeyMap.takeNumber(); if (n < 0) grid.triggerSelected(); else grid.triggerNumber(n); break }
+        default: return false
+        }
+        return true
+    }
+    // KeyMap calls it: shortcuts of this window do not hear the keys of an output window
+    function outputKey(key) { return showKeys && (menuBar.press(key) || showKey(key)) }
     Shortcut { sequence: "Delete"; enabled: win.showKeys && KeyMap.mainFocused; onActivated: if (!mediaBin.focused || !mediaBin.command("delete")) grid.command("delete") }
 }
