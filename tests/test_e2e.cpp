@@ -3385,6 +3385,86 @@ private slots:
         win->setProperty("mode", "show");
     }
 
+    void keysForLooksAndStageLayouts()
+    {
+        auto *s = Screens::instance();
+        auto *keys = KeyMap::instance();
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        const QString was = s->liveLook(), look = s->addLook("Camera"), layout = js("StageLayouts.addLayout('blank', 'Band / 2')").toString();
+        const QString screen = s->addScreen("stage"), id = screen.toUpper() + '.' + layout.toUpper();
+        QVERIFY(!screen.isEmpty());
+        const QString first = StageLayouts::instance()->layoutFor(screen);
+        QVERIFY(first != layout);
+        auto row = [&](const QString &kind, const QString &id) { for (const auto &t : keys->targets()) if (t.toMap()["kind"] == kind && t.toMap()["id"] == id) return t.toMap(); return QVariantMap(); };
+        QCOMPARE(row("look", look)["name"].toString(), QString::fromUtf8("Look ▸ Camera"));
+        QVERIFY(row("stageLayout", id)["name"].toString().endsWith(QString::fromUtf8(" ▸ Band / 2")));
+
+        // recorded in the window
+        js("keyMappings.show()");
+        auto *w = win->findChild<QQuickWindow *>("keyMappings");
+        QVERIFY(w && QTest::qWaitForWindowActive(w));
+        auto *l = w->findChild<QQuickItem *>("keyList");
+        w->setProperty("filter", QString::fromUtf8("Look ▸ Camera"));
+        QTRY_COMPARE(l->property("count").toInt(), 1);
+        QTest::mouseDClick(w, Qt::LeftButton, {}, l->mapToScene(QPointF(30, 10)).toPoint());
+        QTRY_VERIFY(w->isActive() && w->activeFocusItem() && w->activeFocusItem()->objectName() == "keyRecorder");
+        QTest::keyClick(w, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+        QTest::keyClick(w, Qt::Key_Return);
+        QCOMPARE(keys->sequence("look", look).toString(), QString("Ctrl+Alt+K"));
+        keys->assign("stageLayout", id, "Stage ▸ Band / 2", "Ctrl+Alt+J");
+        QTest::keyClick(w, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);   // not from a tool window
+        QCOMPARE(s->liveLook(), was);
+        w->setProperty("filter", "");
+        js("keyMappings.close()");
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+        focusSlides();
+
+        s->renameLook(look, "Cameras");
+        key(Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(s->liveLook(), look);
+        key(Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(StageLayouts::instance()->layoutFor(screen), layout);
+
+        // from an output window
+        s->makeLookLive(was);
+        s->setStageLayout(screen, first);
+        const QString audience = s->firstScreen("audience");
+        s->toggleWindowedOutput(audience);
+        const QString title = s->screen(audience)["name"].toString() + QString::fromUtf8(" — Windowed Output");
+        QTRY_VERIFY(titled(title));
+        QQuickWindow *out = titled(title);
+        out->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), out);
+        QTest::keyClick(out, Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(s->liveLook(), look);
+        QTest::keyClick(out, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(StageLayouts::instance()->layoutFor(screen), layout);
+        s->toggleWindowedOutput(audience);
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+
+        // gone: shown as missing, and the key does nothing
+        s->makeLookLive(was);
+        s->removeLook(look);
+        js("StageLayouts.removeLayout('" + layout + "')");
+        QVERIFY(row("look", look)["missing"].toBool());
+        QVERIFY(row("stageLayout", id)["missing"].toBool());
+        QCOMPARE(row("stageLayout", id)["name"].toString(), QString::fromUtf8("Stage Layout ▸ Stage ▸ Band / 2"));
+        key(Qt::Key_K, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(s->liveLook(), was);
+        js("keyMappings.show()");
+        QTRY_VERIFY(labelled(QString::fromUtf8("Look ▸ Camera (missing)"), w->contentItem()) || (w->setProperty("filter", "Camera"), false));
+        js("keyMappings.filter = ''; keyMappings.close()");
+        keys->reset("look", look);
+        keys->reset("stageLayout", id);
+        QVERIFY(row("look", look).isEmpty());
+        s->removeScreen(screen);
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
     void realBinaryStartsAndPaints()
     {
         const QString shot = tmp->filePath("shot.png");

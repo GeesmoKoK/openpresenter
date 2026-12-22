@@ -16,9 +16,9 @@ ShowControlsWindow {
     title: qsTr("Key Mappings")
 
     readonly property var rows: {
-        if (KeyMap.revision < 0 || !visible) return []
+        if (KeyMap.revision < 0 || Screens.revision < 0 || StageLayouts.revision < 0 || !visible) return []
         const out = menu.commands.map(c => ({ kind: "menu", id: c.id, name: c.id.replace(/\//g, " ▸ "), def: c.def }))
-            .concat(KeyMap.targets().map(t => ({ kind: t.kind, id: t.id, name: t.name, def: "" })))
+            .concat(KeyMap.targets().map(t => ({ kind: t.kind, id: t.id, name: t.name, def: "", missing: t.missing === true })))
         const used = {}
         for (const r of out) {
             const own = KeyMap.sequence(r.kind, r.id)
@@ -36,7 +36,7 @@ ShowControlsWindow {
         editing = ""
         if (!r) return
         if (recorded === r.def) KeyMap.reset(r.kind, r.id)
-        else KeyMap.assign(r.kind, r.id, r.name.split(" ▸ ").pop(), recorded)
+        else KeyMap.assign(r.kind, r.id, r.name.split(" ▸ ").slice(1).join(" ▸ "), recorded)
     }
 
     ColumnLayout {
@@ -60,7 +60,7 @@ ShowControlsWindow {
                 readonly property bool recording: win.editing === modelData.kind + modelData.id
                 width: list.width; height: 26
                 color: recording ? Theme.highlight : index % 2 ? Theme.panel : Theme.panelAlt
-                Text { x: 8; width: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.modelData.name; color: Theme.text; elide: Text.ElideRight; font.pixelSize: Theme.body }
+                Text { x: 8; width: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.modelData.missing ? qsTr("%1 (missing)").arg(row.modelData.name) : row.modelData.name; color: row.modelData.missing ? Theme.warn : Theme.text; elide: Text.ElideRight; font.pixelSize: Theme.body }
                 Text {
                     x: parent.width * 0.65; width: parent.width * 0.35 - 30; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText; text: row.recording ? (win.recorded || qsTr("Press keys…")) : row.modelData.seq

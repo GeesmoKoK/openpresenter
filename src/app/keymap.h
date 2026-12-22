@@ -17,7 +17,8 @@ rv::data::KeyCode fromQt(int key, Qt::KeyboardModifiers mods);
 }
 
 // Key Mappings (SPEC §4.22): <proRoot>/Configuration/KeyMappings (rv.data.KeyMappingDocument).
-// kind: menu (id = "File/Print…") | clearGroup | macro | prop | timer | group | cue (id = uuid).
+// kind: menu (id = "File/Print…") | clearGroup | macro | prop | timer | group | cue | look (id = uuid) | stageLayout (id = "screen.layout").
+// The format has no field for the last two: they are menu items "@look/<id>/<name>" and "@stageLayout/<id>/<name>".
 // Menu shortcuts are applied by MainMenu; everything else is handled here, from the main window's key presses.
 class KeyMap : public QObject {
     Q_OBJECT
@@ -44,7 +45,7 @@ public:
     Q_INVOKABLE void assign(const QString &kind, const QString &id, const QString &name, const QString &sequence);
     Q_INVOKABLE void reset(const QString &kind, const QString &id);
     Q_INVOKABLE void resetAll();
-    Q_INVOKABLE QVariantList targets() const;    // everything mappable besides menu items: [{kind, id, name}]
+    Q_INVOKABLE QVariantList targets() const;    // everything mappable besides menu items, and what has a key but is gone: [{kind, id, name, missing}]
     Q_INVOKABLE static QString sequenceOf(int key, int modifiers);   // "" for a lone modifier
     Q_INVOKABLE static QString normalized(const QString &s) { return QKeySequence(s).toString(QKeySequence::PortableText); }
     Q_INVOKABLE static QString hotKeyOf(int key, int modifiers) { return hotkey::name(hotkey::fromQt(key, Qt::KeyboardModifiers(modifiers))); }

@@ -6,7 +6,9 @@
 #include "macros.h"
 #include "prodoc.h"
 #include "props.h"
+#include "screens.h"
 #include "settings.h"
+#include "stage.h"
 #include "timers.h"
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -119,7 +121,7 @@ static KeyMapping::CollectionElementTypeKey *target(KeyMapping &m, const QString
 static QString kindOf(const KeyMapping &m)
 {
     switch (m.TargetIdentifier_case()) {
-    case KeyMapping::kMenuItem: return "menu";
+    case KeyMapping::kMenuItem: return m.menu_item().starts_with("@look/") ? "look" : m.menu_item().starts_with("@stageLayout/") ? "stageLayout" : "menu";
     case KeyMapping::kClearGroupIdentifier: return "clearGroup";
     case KeyMapping::kMacroIdentifier: return "macro";
     case KeyMapping::kPropIdentifier: return "prop";
@@ -134,6 +136,7 @@ static QString idOf(const KeyMapping &m)
 {
     const QString k = kindOf(m);
     if (k == "menu") return QString::fromStdString(m.menu_item());
+    if (k == "look" || k == "stageLayout") return QString::fromStdString(m.menu_item()).section('/', 1, 1).toUpper();
     KeyMapping copy = m;
     auto *t = target(copy, k);
     return t ? pro::uuid(t->parameter_uuid()) : QString();
@@ -175,6 +178,7 @@ void KeyMap::assign(const QString &kind, const QString &id, const QString &name,
     if (!m) {
         m = list()->Add();
         if (kind == "menu") m->set_menu_item(id.toStdString());
+        else if (kind == "look" || kind == "stageLayout") m->set_menu_item(('@' + kind + '/' + id.toUpper() + '/' + name).toStdString());
         else if (auto *t = target(*m, kind)) { t->mutable_parameter_uuid()->set_string(id.toUpper().toStdString()); t->set_parameter_name(name.toStdString()); }
         else { list()->RemoveLast(); return; }
     }
@@ -206,15 +210,29 @@ void KeyMap::save()
 QVariantList KeyMap::targets() const
 {
     QVariantList out;
-    auto add = [&](const char *kind, const QString &prefix, const QVariantList &items) {
+    auto add = [&](const QString &kind, const QString &prefix, const QVariantList &items) {
         for (const auto &v : items)
             if (const QVariantMap m = v.toMap(); !m["uuid"].toString().isEmpty()) out << QVariantMap{{"kind", kind}, {"id", m["uuid"]}, {"name", prefix + " ▸ " + m["name"].toString()}};
+        // what is gone since it got its key
+        for (KeyMapping &k : *const_cast<KeyMap *>(this)->list()) {
+            const QString id = idOf(k);
+            if (kindOf(k) != kind || std::any_of(out.cbegin(), out.cend(), [&](const QVariant &o) { return o.toMap()["kind"] == kind && o.toMap()["id"].toString().toUpper() == id; })) continue;
+            const auto *t = target(k, kind);
+            const QString name = QString::fromStdString(t ? t->parameter_name() : k.menu_item());
+            out << QVariantMap{{"kind", kind}, {"id", id}, {"name", prefix + " ▸ " + (t ? name : name.section('/', 2))}, {"missing", true}};
+        }
     };
     add("clearGroup", tr("Clear Group"), ClearGroups::instance()->list());
     add("macro", tr("Macro"), Macros::instance()->allMacros());
     add("prop", tr("Prop"), Props::instance()->allProps());
     add("timer", tr("Timer"), Timers::instance()->list());
     add("group", tr("Group"), Prefs::instance()->groups());
+    add("look", tr("Look"), Screens::instance()->looks());
+    QVariantList stage;
+    for (const auto &s : Screens::instance()->screensOfType("stage", false))   // also those turned off
+        for (const auto &l : StageLayouts::instance()->layouts())
+            stage << QVariantMap{{"uuid", s.toMap()["uuid"].toString() + '.' + l.toMap()["uuid"].toString()}, {"name", s.toMap()["name"].toString() + " ▸ " + l.toMap()["name"].toString()}};
+    add("stageLayout", tr("Stage Layout"), stage);
     return out;
 }
 
@@ -280,6 +298,12 @@ bool KeyMap::trigger(const QString &kind, const QString &id)
     else if (kind == "macro") Macros::instance()->trigger(id);
     else if (kind == "prop") Props::instance()->toggle(id);
     else if (kind == "timer") Timers::instance()->toggle(id);
+    else if (kind == "look" || kind == "stageLayout") {
+        const QVariantList all = targets();
+        if (std::none_of(all.cbegin(), all.cend(), [&](const QVariant &v) { const QVariantMap m = v.toMap(); return m["kind"] == kind && m["id"] == id && !m["missing"].toBool(); })) return false;
+        if (kind == "look") Screens::instance()->makeLookLive(id);
+        else Screens::instance()->setStageLayout(id.section('.', 0, 0), id.section('.', 1));
+    }
     else return false;
     return true;
 }
