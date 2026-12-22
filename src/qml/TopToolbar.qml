@@ -137,7 +137,7 @@ Rectangle {
                             Text {
                                 id: msg
                                 anchors { left: ic.right; leftMargin: 8; right: when.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                                text: modelData.text; color: Theme.text; font.pixelSize: Theme.small; wrapMode: Text.Wrap
+                                text: modelData.text; textFormat: Text.PlainText; color: Theme.text; font.pixelSize: Theme.small; wrapMode: Text.Wrap
                             }
                             Text { id: when; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } text: Qt.formatTime(modelData.time, "HH:mm"); color: Theme.textDim; font.pixelSize: Theme.tiny }
                         }
