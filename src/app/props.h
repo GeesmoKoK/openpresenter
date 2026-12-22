@@ -25,6 +25,8 @@ class Props : public QObject {
 public:
     static Props *instance();
     static Props *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::PropDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { changed(); }
 
     QVariantList list() const;
     QVariantList allProps() const;

@@ -1,0 +1,24 @@
+# Reads ProPresenter 22 documents (Loro CRDT snapshots) for src/app/pp22.cpp. Built by CMake with cargo.
+[package]
+name = "lorojson"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]   # rlib: for the example that makes the test documents
+
+[dependencies]
+loro = "1.21.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "unwind"   # a damaged document is an error, never the end of the program
+
+[workspace]
+
+[dev-dependencies]
+serde_json = "1"

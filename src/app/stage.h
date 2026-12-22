@@ -23,6 +23,8 @@ class StageLayouts : public QObject {
 public:
     static StageLayouts *instance();
     static StageLayouts *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::Stage::Document &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { edited(); }
 
     QVariantList layouts() const;
     int revision() const { return m_rev; }

@@ -18,6 +18,8 @@ class ClearGroups : public QObject {
 public:
     static ClearGroups *instance();
     static ClearGroups *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::ClearGroupsDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { changed(); }
 
     QVariantList list() const;
     QStringList iconNames() const;   // index = ClearGroup.ImageType

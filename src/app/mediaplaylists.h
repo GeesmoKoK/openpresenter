@@ -6,6 +6,8 @@
 #include <functional>
 #include "propresenter.pb.h"
 
+bool sameContent(const QString &a, const QString &b);   // of two files
+
 // Media Bin (SPEC §1.8, §4.14): <proRoot>/Configuration/Media, an rv.data.PlaylistDocument of TYPE_MEDIA.
 // An item is a cue with one media action; its settings are the mediacue map (Media Inspector).
 // A smart playlist follows a folder: files appear and disappear by themselves, their settings stay in the document.
@@ -22,6 +24,8 @@ class MediaPlaylists : public QObject {
 public:
     static MediaPlaylists *instance();
     static MediaPlaylists *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::PlaylistDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { const QString was = m_current; save(); load(); if (find(was)) m_current = was; emit changed(); }
 
     QVariantList playlists() const { return list(false); }
     QVariantList allPlaylists() const { return list(true); }

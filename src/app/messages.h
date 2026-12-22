@@ -39,6 +39,8 @@ class Messages : public QObject {
 public:
     static Messages *instance();
     static Messages *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::MessageDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { changed(); }
 
     QVariantList list() const;
     QVariantList activeIndices() const;

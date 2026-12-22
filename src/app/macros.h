@@ -18,6 +18,8 @@ class Macros : public QObject {
 public:
     static Macros *instance();
     static Macros *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::MacrosDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { changed(); }
 
     QVariantList list() const;
     QVariantList allMacros() const;

@@ -26,6 +26,8 @@ class AudioPlaylists : public QObject {
 public:
     static AudioPlaylists *instance();
     static AudioPlaylists *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::PlaylistDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { changed(); }
 
     QVariantList playlists() const;
     QString currentPlaylist() const { return m_current; }

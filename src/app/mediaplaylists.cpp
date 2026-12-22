@@ -31,7 +31,7 @@ static bool isMediaFile(const QString &f)
     return AppController::isVideoFile(f) || img.contains(QFileInfo(f).suffix().toLower());
 }
 
-static bool sameContent(const QString &a, const QString &b)
+bool sameContent(const QString &a, const QString &b)
 {
     QFile fa(a), fb(b);
     if (fa.size() != fb.size() || !fa.open(QIODevice::ReadOnly) || !fb.open(QIODevice::ReadOnly)) return false;

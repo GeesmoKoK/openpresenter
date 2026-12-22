@@ -49,6 +49,7 @@ QByteArray exportPlaylist(const rv::data::Playlist &pl, const QStringList &libra
 bool importPlaylist(const QByteArray &zipData, const QString &libraryDir, const QString &mediaDir,
                     QList<rv::data::Playlist> &out, QStringList *written = nullptr);
 
+void renew(rv::data::Playlist &pl);   // new ids for a copy of a playlist: itself, its items and what is in it
 QString uniqueFile(const QString &dir, const QString &base, const QString &suffix);
 }
 

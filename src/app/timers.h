@@ -44,6 +44,8 @@ class Timers : public QObject {
 public:
     static Timers *instance();
     static Timers *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
+    rv::data::TimersDocument &document() { return m_doc; }   // raw access for imports, followed by commitDocument()
+    void commitDocument() { changed(); }
 
     QVariantList list() const;
     int tick() const { return m_tick; }

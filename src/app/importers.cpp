@@ -1135,7 +1135,7 @@ static rv::data::Playlist *parentOf(rv::data::Playlist *n, const QString &uuid, 
     return nullptr;
 }
 
-static void renew(rv::data::Playlist &pl)
+void imp::renew(rv::data::Playlist &pl)
 {
     pro::newUuid(pl.mutable_uuid());
     if (pl.has_items()) for (auto &it : *pl.mutable_items()->mutable_items()) pro::newUuid(it.mutable_uuid());
@@ -1149,7 +1149,7 @@ QString LibraryOps::duplicatePlaylist(const QString &uuid)
     if (!parent) return {};
     auto *arr = parent->mutable_playlists()->mutable_playlists();
     rv::data::Playlist copy = arr->Get(i);
-    renew(copy);
+    imp::renew(copy);
     copy.set_name(copy.name() + " " + tr("copy").toStdString());
     *arr->Add() = copy;
     for (int k = arr->size() - 1; k > i + 1; --k) arr->SwapElements(k, k - 1);
@@ -1207,7 +1207,7 @@ QString LibraryOps::newPlaylistFromTemplate(const QString &templateName)
     QFile f(QDir(templateDir()).filePath(templateName + ".plt"));
     rv::data::Playlist pl;
     if (!f.open(QIODevice::ReadOnly) || !pl.ParseFromString(f.readAll().toStdString())) return {};
-    renew(pl);
+    imp::renew(pl);
     *app()->playlistDocument().mutable_root_node()->mutable_playlists()->add_playlists() = pl;
     app()->commitPlaylists();
     return pro::uuid(pl.uuid());
