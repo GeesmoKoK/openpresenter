@@ -1,5 +1,6 @@
 #include <QBuffer>
 #include <QtTest>
+#include <QDirIterator>
 #include <QImage>
 #include <QTextDocument>
 #include <QTextCursor>
@@ -116,6 +117,50 @@ private slots:
         bool ok = true;
         zip::read(evil, &ok);
         QVERIFY(!ok);
+    }
+
+    // Optional: OPENPRESENTER_SAMPLES=<folder> reads every document below it (files of others that we cannot publish).
+    void realSamples()
+    {
+        const QString root = qEnvironmentVariable("OPENPRESENTER_SAMPLES");
+        if (root.isEmpty()) QSKIP("OPENPRESENTER_SAMPLES is not set");
+        QMap<QString, int> versions;
+        int files = 0;
+        QStringList bad;
+        auto look = [&](const rv::data::Presentation &p, const QString &name) {
+            const auto &v = p.application_info().application_version();
+            ++versions[QString("%1.%2").arg(v.major_version()).arg(v.minor_version())];
+            const auto refs = pro::slidesInOrder(p);
+            if (p.cues_size() && refs.isEmpty() && !p.has_selected_arrangement()) bad << name + ": no slides";
+            for (const auto &r : refs)
+                if (const auto *s = pro::slideOf(p.cues(r.cueIndex)); s && render::slideImage(s->base_slide(), {320, 180}).isNull()) bad << name + ": blank picture";
+        };
+        QDirIterator it(root, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString f = it.next(), ext = it.fileInfo().suffix().toLower();
+            const QString name = QDir(root).relativeFilePath(f);
+            QTemporaryDir tmp;
+            rv::data::Presentation p;
+            if (ext == "pro") {
+                if (!pro::loadPresentation(f, p)) { bad << name + ": not read"; continue; }
+                rv::data::Presentation raw, again;
+                raw.ParseFromString(readAll(f).toStdString());
+                again.ParseFromString(p.SerializeAsString());
+                if (raw.SerializeAsString() != again.SerializeAsString()) bad << name + ": changed by a round trip";
+                look(p, name);
+            } else if (ext == "probundle") {
+                if (!imp::importBundle(readAll(f), tmp.filePath("media"), p)) { bad << name + ": not read"; continue; }
+                look(p, name);
+            } else if (ext == "proplaylist") {
+                QList<rv::data::Playlist> out;
+                QStringList written;
+                if (!imp::importPlaylist(readAll(f), tmp.filePath("lib"), tmp.filePath("media"), out, &written)) { bad << name + ": not read"; continue; }
+                for (const QString &w : written) if (pro::loadPresentation(w, p)) look(p, name);
+            } else continue;
+            ++files;
+        }
+        qInfo() << files << "files" << versions;
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join("\n")));
     }
 
     void pro6ImportsEveryFixture()

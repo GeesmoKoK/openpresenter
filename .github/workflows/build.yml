@@ -45,6 +45,15 @@ jobs:
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
       - run: cmake --build build -- -k 0
       - run: ctest --test-dir build --output-on-failure -j3
+      - if: failure()   # Qt tests print nothing to a Windows pipe
+        shell: bash
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          for t in core library editor outputs controls e2e; do
+            a=; [ $t = e2e ] && a="$PWD/build/openpresenter.exe"
+            build/test_$t.exe $a -o $t.txt,txt >/dev/null 2>&1 || true
+            echo "== $t"; grep -E -A5 "^(FAIL|QFATAL|Totals)|^   Loc" $t.txt || true
+          done
       - run: |
           cmake --install build --prefix "$PWD/build/tree"
           $ver = (Select-String -Path CMakeLists.txt -Pattern '^project\(OpenPresenter VERSION ([0-9.]+)').Matches[0].Groups[1].Value
