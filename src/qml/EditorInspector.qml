@@ -436,9 +436,7 @@ Rectangle {
                         TimerFormat { visible: !!insp.ed.props["link.timerFormat"]; format: insp.ed.props["link.timerFormat"]; onChosen: (unit, style) => insp.ed.setProp("link.timerFormat." + unit, style) }
                         Txt { ed: insp.ed; label: qsTr("Color Triggers"); key: "link.triggers"; visible: !!insp.ed.props["link.timerFormat"]; placeholder: "1:00 yellow, 0:10 red" }
                         Txt { ed: insp.ed; label: qsTr("Format"); key: "link.format"; visible: insp.ed.props.link === "clock"; placeholder: "h:mm a" }
-                        Combo { ed: insp.ed; label: qsTr("Object"); key: "link.element"; visible: insp.ed.props.link === "elementText"; values: insp.ed.elements.map(e => e.name); options: values }
-                        Combo { ed: insp.ed; label: qsTr("Text"); key: "link.transform"; visible: insp.ed.props.link === "elementText"; options: [qsTr("As it is"), qsTr("Without line returns"), qsTr("One word per line"), qsTr("One character per line")] }
-                        Txt { ed: insp.ed; label: qsTr("File"); key: "link.file"; visible: insp.ed.props.link === "fileFeed"; placeholder: qsTr("Path of a text file") }
+                        LinkOptions { ed: insp.ed }
                     }
                     Sec { ed: insp.ed
                         title: qsTr("Chords"); visible: !insp.stage; open: false; checkable: true; checkKey: "chord.enable"

@@ -210,7 +210,8 @@ ScreensToolWindow {
                 ColumnLayout {
                     id: opts
                     Layout.fillWidth: true
-                    visible: win.el && ["stageMessage", "timer", "clock", "screen", "videoCountdown", "audioCountdown"].indexOf(win.el.kind) >= 0
+                    visible: win.el && ["stageMessage", "timer", "clock", "screen", "videoCountdown", "audioCountdown"].indexOf(win.el.kind) >= 0 || linkOptions.options.length > 0
+                    LinkOptions { id: linkOptions; ed: stageObject }
                     ScreensField { visible: win.el && win.el.kind === "stageMessage"; label: qsTr("Flash"); CheckBox { checked: win.el ? !!win.el.flash : false; onToggled: win.set("flash", checked) } }
                     ScreensField {
                         visible: win.el && win.el.kind === "stageMessage"; label: qsTr("Flash Color")

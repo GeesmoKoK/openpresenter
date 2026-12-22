@@ -820,6 +820,7 @@ QVariantMap EditorOps::elementProps(const Slide::Element &se)
     p["ticker"] = ticker;
     const QString kind = StageLayouts::kindOf(se);
     if (const QVariantMap f = StageLayouts::timerFormat(se); !f.isEmpty()) p["link.timerFormat"] = f;
+    if (const QVariantList l = StageLayouts::linkOptions(se); !l.isEmpty()) p["link.options"] = l;
     p["link"] = kind == "text" || kind == "shape" ? QString() : kind;
     QVariantList conditions;
     for (const auto &dl : se.data_links()) {

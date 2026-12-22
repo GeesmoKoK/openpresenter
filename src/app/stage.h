@@ -69,7 +69,9 @@ public:
     // Text of a "Text File" object, or why it is not shown. Layouts come from anywhere: only text files (.txt .csv .json .xml,
     // 64 KiB) under the library, the media folders or a folder the operator picked in the editor on this computer are read.
     static QString feedText(const QString &file, bool *ok = nullptr);
-    static bool setLinkOption(rv::data::Slide::Element *e, const QString &key, const QVariant &v); // timer, triggers, format, timerFormat.<unit>
+    static bool setLinkOption(rv::data::Slide::Element *e, const QString &key, const QVariant &v); // timer, triggers, format, timerFormat.<unit>, those of linkOptions
+    // the other choices of a linked object, for LinkOptions.qml: [{key, label, value, values, names}]; without names it is a text
+    static QVariantList linkOptions(const rv::data::Slide::Element &e);
     static QVariantMap timerFormat(const rv::data::Slide::Element &e);   // timermath::formatMap of a timer or countdown
 
 signals:

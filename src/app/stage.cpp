@@ -62,12 +62,15 @@ static const struct { const char *kind, *label; } kKinds[] = {
     {"videoCountdown", "Video Countdown"}, {"audioCountdown", "Audio Countdown"},
     {"groupName", "Group Name"}, {"nextGroupName", "Next Group Name"}, {"groupColor", "Group Color"},
     {"slideLabel", "Slide Label"}, {"slideCount", "Slide Count"}, {"presentation", "Presentation Name"},
-    {"playlistItem", "Playlist Item"}, {"nextPlaylistItem", "Next Playlist Item"}, {"arrangement", "Group / Arrangement Strip"},
+    {"playlistItem", "Playlist Item"}, {"nextPlaylistItem", "Next Playlist Item"}, {"playlistHeader", "Playlist Header"}, {"nextPlaylistHeader", "Next Playlist Header"}, {"arrangement", "Group / Arrangement Strip"},
     {"ccli", "CCLI"}, {"chordChart", "Chord Chart"}, {"autoAdvance", "Auto Advance Time Remaining"},
     {"captureStatus", "Capture Status"}, {"captureColor", "Capture Status Color"}, {"playbackMarker", "Next Playback Marker"}, {"timecode", "Timecode"}, {"screen", "Screen Preview"},
     {"presentationNotes", "Presentation Notes"}, {"elementText", "Text of Another Object"}, {"fileFeed", "Text File"},
     {"text", "Text"}, {"shape", "Shape"},
 };
+
+// The original has no "3 / 7": there 0 is the number alone. Here 0 has always been drawn as "3 / 7", so the number alone has its own value.
+static constexpr int kCountNumberOnly = 100;
 
 static Slide::Element makeObject(const QString &kind, QRectF r, double fontSize = 60, QColor color = Qt::white)
 {
@@ -111,6 +114,8 @@ void StageLayouts::link(Slide::Element *se, const QString &kind)
     else if (kind == "presentation") dl->mutable_presentation();
     else if (kind == "playlistItem") dl->mutable_playlist_item();
     else if (kind == "nextPlaylistItem") dl->mutable_playlist_item()->set_playlistitemsource(DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_NEXT);
+    else if (kind == "playlistHeader") dl->mutable_playlist_item()->set_playlistitemsource(DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_CURRENT_HEADER);
+    else if (kind == "nextPlaylistHeader") dl->mutable_playlist_item()->set_playlistitemsource(DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_NEXT_HEADER);
     else if (kind == "arrangement") dl->mutable_key_value_text()->set_key("@arrangement");
     else if (kind == "ccli") dl->mutable_ccli_text();
     else if (kind == "chordChart") dl->mutable_chord_chart();
@@ -150,7 +155,10 @@ QString StageLayouts::kindOf(const Slide::Element &e)
         case DL::kSlideLabelText: return "slideLabel";
         case DL::kSlideCount: return "slideCount";
         case DL::kPresentation: return "presentation";
-        case DL::kPlaylistItem: return dl.playlist_item().playlistitemsource() == DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_NEXT ? "nextPlaylistItem" : "playlistItem";
+        case DL::kPlaylistItem:
+            if (dl.playlist_item().playlistitemsource() == DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_CURRENT_HEADER) return "playlistHeader";
+            if (dl.playlist_item().playlistitemsource() == DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_NEXT_HEADER) return "nextPlaylistHeader";
+            return dl.playlist_item().playlistitemsource() == DL::PlaylistItem::PLAYLIST_ITEM_SOURCE_TYPE_NEXT ? "nextPlaylistItem" : "playlistItem";
         case DL::kKeyValueText: return dl.key_value_text().key() == "@arrangement" ? "arrangement" : "keyValue";
         case DL::kCcliText: return "ccli";
         case DL::kChordChart: case DL::kChordProChart: return "chordChart";
@@ -469,6 +477,74 @@ QVariantMap StageLayouts::timerFormat(const Slide::Element &se)
     return {};
 }
 
+QVariantList StageLayouts::linkOptions(const Slide::Element &se)
+{
+    using Marker = DL::PlaybackMarkerIdentifier;
+    QVariantList out;
+    auto pick = [&](const char *key, const QString &label, int value, const QList<std::pair<int, QString>> &choices) {
+        QVariantList values;
+        QStringList names;
+        for (const auto &[v, n] : choices) { values << v; names << n; }
+        out << QVariantMap{{"key", key}, {"label", label}, {"value", value}, {"values", values}, {"names", names}};
+    };
+    auto words = [&](const char *key, const QString &label, const std::string &value) { out << QVariantMap{{"key", key}, {"label", label}, {"value", QString::fromStdString(value)}}; };
+    const QList<std::pair<int, QString>> layers{{0, tr("Presentation")}, {1, tr("Announcements")}};
+    for (const auto &dl : se.data_links()) {
+        if (dl.has_slide_count()) pick("count", tr("Show"), dl.slide_count().slidecountsourcetype(), {{DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_CURRENT, tr("Current / Total")}, {kCountNumberOnly, tr("Current")},
+                                       {DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_REMAINING, tr("Remaining")}, {DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_TOTAL, tr("Total")}});
+        else if (dl.has_video_countdown()) pick("source", tr("Source"), dl.video_countdown().video_countdown_source(), layers);
+        else if (dl.has_presentation()) pick("source", tr("Source"), dl.presentation().presentation_source(), layers);
+        else if (dl.has_group_name() && dl.group_name().groupsource() != DL::GROUP_SOURCE_TYPE_CURRENT_SLIDE)
+            pick("group", tr("Show"), dl.group_name().groupsource(), {{DL::GROUP_SOURCE_TYPE_NEXT_GROUP, tr("Next group")}, {DL::GROUP_SOURCE_TYPE_NEXT_SLIDE, tr("Group of the next slide")}});
+        else if (dl.has_slide_label_text()) pick("label", tr("Slide"), dl.slide_label_text().slide_label_source(), {{DL::SLIDE_LABEL_SOURCE_CURRENT_SLIDE, tr("Current")}, {DL::SLIDE_LABEL_SOURCE_NEXT_SLIDE, tr("Next")}});
+        else if (dl.has_capture_status_text()) pick("capture", tr("Show"), dl.capture_status_text().has_elapsed_time(), {{0, tr("Status")}, {1, tr("Elapsed time")}});
+        else if (dl.has_slide_text() && dl.slide_text().source_option() != DL::SlideText::TEXT_SOURCE_OPTION_NOTES) {
+            const auto &t = dl.slide_text();
+            words("object", tr("Only Object"), t.source_option() == DL::SlideText::TEXT_SOURCE_OPTION_ELEMENT_MATCHING_NAME ? t.name_to_match() : std::string());
+            pick("lines", tr("Text"), t.element_text_transform(), {{0, tr("As it is")}, {1, tr("Without line returns")}, {2, tr("One word per line")}, {3, tr("One character per line")}});
+        }
+        else if (dl.has_playback_marker_text()) {
+            const auto &t = dl.playback_marker_text();
+            pick("marker", tr("Marker"), t.identifier().type(), {{Marker::PLAYBACK_MARKER_IDENTIFIER_FIRST, tr("First")}, {Marker::PLAYBACK_MARKER_IDENTIFIER_PREVIOUS, tr("Previous")},
+                 {Marker::PLAYBACK_MARKER_IDENTIFIER_NEXT, tr("Next")}, {Marker::PLAYBACK_MARKER_IDENTIFIER_LAST, tr("Last")}, {Marker::PLAYBACK_MARKER_IDENTIFIER_NAME, tr("By name")}});
+            if (t.identifier().type() == Marker::PLAYBACK_MARKER_IDENTIFIER_NAME) words("markerName", tr("Name"), t.identifier().name());
+            pick("source", tr("Source"), t.identifier().destination(), layers);
+            pick("markerText", tr("Show"), t.has_time(), {{0, tr("Name")}, {1, tr("Time to it")}});
+            pick("markerColor", tr("Color"), t.should_use_marker_color(), {{0, tr("Its own")}, {1, tr("Of the marker")}});
+        }
+    }
+    return out;
+}
+
+static void setOption(DL &dl, const QString &key, const QVariant &v)
+{
+    const int n = v.toInt();
+    const std::string words = v.toString().toStdString();
+    if (dl.has_slide_count()) dl.mutable_slide_count()->set_slidecountsourcetype(DL::SlideCount::SlideCountSourceType(n));
+    else if (dl.has_video_countdown()) dl.mutable_video_countdown()->set_video_countdown_source(DL::VideoCountdown::VideoCountdownSource(n));
+    else if (dl.has_presentation()) dl.mutable_presentation()->set_presentation_source(DL::Presentation::PresentationSource(n));
+    else if (dl.has_group_name()) dl.mutable_group_name()->set_groupsource(DL::GroupSourceType(n));
+    else if (dl.has_slide_label_text()) dl.mutable_slide_label_text()->set_slide_label_source(DL::SlideLabelSource(n));
+    else if (dl.has_capture_status_text()) { if (auto *c = dl.mutable_capture_status_text(); n) c->mutable_elapsed_time(); else c->mutable_status_text(); }
+    else if (dl.has_slide_text()) {
+        auto *t = dl.mutable_slide_text();
+        if (key == "lines") t->set_element_text_transform(DL::AlternateElementText::TextTransformOption(n));
+        else {
+            t->set_name_to_match(words);
+            t->set_source_option(words.empty() ? DL::SlideText::TEXT_SOURCE_OPTION_TEXT : DL::SlideText::TEXT_SOURCE_OPTION_ELEMENT_MATCHING_NAME);
+        }
+    }
+    else if (dl.has_playback_marker_text()) {
+        auto *t = dl.mutable_playback_marker_text();
+        if (key == "marker") t->mutable_identifier()->set_type(DL::PlaybackMarkerIdentifier::Type(n));
+        else if (key == "markerName") t->mutable_identifier()->set_name(words);
+        else if (key == "source") t->mutable_identifier()->set_destination(DL::PlaybackMarkerIdentifier::Destination(n));
+        else if (key == "markerColor") t->set_should_use_marker_color(n);
+        else if (n) t->mutable_time();
+        else t->mutable_name();
+    }
+}
+
 bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const QVariant &v)
 {
     auto link = [&](auto has, auto mut) { for (auto &dl : *se->mutable_data_links()) if ((dl.*has)()) return (dl.*mut)(); return (se->add_data_links()->*mut)(); };
@@ -504,7 +580,20 @@ bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const Q
         QStringList l = s.value("stage/feedFolders").toStringList();
         if (!QFileInfo(f).canonicalFilePath().isEmpty() && !l.contains(dir)) s.setValue("stage/feedFolders", l << dir);
     }
-    else return false;
+    else {
+        bool known = false;
+        for (auto &dl : *se->mutable_data_links()) {
+            Slide::Element one;
+            *one.add_data_links() = dl;
+            for (const auto &o : linkOptions(one)) {
+                const QVariantMap m = o.toMap();
+                if (m["key"] != key) continue;
+                known = true;
+                if (!m.contains("values") || m["values"].toList().contains(v.toInt())) setOption(dl, key, v);
+            }
+        }
+        return known;
+    }
     return true;
 }
 
@@ -723,8 +812,9 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             if (j >= 0 && j < li.order.size()) text = li.order[j].label;
         }
         else if (kind == "slideCount" && li.pos >= 0) {
-            switch (dl->slide_count().slidecountsourcetype()) {
+            switch (int(dl->slide_count().slidecountsourcetype())) {
             case DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_REMAINING: text = QString::number(li.order.size() - li.pos - 1); break;
+            case kCountNumberOnly: text = QString::number(li.pos + 1); break;
             case DL::SlideCount::SLIDE_COUNT_SOURCE_TYPE_TOTAL: text = QString::number(li.order.size()); break;
             default: text = QStringLiteral("%1 / %2").arg(li.pos + 1).arg(li.order.size()); break;
             }
@@ -738,6 +828,16 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             const QVariantList items = app->playlistItems();
             const int j = app->selectedItem() + (kind == "nextPlaylistItem" ? 1 : 0);
             if (j >= 0 && j < items.size()) text = items[j].toMap().value("name").toString();
+        }
+        else if (kind == "playlistHeader" || kind == "nextPlaylistHeader") {   // around the live item; before anything is live, the selected one
+            const QVariantList items = app->playlistItems();
+            const int at = app->liveItem() >= 0 || !li.path.isEmpty() ? app->liveItem() : app->selectedItem();
+            for (int j = 0; at >= 0 && j < items.size(); ++j) {
+                if (items[j].toMap()["kind"] != "header" || (kind == "nextPlaylistHeader" && j <= at)) continue;
+                if (kind == "playlistHeader" && j > at) break;
+                text = items[j].toMap()["name"].toString();
+                if (j > at) break;
+            }
         }
         else if (kind == "ccli" && li.doc) {
             const auto &c = li.doc->ccli();

@@ -37,6 +37,7 @@
 #include "schedule.h"
 #include "timeline.h"
 #include "prodoc.h"
+#include "rtf.h"
 #include "screens.h"
 #include "slidesmodel.h"
 #include "stage.h"
@@ -3294,6 +3295,94 @@ private slots:
         QCOMPARE(js("Messages.preview('" + m + "')").toString(), QString("In 300"));
         js("Messages.remove('" + m + "')");
         js("Timers.remove('" + timer + "')");
+    }
+
+    void linkedObjectOptions()
+    {
+        auto choose = [&](QQuickItem *from, const QString &key, int i) {   // as a pick from the list does
+            QQuickItem *box = item("linkOption_" + key, from);
+            QVERIFY2(box && box->isVisible(), qPrintable(key));
+            QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, i)));
+        };
+        const QString pl = app->createPlaylist("Headers");
+        app->setCurrentPlaylist(pl);
+        app->addHeader("Welcome", Qt::blue);
+        app->addToPlaylist(lib("It Is Well"));
+        app->addHeader("Sermon", Qt::red);
+        const int n = int(pro::slidesInOrder(*DocStore::instance()->get(lib("It Is Well"))).size());
+        app->setSelectedItem(1);
+        QTRY_VERIFY(tile(1));
+        click(tile(1));
+        QCOMPARE(app->liveRow(), 1);
+
+        js("Screens.openWindow('stageEditor')");
+        QTRY_VERIFY(titled("Stage Editor"));
+        QQuickWindow *w = titled("Stage Editor");
+        const QString l = js("StageLayouts.addLayout('blank', 'Options')").toString();
+        for (const char *k : {"slideCount", "videoCountdown", "presentation", "playbackMarker", "playlistHeader", "nextPlaylistHeader"}) js("StageLayouts.addObject('" + l + "', '" + k + "')");
+        QVERIFY(QQmlProperty::write(w, "sel", l));
+        auto object = [&](int i) { return StageLayouts::instance()->layout(l)->slide().elements(i); };
+        auto text = [&](int i) {
+            auto slide = StageLayouts::instance()->layout(l)->slide();
+            StageLayouts::resolve(&slide);
+            return rtf::toPlainText(QByteArray::fromStdString(slide.elements(i).element().text().rtf_data())).trimmed();
+        };
+        const std::string untouched = StageLayouts::instance()->layout(l)->SerializeAsString();
+        QTRY_VERIFY(item("linkOption_count", w->contentItem()));
+        QCOMPARE(item("linkOption_count", w->contentItem())->property("displayText").toString(), QString("Current / Total"));
+        QCOMPARE(text(0), QString("2 / %1").arg(n));
+        QCOMPARE(StageLayouts::instance()->layout(l)->SerializeAsString(), untouched);   // looking at it stores nothing
+        choose(w->contentItem(), "count", 2);
+        QCOMPARE(text(0), QString::number(n - 2));
+        choose(w->contentItem(), "count", 3);
+        QCOMPARE(text(0), QString::number(n));
+        choose(w->contentItem(), "count", 1);
+        QCOMPARE(text(0), QString("2"));
+        QTRY_COMPARE(item("linkOption_count", w->contentItem())->property("displayText").toString(), QString("Current"));
+        shot(w, "stage-options");
+        w->setProperty("elIdx", 1);
+        choose(w->contentItem(), "source", 1);
+        QCOMPARE(int(object(1).data_links(0).video_countdown().video_countdown_source()), 1);
+        w->setProperty("elIdx", 2);
+        QCOMPARE(text(2), QString("It Is Well"));
+        choose(w->contentItem(), "source", 1);
+        QCOMPARE(text(2), Screens::instance()->announcementPath().isEmpty() ? QString() : DocStore::instance()->name(Screens::instance()->announcementPath()));
+        w->setProperty("elIdx", 3);
+        QTRY_VERIFY(item("linkOption_markerText", w->contentItem()));
+        choose(w->contentItem(), "marker", 4);
+        QTRY_VERIFY(item("linkText_markerName", w->contentItem()));
+        choose(w->contentItem(), "markerText", 1);
+        QVERIFY(object(3).data_links(0).playback_marker_text().has_time());
+        js("StageLayouts.setElementProp('" + l + "', 0, 'link.count', 55)");   // not one of the choices
+        QCOMPARE(text(0), QString("2"));
+        QCOMPARE(text(4), QString("Welcome"));
+        QCOMPARE(text(5), QString("Sermon"));
+        js("StageLayouts.removeLayout('" + l + "')");
+        w->close();
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+        app->clearAll();
+        app->setCurrentPlaylist({});
+        app->deletePlaylist(pl);
+
+        // the same on a slide
+        const QString f = lib("Plain Song");
+        select("Plain Song");
+        win->setProperty("mode", "edit");
+        js("editor.cue = 0");
+        js("EditorOps.selection = [0]");
+        QTRY_VERIFY(js("EditorOps.props.selected").toInt() > 0);
+        js("EditorOps.setProp('link', 'slideCount')");
+        QTRY_VERIFY(item("linkOption_count") && item("linkOption_count")->isVisible());
+        choose(win->contentItem(), "count", 2);
+        bool stored = false;
+        for (const auto &e : pro::slideOf(DocStore::instance()->get(f)->cues(0))->base_slide().elements())
+            for (const auto &d : e.data_links()) stored = stored || d.slide_count().slidecountsourcetype() == rv::data::Slide::Element::DataLink::SlideCount::SLIDE_COUNT_SOURCE_TYPE_REMAINING;
+        QVERIFY(stored);
+        js("EditorOps.undo()");
+        js("EditorOps.undo()");
+        js("EditorOps.selection = []");
+        win->setProperty("mode", "show");
     }
 
     void realBinaryStartsAndPaints()
