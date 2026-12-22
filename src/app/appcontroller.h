@@ -96,6 +96,9 @@ public:
     void setSelectedItem(int i);
     bool playlistView() const { return !m_playlist.isEmpty() && (m_selectedItem >= 0 || m_selectedPath.isEmpty()); }
     int liveItem() const { return m_liveItem; }
+    // Name of the playlist item that was started last (offset 0) or of the one after it (1), in its own playlist, which may not be
+    // the open one. The selected item as long as nothing was started.
+    QString itemName(int offset) const;
     // An item has its own arrangement (none = Master, "-"); a presentation outside a playlist uses the one chosen in the document ("").
     QString itemArrangement(int index) const;
     QString arrangementOf(const QString &path) const;   // of the selected or live occurrence, for pro::slidesInOrder
@@ -175,7 +178,7 @@ private:
     rv::data::PlaylistDocument m_playlists;
     QString m_playlist, m_selectedPath;
     int m_selectedItem = -1, m_liveItem = -1;
-    QString m_selectedUuid, m_liveUuid;   // playlist item uuids; empty outside a playlist
+    QString m_selectedUuid, m_liveUuid, m_startedUuid;   // playlist item uuids; empty outside a playlist. m_startedUuid: also of a media item
     OnAir m_live;
     QString m_mediaSource, m_audioSource, m_stageMessage;
     bool m_mediaIsVideo = false, m_mediaLoop = false, m_outputsEnabled = true;

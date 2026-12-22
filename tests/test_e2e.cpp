@@ -1863,6 +1863,48 @@ private slots:
         QVERIFY(app->liveText().startsWith("2 He maketh"));
     }
 
+    // the stage names the item that is on, not the one the operator clicked to look ahead
+    void stageNamesTheLiveItem()
+    {
+        auto *st = StageLayouts::instance();
+        const QString l = st->addLayout("blank", "Items"), was = app->currentPlaylist();
+        QStringList made;
+        const auto restore = qScopeGuard([&] { app->clearAll(); for (const QString &p : made) app->deletePlaylist(p); app->setCurrentPlaylist(was); st->removeLayout(l); });
+        st->addObject(l, "playlistItem");
+        st->addObject(l, "nextPlaylistItem");
+        auto names = [&] {
+            rv::data::Slide s = st->layout(l)->slide();
+            StageLayouts::resolve(&s);
+            QStringList out;
+            for (const auto &e : s.elements()) out << rtf::toPlainText(QByteArray::fromStdString(e.element().text().rtf_data()));
+            return out.join(" > ");
+        };
+        for (const char *n : {"Sunday", "Evening"}) made << app->createPlaylist(n);
+        app->setCurrentPlaylist(made[0]);
+        for (const char *n : {"Amazing Grace", "Holy Holy Holy", "It Is Well"}) app->addToPlaylist(lib(n));
+        app->addMediaToPlaylist({tmp->filePath("root/Media/red.png")});
+        for (int i = 0; i < 3; ++i) app->renamePlaylistItem(i, QString("item %1").arg(i));
+        app->addToPlaylist(lib("Plain Song"), -1, made[1]);
+        app->setSelectedItem(0);
+        app->startSelected();
+        QCOMPARE(names(), QString("item 0 > item 1"));
+        app->setSelectedItem(1);                             // a click ahead
+        QCOMPARE(names(), QString("item 0 > item 1"));
+        app->setCurrentPlaylist(made[1]);                    // another playlist in the sidebar
+        app->setSelectedItem(0);
+        QCOMPARE(names(), QString("item 0 > item 1"));
+        app->setCurrentPlaylist(made[0]);
+        app->movePlaylistItem(0, 1);
+        QCOMPARE(names(), QString("item 0 > item 2"));
+        app->setSelectedItem(2);
+        app->next();                                         // now the next song has started
+        QCOMPARE(names(), QString("item 2 > red"));
+        app->triggerItem(3);
+        QCOMPARE(names(), QString("red > "));
+        app->trigger(lib("Plain Song"), 0);                  // from the library: in no item of this playlist
+        QCOMPARE(names(), QString(" > "));
+    }
+
     // U2: the Text and Shape tabs of the Edit inspector work on stage objects
     void stageEditorInspector()
     {

@@ -821,21 +821,7 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
             const QString path = ann ? Screens::instance()->announcementPath() : li.path;
             text = path.isEmpty() ? QString() : DocStore::instance()->name(path);
         }
-        else if (kind == "playlistItem" || kind == "nextPlaylistItem") {
-            const QVariantList items = app->playlistItems();
-            const int j = app->selectedItem() + (kind == "nextPlaylistItem" ? 1 : 0);
-            if (j >= 0 && j < items.size()) text = items[j].toMap().value("name").toString();
-        }
-        else if (kind == "playlistHeader" || kind == "nextPlaylistHeader") {   // around the live item; before anything is live, the selected one
-            const QVariantList items = app->playlistItems();
-            const int at = app->liveItem() >= 0 || !li.path.isEmpty() ? app->liveItem() : app->selectedItem();
-            for (int j = 0; at >= 0 && j < items.size(); ++j) {
-                if (items[j].toMap()["kind"] != "header" || (kind == "nextPlaylistHeader" && j <= at)) continue;
-                if (kind == "playlistHeader" && j > at) break;
-                text = items[j].toMap()["name"].toString();
-                if (j > at) break;
-            }
-        }
+        else if (kind == "playlistItem" || kind == "nextPlaylistItem") text = app->itemName(kind == "nextPlaylistItem");
         else if (kind == "ccli" && li.doc) {
             const auto &c = li.doc->ccli();
             text = QStringList{QString::fromStdString(c.song_title()), QString::fromStdString(c.author()),

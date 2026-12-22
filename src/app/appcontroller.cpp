@@ -422,6 +422,7 @@ void AppController::triggerItem(int index)
     const auto &it = pl->items().items(index);
     if (!it.has_cue() && !it.has_header()) return;
     const auto actions = it.has_cue() ? it.cue().actions() : it.header().actions();
+    if (it.has_cue()) m_startedUuid = pro::uuid(it.uuid());
     setSelectedItem(index);
     m_cueNext = false;
     Actions::instance()->runList(actions);
@@ -561,6 +562,24 @@ QString AppController::arrangementOf(const QString &path) const
     return path == m_selectedPath ? itemArrangement(m_selectedItem) : path == m_live.path ? m_live.arrangement : QString();
 }
 
+QString AppController::itemName(int offset) const
+{
+    const auto *pl = m_playlist.isEmpty() ? nullptr : const_cast<AppController *>(this)->findPlaylist(m_playlist);
+    int at = m_live.path.isEmpty() ? m_selectedItem : m_liveItem;   // m_liveItem: what was started from the library, if it is in this playlist
+    if (!m_startedUuid.isEmpty()) {
+        std::function<bool(const rv::data::Playlist &)> look = [&](const rv::data::Playlist &n) {
+            for (int i = 0; i < n.items().items_size(); ++i)
+                if (pro::uuid(n.items().items(i).uuid()) == m_startedUuid) { pl = &n; at = i; return true; }
+            for (const auto &c : n.playlists().playlists()) if (look(c)) return true;
+            return false;
+        };
+        // the open playlist first: an imported copy has the same ids
+        if ((!pl || !look(*pl)) && !look(m_playlists.root_node()) && m_startedUuid != m_liveUuid) return {};
+    }
+    at = at < 0 ? -1 : at + offset;
+    return pl && at >= 0 && at < pl->items().items_size() ? QString::fromStdString(pl->items().items(at).name()) : QString();
+}
+
 void AppController::followItems()
 {
     int sel = -1, live = -1;
@@ -608,7 +627,7 @@ void AppController::triggerAs(const QString &path, int cue, int row, const QStri
         emit cueTriggered(path, cue);
         return;
     }
-    m_liveUuid = itemUuid;
+    m_liveUuid = m_startedUuid = itemUuid;
     m_cueNext = false;
     m_live.show(path, cue, row, arrangement);
     doc->mutable_last_date_used()->set_seconds(QDateTime::currentSecsSinceEpoch());

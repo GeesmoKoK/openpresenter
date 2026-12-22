@@ -33,6 +33,23 @@ static QByteArray readAll(const QString &p)
 class TestLibrary : public QObject {
     Q_OBJECT
 private slots:
+    // first of all: nothing is live yet
+    void itemNamesStartWithTheSelection()
+    {
+        QTemporaryDir tmp;
+        auto *app = AppController::instance();
+        app->setProRoot(tmp.path());
+        QVERIFY(app->livePath().isEmpty());
+        QVERIFY(app->itemName(0).isEmpty());
+        app->setCurrentPlaylist(app->createPlaylist("Sunday"));
+        app->addHeader("Welcome", Qt::red);
+        app->addHeader("Sermon", Qt::red);
+        app->setSelectedItem(0);
+        QCOMPARE(app->itemName(0), QString("Welcome"));
+        QCOMPARE(app->itemName(1), QString("Sermon"));
+        app->setCurrentPlaylist({});
+    }
+
     void initTestCase()
     {
         // never touch the user's library or settings
