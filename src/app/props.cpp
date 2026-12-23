@@ -41,6 +41,9 @@ void Props::rebuild()
     for (auto &c : *m_doc.mutable_cues()) {
         int i = pro::addTextSlide(p, QString());
         p.mutable_cues(i)->set_name(c.name());
+        for (auto &g : *p.mutable_cue_groups())
+            for (auto &id : *g.mutable_cue_identifiers()) if (id.string() == p.cues(i).uuid().string()) id = c.uuid();
+        *p.mutable_cues(i)->mutable_uuid() = c.uuid();   // whose slide it is, see pullEdits
         *pro::mutableSlideOf(p.mutable_cues(i))->mutable_base_slide() = propSlide(c)->base_slide();
     }
     m_adopting = true;
@@ -52,8 +55,9 @@ void Props::pullEdits()
 {
     auto *p = DocStore::instance()->get(renderPath());
     if (!p) return;
-    for (int i = 0; i < m_doc.cues_size() && i < p->cues_size(); ++i)
-        if (auto *s = pro::slideOf(p->cues(i))) *propSlide(*m_doc.mutable_cues(i))->mutable_base_slide() = s->base_slide();
+    for (const auto &c : p->cues())
+        if (const int i = indexOf(pro::uuid(c.uuid())); i >= 0)
+            if (auto *s = pro::slideOf(c)) *propSlide(*m_doc.mutable_cues(i))->mutable_base_slide() = s->base_slide();
     ctl::save("Props", m_doc);
     emit propsChanged();
 }

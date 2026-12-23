@@ -42,6 +42,8 @@ Rectangle {
         function onTargetChanged() { if (EditorOps.path === root.path && EditorOps.cue >= 0 && root.cue !== EditorOps.cue) root.cue = EditorOps.cue }
     }
     onVisibleChanged: if (!visible) canvas.stopEditing()
+    property var ownSlides: null      // {add(), duplicate(cue), remove(cue)}: slides that belong to something else, like props
+    function addSlide() { if (ownSlides) ownSlides.add(); else slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
     function slideOp(f) { let c = -1; EditorOps.beginSlideOp(); try { c = f() } finally { EditorOps.endSlideOp() } if (c >= 0) root.cue = c }
 
     property var copiedStyle: null
@@ -86,7 +88,7 @@ Rectangle {
         }
     }
 
-    readonly property bool keys: active && !typing && KeyMap.mainFocused
+    readonly property bool keys: active && !typing && (ownSlides ? KeyMap.focusWindow === Window.window : KeyMap.mainFocused)
     Shortcut { sequences: ["Delete", "Backspace"]; enabled: root.keys && root.hasSel; onActivated: EditorOps.removeSelected() }
     Shortcut { sequence: "Left"; enabled: root.keys && root.hasSel; onActivated: EditorOps.nudge(-1, 0) }
     Shortcut { sequence: "Right"; enabled: root.keys && root.hasSel; onActivated: EditorOps.nudge(1, 0) }
@@ -142,7 +144,7 @@ Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: 28; color: Theme.toolbar
                         Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Slides"); color: Theme.textDim; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
                         IconBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; iconName: "plus"; tip: qsTr("New Slide")
-                                  onClicked: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
+                                  onClicked: root.addSlide() }
                     }
                     RowLayout {
                         visible: root.theme
@@ -196,13 +198,14 @@ Rectangle {
                         }
                         Menu {
                             id: navMenu
-                            MenuItem { text: qsTr("New Slide"); onTriggered: root.slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
-                            MenuItem { text: qsTr("Duplicate"); onTriggered: root.slideOp(() => SlideOps.duplicateSlide(root.path, root.cue)) }
+                            MenuItem { text: qsTr("New Slide"); onTriggered: root.addSlide() }
+                            MenuItem { text: qsTr("Duplicate"); onTriggered: root.ownSlides ? root.ownSlides.duplicate(root.cue) : root.slideOp(() => SlideOps.duplicateSlide(root.path, root.cue)) }
                             MenuItem { text: qsTr("Rename…"); visible: root.theme; height: visible ? implicitHeight : 0; onTriggered: renameDialog.ask(true) }
                             MenuItem { text: qsTr("Copy Text"); onTriggered: SlideOps.copyText(root.path, [root.cue]) }
                             MenuSeparator {}
                             MenuItem { text: qsTr("Delete"); enabled: slides.count > 1; onTriggered: {
                                 const row = slides.rowOfCue(root.cue)
+                                if (root.ownSlides) { root.ownSlides.remove(root.cue); return }
                                 root.slideOp(() => { SlideOps.deleteSlide(root.path, root.cue); return -1 })
                                 root.cue = slides.cueAt(Math.min(row, slides.count - 1))   // cue indexes shifted
                             } }

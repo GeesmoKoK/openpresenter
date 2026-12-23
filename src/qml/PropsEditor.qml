@@ -16,6 +16,14 @@ ShowControlsWindow {
     title: qsTr("Props Editor") + (prop ? " — " + prop.name : "")
     color: Theme.window
 
+    function editCommand(c) { editor.command(c) }
+    function add() { editor.cue = Props.indexOf(Props.add()) }
+    function remove(i) {
+        const p = Props.allProps.find(p => p.index === i)
+        if (!p) return
+        Props.remove(p.uuid)
+        editor.cue = Math.min(i, Props.allProps.length - 1)
+    }
     modality: Qt.ApplicationModal   // EditorOps (the edited document) is shared with the main editor
     Component.onCompleted: { const i = Props.indexOf(propUuid); if (i >= 0) editor.cue = i }
     onClosing: { EditorOps.path = prevPath; EditorOps.cue = prevCue; win.destroy() }
@@ -28,7 +36,7 @@ ShowControlsWindow {
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                 spacing: 6
-                Button { text: qsTr("New Prop"); font.pixelSize: Theme.small; implicitHeight: 24; onClicked: { const u = Props.add(); editor.cue = Props.indexOf(u) } }
+                Button { text: qsTr("New Prop"); font.pixelSize: Theme.small; implicitHeight: 24; onClicked: win.add() }
                 Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
                 ShowControlsField { implicitWidth: 180; implicitHeight: 24; font.pixelSize: Theme.small; enabled: !!win.prop; owner: win.prop ? win.prop.uuid : ""; value: win.prop ? win.prop.name : ""; onEditingFinished: Props.rename(win.prop.uuid, text) }
                 ShowControlsCheck { id: ac; text: qsTr("Auto Clear"); font.pixelSize: Theme.small; enabled: !!win.prop; checked: win.prop ? win.prop.autoClear : false; onToggled: Props.setAutoClear(win.prop.uuid, checked, Number(dur.text)) }
@@ -38,13 +46,15 @@ ShowControlsWindow {
                 Text { text: qsTr("sec"); color: Theme.textDim; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }
                 Button { text: win.prop && win.prop.active ? qsTr("Hide") : qsTr("Show"); font.pixelSize: Theme.small; implicitHeight: 24; enabled: !!win.prop; onClicked: Props.toggle(win.prop.uuid) }
-                Button { text: qsTr("Delete"); font.pixelSize: Theme.small; implicitHeight: 24; enabled: !!win.prop; onClicked: Props.remove(win.prop.uuid) }
+                Button { text: qsTr("Delete"); font.pixelSize: Theme.small; implicitHeight: 24; enabled: !!win.prop; onClicked: win.remove(editor.cue) }
             }
         }
         EditorView {
             id: editor
             Layout.fillWidth: true; Layout.fillHeight: true
             path: Props.renderPath
+            ownSlides: ({ add: win.add, remove: win.remove,
+                          duplicate: (i) => { const p = Props.allProps.find(p => p.index === i); if (p) editor.cue = Props.indexOf(Props.duplicate(p.uuid)) } })
         }
     }
 }

@@ -131,7 +131,7 @@ public:
     QString liveArrangement() const { return m_live.arrangement; }
     Q_INVOKABLE void next(bool within = false);   // within: only what is live, not the selected item nor the playlist
     void restart() { m_live.rewind(); emit liveChanged(); }   // the next slide is the first one again
-    Q_INVOKABLE void previous();
+    Q_INVOKABLE void previous(bool within = false);
     Q_INVOKABLE void triggerMedia(const QString &file, bool loop = false);
     Q_INVOKABLE void triggerAudio(const QString &file);
     Q_INVOKABLE void clearAll();

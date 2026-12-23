@@ -31,6 +31,7 @@ class KeyMap : public QObject {
     Q_PROPERTY(bool peek MEMBER m_peek NOTIFY peekChanged)                     // ~ held down: Easy view
     // The keyboard is on the main window, not on a tool window (whose `active` says the same for both: one belongs to the other)
     Q_PROPERTY(bool mainFocused READ mainFocused NOTIFY mainFocusedChanged)
+    Q_PROPERTY(QObject *focusWindow READ focusWindow NOTIFY mainFocusedChanged)   // a tool window with editCommand(c) gets the edit commands of the menu bar
     // The keyboard is on an output window: a clicker has to work there too
     Q_PROPERTY(bool outputFocused READ outputFocused NOTIFY mainFocusedChanged)
 public:
@@ -56,6 +57,7 @@ public:
     Q_INVOKABLE bool closeFocused();   // Close Window on another window than the main one: closes a tool window, leaves an output alone
 
     bool mainFocused() const;
+    QObject *focusWindow() const;
     bool outputFocused() const;
     bool handle(int key, Qt::KeyboardModifiers mods);   // true if something was triggered
     bool eventFilter(QObject *o, QEvent *e) override;

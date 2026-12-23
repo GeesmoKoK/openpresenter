@@ -1776,7 +1776,8 @@ private slots:
                 if (in) {
                     (void)QTest::qWaitFor([&] { full = grabOf(p); QTest::qWait(200); return grabOf(p) == full; });
                     n = sides();
-                    if (!n.x() || qAbs(n.x() - n.y()) >= n.x() / 3) missed += "in: not whole at the end. ";
+                    if (const QString d = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !d.isEmpty()) { empty.save(d + "/" + tab + "-before.png"); full.save(d + "/" + tab + "-after.png"); }
+                    if (!n.x() || qAbs(n.x() - n.y()) >= n.x() / 3) missed += QString("in: not whole at the end (%1 left, %2 right of %3x%4, api %5). ").arg(n.x()).arg(n.y()).arg(full.width()).arg(full.height()).arg(int(win->rendererInterface()->graphicsApi()));
                 } else if (!QTest::qWaitFor([&] { return sides() == QPoint(); })) missed += "out: something is left. ";
             }
             return missed.isEmpty();
@@ -1866,6 +1867,63 @@ private slots:
         type("Psalm 23:1");
         QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));
         QVERIFY(app->liveText().startsWith("2 He maketh"));
+    }
+
+    // a prop is deleted from the editor as a prop, its neighbours keep their slides, and the keyboard works there
+    void propsEditorKeepsEachPropsSlide()
+    {
+        const QString a = js("Props.add('One')").toString(), b = js("Props.add('Two')").toString();
+        auto text = [&](const QString &id) { return pro::slideText(pro::slideOf(DocStore::instance()->get(js("Props.renderPath").toString())->cues(js("Props.indexOf('" + id + "')").toInt()))->base_slide()); };
+        const QString own = text(b);
+        QVERIFY(own != text(a));
+        js("SlideOps.deleteSlide(Props.renderPath, Props.indexOf('" + a + "'))");     // whatever takes a slide out of the drawn document
+        js("Props.rename('" + b + "', 'Two')");                                         // drawn again from the props
+        QCOMPARE(text(b), own);
+        QVERIFY(text(a) != own);
+
+        js("Props.openEditor('" + a + "')");
+        QTRY_VERIFY(titled("Props Editor — One"));
+        QQuickWindow *w = titled("Props Editor — One");
+        const auto shut = qScopeGuard([&] { if (titled("Props Editor — One")) w->close(); });   // modal: it would stop the tests after this one
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);   // "active" would be true for the main window
+        const int all = js("Props.allProps.length").toInt(), n = js("EditorOps.elements.length").toInt();
+        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+        QTRY_COMPARE(js("EditorOps.selection.length").toInt(), n);
+        QTest::keyClick(w, Qt::Key_D, Qt::ControlModifier);
+        QTRY_COMPARE(js("EditorOps.elements.length").toInt(), 2 * n);
+        const double y = js("EditorOps.elements[EditorOps.selection[0]].y").toDouble();
+        QTest::keyClick(w, Qt::Key_Down, Qt::ShiftModifier);
+        QTRY_COMPARE(js("EditorOps.elements[EditorOps.selection[0]].y").toDouble(), y + 10);
+        QTest::keyClick(w, Qt::Key_Delete);
+        QTRY_COMPARE(js("EditorOps.elements.length").toInt(), n);
+        QVERIFY(QMetaObject::invokeMethod(w, "remove", Q_ARG(QVariant, js("Props.indexOf('" + a + "')"))));
+        QCOMPARE(js("Props.allProps.length").toInt(), all - 1);
+        QCOMPARE(js("Props.indexOf('" + a + "')").toInt(), -1);
+        QCOMPARE(text(b), own);
+        w->close();
+        js("Props.remove('" + b + "')");
+        win->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(win));
+    }
+
+    // with an announcement selected, Next and Previous move the same layer
+    void previousGoesBackInTheAnnouncement()
+    {
+        auto *s = Screens::instance();
+        const QString song = lib("Holy Holy Holy"), ann = lib("Amazing Grace");
+        const auto restore = qScopeGuard([&] { app->clearAll(); s->setDestination(ann, false); });
+        s->setDestination(ann, true);
+        app->trigger(song, 2, 2);
+        app->setSelectedPath(ann);
+        app->next();
+        const int first = s->announcementSlide();
+        app->next();
+        QVERIFY(s->announcementSlide() != first);
+        app->previous();
+        QCOMPARE(s->announcementSlide(), first);
+        QCOMPARE(app->livePath(), song);
+        QCOMPARE(app->liveRow(), 2);
     }
 
     // a clicker goes through the verses, and never from the last one to a song

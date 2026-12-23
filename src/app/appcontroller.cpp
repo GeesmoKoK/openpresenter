@@ -725,8 +725,12 @@ void AppController::next(bool within)
     }
 }
 
-void AppController::previous()
+void AppController::previous(bool within)
 {
+    if (auto *scr = Screens::instance(); !within && scr->isAnnouncement(m_selectedPath) && m_live.path != m_selectedPath) {   // the layer that next() moves
+        if (scr->announcementPath() == m_selectedPath) scr->previousAnnouncement();
+        return;
+    }
     m_live.follow();
     if (m_live.slide && Builds::instance()->previous(m_live.path, m_live.id())) return;
     if (int row = m_live.step(-1); row >= 0) triggerLive(m_live.order().at(row), row);
