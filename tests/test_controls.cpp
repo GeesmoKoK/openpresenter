@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include "actions.h"
+#include "notifications.h"
 #include "appcontroller.h"
 #include "cleargroups.h"
 #include "docstore.h"
@@ -326,6 +327,19 @@ private slots:
         QCOMPARE(Actions::instance()->autoAdvanceRemaining(), -1.0);
         QTest::qWait(400);
         QCOMPARE(app->liveCue(), -1);                                         // cleared slides do not come back
+    }
+
+    void actionsWithoutTargetSaySo()
+    {
+        for (const char *type : {"macro", "timer", "prop", "message"}) {
+            const QString name = QString("Gone ") + type;
+            auto told = [&] { for (const auto &v : Notifications::instance()->items()) if (v.toMap()["text"].toString().contains(name)) return true; return false; };
+            QVERIFY(!told());
+            QVariantMap m = Actions::newAction(type);
+            m["target"] = "NOT-THERE"; m["targetName"] = name;
+            Actions::instance()->run(Actions::fromMap(m));
+            QTRY_VERIFY2(told(), type);
+        }
     }
 
     void clearingStopsWhatIsStillWaiting()

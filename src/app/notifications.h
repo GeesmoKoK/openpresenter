@@ -18,7 +18,7 @@ public:
     static Notifications *instance() { static Notifications n; return &n; }
     static Notifications *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
 
-    // kind: "media" | "import" | "output" | "capture" | "network" | "video" | "save"; safe to call from property getters (queued)
+    // kind: "media" | "import" | "output" | "capture" | "network" | "video" | "save" | "export"; safe to call from property getters (queued)
     Q_INVOKABLE void post(const QString &kind, const QString &text)
     {
         if (text.isEmpty()) return;

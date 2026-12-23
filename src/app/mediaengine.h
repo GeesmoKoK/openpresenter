@@ -70,6 +70,7 @@ public:
     Q_INVOKABLE void togglePlay(const QString &layer = "media");
     Q_INVOKABLE void seek(const QString &layer, qint64 ms);
     Q_INVOKABLE void skip(const QString &layer, qint64 deltaMs);
+    Q_INVOKABLE qint64 endOf(const QString &layer) const { return qint64(outPoint(const_cast<MediaEngine *>(this)->channel(layer)) * 1000); }   // its out point, or the end of the file
     Q_INVOKABLE void toEnd(const QString &layer, qint64 offsetMs = 0);
 
     QVariantMap current() const { return m_media.current; }

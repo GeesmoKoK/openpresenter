@@ -3450,6 +3450,10 @@ private slots:
         QCOMPARE(js("MediaEngine.position").toInt(), 0);     // the presentation's transport has nothing
         click(item("playPause"));
         QTRY_VERIFY(js("MediaEngine.announcementPlaying").toBool());
+        for (auto &x : *DocStore::instance()->get(ann)->mutable_cues(first)->mutable_actions())
+            if (x.has_media()) { mediacue::set(&x, "out", 15.0); MediaEngine::instance()->refreshCue(x); }
+        QTRY_COMPARE(item("transportSlider")->property("to").toReal(), 15000.0);   // to the out point, not the end of the file
+        QTRY_VERIFY(item("transportLeft")->property("text").toString().startsWith("-0:0"));
         click(item("nextAnnouncement"));
         QTRY_COMPARE(s->announcementCue(), cueOf(ann, 1));
     }
@@ -4164,6 +4168,24 @@ private slots:
         QVERIFY(!move(a, a, true));
         QCOMPARE(order(), QString("FAIB"));
         for (const QString &id : {a, b, folder}) app->deletePlaylist(id);
+    }
+
+    void exportingALibraryAgainReplacesTheFiles()
+    {
+        QTemporaryDir to;
+        const QString f = lib("Amazing Grace"), call = "LibraryOps.exportLibrary('Default', '" + QUrl::fromLocalFile(to.path()).toString() + "')";
+        const int n = js(call).toInt();
+        QVERIFY(n > 1);
+        const auto before = *DocStore::instance()->get(f);
+        js("SlideOps.setText('" + f + "', 0, 'words of this week')");
+        QCOMPARE(js(call).toInt(), n);
+        rv::data::Presentation out;
+        QVERIFY(pro::loadPresentation(to.filePath("Default/Amazing Grace.pro"), out));
+        QCOMPARE(pro::slideText(pro::slideOf(out.cues(0))->base_slide()), QString("words of this week"));
+        *DocStore::instance()->get(f) = before;
+        DocStore::instance()->touch(f);
+        DocStore::instance()->save(f);
+        QCOMPARE(js("LibraryOps.exportLibrary('Default', '" + QUrl::fromLocalFile(tmp->filePath("root/Libraries")).toString() + "')").toInt(), 0);
     }
 
     void undoStaysInThePresentationInView()

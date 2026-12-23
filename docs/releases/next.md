@@ -4,3 +4,6 @@ Changes after 0.2.3, for the notes of the next version.
 - Slide notes and other fields of the editor are saved when you choose another song or slide while typing.
 - Playlists and playlist folders can be dragged into another order.
 - The Stage panel warns when no stage screen shows the stage message.
+- Exporting a library to the same folder again replaces the files of the earlier export. It left the old ones there without a word.
+- The transport counts down to the out point of a video or sound.
+- A slide action whose macro, timer, prop or message was deleted says so in Notifications.

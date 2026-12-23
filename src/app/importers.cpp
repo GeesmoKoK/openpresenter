@@ -1633,11 +1633,21 @@ QVariantMap LibraryOps::exportPlaylist(const QString &uuid, const QString &dest,
 
 int LibraryOps::exportLibrary(const QString &library, const QString &destDir)
 {
-    const QString dst = QDir(AppController::toLocalFile(destDir)).filePath(library);
+    const QString src = app()->libraryDir(library), dst = QDir(AppController::toLocalFile(destDir)).filePath(library);
+    if (QDir::cleanPath(src) == QDir::cleanPath(dst)) { Notifications::instance()->post("export", tr("%1 was not exported: that folder is the library itself.").arg(library)); return 0; }
     QDir().mkpath(dst);
     int n = 0;
-    for (const QFileInfo &fi : QDir(app()->libraryDir(library)).entryInfoList({"*.pro"}, QDir::Files))
-        n += QFile::copy(fi.absoluteFilePath(), QDir(dst).filePath(fi.fileName()));
+    QStringList failed;
+    for (const QFileInfo &fi : QDir(src).entryInfoList({"*.pro"}, QDir::Files)) {
+        const QString path = fi.absoluteFilePath();
+        if (DocStore::instance()->isDirty(path)) DocStore::instance()->save(path);
+        QFile in(path);
+        QSaveFile out(QDir(dst).filePath(fi.fileName()));   // takes the place of an earlier export, whole or not at all
+        bool ok = in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly);
+        if (ok) { const QByteArray data = in.readAll(); ok = in.error() == QFile::NoError && out.write(data) == data.size() && out.commit(); }
+        if (ok) ++n; else failed << fi.completeBaseName();
+    }
+    if (!failed.isEmpty()) Notifications::instance()->post("export", tr("Export of %1 is not complete. Not written: %2").arg(library, failed.join(", ")));
     return n;
 }
 

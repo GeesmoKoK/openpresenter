@@ -559,6 +559,7 @@ void Actions::runNow(const Action &a, bool ann)
     m_depth += nested;
     const auto done = qScopeGuard([this, nested] { --m_busy; m_depth -= nested; });
     auto notFound = [&m] { Notifications::instance()->post("media", tr("Not found, nothing was started: %1").arg(describe(m))); };
+    auto found = [&notFound](const QString &id) { if (id.isEmpty()) notFound(); return !id.isEmpty(); };
     emit actionRun(m);
     auto *app = AppController::instance();
     if (t == "audio") AudioPlaylists::instance()->playAction(a);
@@ -571,6 +572,7 @@ void Actions::runNow(const Action &a, bool ann)
     } else if (t == "timer") {
         auto *timers = Timers::instance();
         const QString id = timers->resolve(a.timer().timer_identification());
+        if (!found(id)) return;
         if (a.timer().has_timer_configuration()) timers->setConfiguration(id, a.timer().timer_configuration());
         switch (a.timer().action_type()) {
         case AT::TimerType::ACTION_START: timers->start(id); break;
@@ -582,17 +584,18 @@ void Actions::runNow(const Action &a, bool ann)
         default: break;
         }
     } else if (t == "clear") clearTarget(a.clear().target_layer(), ann || m["announcements"].toBool());
-    else if (t == "clearGroup") ClearGroups::instance()->trigger(ClearGroups::instance()->resolve(a.clear_group().identification()));
+    else if (t == "clearGroup") { if (const QString id = ClearGroups::instance()->resolve(a.clear_group().identification()); found(id)) ClearGroups::instance()->trigger(id); }
     else if (t == "prop") {
         auto *props = Props::instance();
         const QString id = props->resolve(a.prop().identification());
+        if (!found(id)) return;
         if (a.prop().has_clear()) props->hide(id);
         else {
             const auto &tr = a.prop().trigger();
             props->show(id, !tr.auto_clear_enabled() ? Props::OwnAutoClear : tr.auto_clear_follows_prop_duration() ? Props::VideoLength : tr.auto_clear_duration());
         }
-    } else if (t == "message") Messages::instance()->show(Messages::instance()->resolve(a.message().message_identificaton()), a.message().content());
-    else if (t == "macro") Macros::instance()->trigger(Macros::instance()->resolve(a.macro().identification()));
+    } else if (t == "message") { if (const QString id = Messages::instance()->resolve(a.message().message_identificaton()); found(id)) Messages::instance()->show(id, a.message().content()); }
+    else if (t == "macro") { if (const QString id = Macros::instance()->resolve(a.macro().identification()); found(id)) Macros::instance()->trigger(id); }
     else if (t == "audioBinPlaylist") {
         auto *ab = AudioPlaylists::instance();
         QString pl = m["playlist"].toString();

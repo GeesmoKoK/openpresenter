@@ -138,6 +138,7 @@ Rectangle {
                     readonly property bool playing: audio ? MediaEngine.audioPlaying : announcements ? MediaEngine.announcementPlaying : MediaEngine.playing
                     readonly property real position: audio ? MediaEngine.audioPosition : announcements ? MediaEngine.announcementPosition : MediaEngine.position
                     readonly property real duration: audio ? MediaEngine.audioDuration : announcements ? MediaEngine.announcementDuration : MediaEngine.duration
+                    readonly property real end: position < 0 || duration <= 0 ? 0 : MediaEngine.endOf(root.transportLayer)   // read again as it plays: the out point can change
                     ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.seek(root.transportLayer, 0) }
                     ToolButtonPP { iconName: "back15"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.skip(root.transportLayer, -15000) }
                     ToolButtonPP { objectName: "playPause"; iconName: parent.playing ? "pause" : "play"; showLabel: false; implicitWidth: 26; implicitHeight: 22; onClicked: MediaEngine.togglePlay(root.transportLayer) }
@@ -163,11 +164,11 @@ Rectangle {
                         objectName: "transportSlider"
                         Layout.fillWidth: true
                         implicitHeight: 16
-                        from: 0; to: Math.max(1, parent.duration)
+                        from: 0; to: Math.max(1, parent.end)
                         value: parent.position
                         onMoved: MediaEngine.seek(root.transportLayer, value)
                     }
-                    Text { textFormat: Text.PlainText; text: "-" + root.fmt(parent.duration - parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits }
+                    Text { objectName: "transportLeft"; textFormat: Text.PlainText; text: "-" + root.fmt(Math.max(0, parent.end - parent.position)); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits }
                 }
             }
         }
