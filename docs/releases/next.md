@@ -14,3 +14,5 @@ Changes after 0.2.5, for the notes of the next version.
 - Resizing an object snaps to the slide, the guides and the other objects; Alt turns it off.
 - Bible passages saved to a playlist one after another stand in the order they were saved.
 - Return shows a media item that was reached with the arrow keys.
+- Looking at another playlist during the last slide of a song no longer makes Next show a song of that playlist: it goes on in the one that is on air.
+- Undo in the stage editor shows the layout it changes.

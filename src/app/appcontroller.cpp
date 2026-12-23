@@ -808,10 +808,15 @@ void AppController::next(bool within)
     if (m_live.slide && Builds::instance()->next(m_live.path, m_live.id())) return; // On Click builds come before the next slide
     if (int row = m_live.step(1); row >= 0) { triggerLive(m_live.order().at(row), row); return; }
     if (within) return;
-    // end of presentation: continue with the next presentation of the playlist
-    QVariantList items = playlistItems();
-    for (int i = (m_selectedItem >= 0 ? m_selectedItem : m_liveItem) + 1; i < items.size(); ++i) {
+    // end of presentation: continue with the next presentation of the playlist; of the one it was started in, when another is only looked at
+    int from = m_selectedItem >= 0 ? m_selectedItem : m_liveItem;
+    QString other;
+    if (m_selectedItem < 0 && !m_startedUuid.isEmpty())
+        if (const auto [pl, at] = startedItem(); pl && at >= 0 && pro::uuid(pl->uuid()) != m_playlist) { other = pro::uuid(pl->uuid()); from = at; }
+    const QVariantList items = itemsOf(other.isEmpty() ? m_playlist : other);
+    for (int i = from + 1; i < items.size(); ++i) {
         QVariantMap m = items[i].toMap();
+        if (!other.isEmpty() && ((m["kind"] == "cue" && !m["missing"].toBool()) || (m["kind"] == "presentation" && !m["path"].toString().isEmpty()))) setCurrentPlaylist(other);   // shown there
         if (m["kind"] == "cue" && !m["missing"].toBool()) { triggerItem(i); return; }
         if (m["kind"] != "presentation" || m["path"].toString().isEmpty()) continue;
         setSelectedItem(i);

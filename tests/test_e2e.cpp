@@ -2733,6 +2733,42 @@ private slots:
         app->setCurrentPlaylist(before);
     }
 
+    // another playlist is only looked at: Next goes on in the one of the song on air
+    void nextStaysInThePlaylistOnAir()
+    {
+        const QString before = app->currentPlaylist();
+        const QString week = app->createPlaylist("Next Week"), sunday = app->createPlaylist("Sunday");
+        app->setCurrentPlaylist(week);
+        app->addToPlaylist(lib("It Is Well"));
+        app->setCurrentPlaylist(sunday);
+        app->addToPlaylist(lib("Amazing Grace"));
+        app->addHeader("Then", Qt::blue);
+        app->addToPlaylist(lib("Holy Holy Holy"));
+        auto last = [&](const QString &song) { app->setSelectedItem(song == "Amazing Grace" ? 0 : 2); const int n = int(pro::slidesInOrder(*DocStore::instance()->get(lib(song)), app->itemArrangement(app->selectedItem())).size()); app->trigger(lib(song), pro::slidesInOrder(*DocStore::instance()->get(lib(song)), app->itemArrangement(app->selectedItem()))[n - 1].cueIndex, n - 1); };
+        js("win.setMode('show')");
+        last("Amazing Grace");
+        app->setCurrentPlaylist(week);
+        QCOMPARE(app->itemName(2), QString("holy-holy-holy"));
+        focusSlides();
+        key(Qt::Key_Right);
+        QCOMPARE(app->livePath(), lib("Holy Holy Holy"));
+        QCOMPARE(app->liveRow(), 0);
+        QCOMPARE(app->currentPlaylist(), sunday);           // and is shown there
+        QCOMPARE(app->selectedItem(), 2);
+        last("Holy Holy Holy");
+        app->setCurrentPlaylist(week);
+        const int row = app->liveRow();
+        key(Qt::Key_Right);                                 // the end of the service: nothing
+        QCOMPARE(app->livePath(), lib("Holy Holy Holy"));
+        QCOMPARE(app->liveRow(), row);
+        QCOMPARE(app->currentPlaylist(), week);
+        app->setSelectedItem(0);                            // chosen on purpose
+        key(Qt::Key_Right);
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        app->clearAll();
+        app->setCurrentPlaylist(before);
+    }
+
     static QObject *slideDrag(QQuickItem *tile)
     {
         for (QObject *o : tile->findChildren<QObject *>()) if (QByteArray(o->metaObject()->className()).startsWith("SlideDrag")) return o;
@@ -3279,6 +3315,15 @@ private slots:
         QTRY_VERIFY(!prop("bold").toBool());
         QTest::keyClick(w, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(prop("bold").toBool());
+        // with another layout in view, the one that is changed comes into view
+        QVERIFY(QQmlProperty::write(w, "sel", js("StageLayouts.layouts[0].uuid")));
+        QVERIFY(w->property("sel").toString() != l);
+        QTest::keyClick(w, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(!prop("bold").toBool());
+        QCOMPARE(w->property("sel").toString(), l);
+        QTest::keyClick(w, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(prop("bold").toBool());
+        QCOMPARE(w->property("sel").toString(), l);
         // a slide picture has no text to style
         js("StageLayouts.addObject('" + l + "', 'currentSlide')");
         w->setProperty("elIdx", 1);

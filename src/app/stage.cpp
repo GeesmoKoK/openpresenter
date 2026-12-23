@@ -240,11 +240,15 @@ void StageLayouts::restore(QVector<std::string> &from, QVector<std::string> &to)
     if (from.isEmpty()) return;
     to.push_back(m_saved);
     m_saved = from.takeLast();
+    QHash<QString, std::string> before;
+    for (const auto &l : m_doc.layouts()) before[pro::uuid(l.uuid())] = l.SerializeAsString();
     m_doc.ParseFromString(m_saved);
     m_lastMerge.clear();
     ++m_rev;
     save();
     emit changed();
+    for (const auto &l : m_doc.layouts())
+        if (const QString id = pro::uuid(l.uuid()); before.value(id) != l.SerializeAsString()) { emit restored(id); break; }
 }
 
 QVariantList StageLayouts::layouts() const

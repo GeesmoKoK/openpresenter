@@ -31,8 +31,9 @@ ScreensToolWindow {
         nameFilters: [qsTr("Media (*.png *.jpg *.jpeg *.gif *.bmp *.tif *.tiff *.webp *.heic *.mp4 *.mov *.m4v *.avi *.mkv *.webm)"), qsTr("All files (*)")]
         onAccepted: stageObject.setProp("media.file", selectedFile.toString())
     }
-    Connections {   // the layout on show may go with an undo
+    Connections {   // the layout on show may go with an undo, or another one was changed by it: that is shown then
         target: StageLayouts
+        function onRestored(layout) { win.sel = layout }
         function onChanged() { if (!StageLayouts.layouts.some(l => l.uuid === win.sel)) win.sel = StageLayouts.layouts.length ? StageLayouts.layouts[0].uuid : "" }
     }
     onSelChanged: elIdx = 0   // same as the initial value: sel is first evaluated inside the el binding

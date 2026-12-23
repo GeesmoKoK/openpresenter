@@ -77,6 +77,7 @@ public:
 
 signals:
     void changed();
+    void restored(const QString &layout);   // undo or redo changed this one
 
 private:
     explicit StageLayouts(QObject *parent = nullptr);
