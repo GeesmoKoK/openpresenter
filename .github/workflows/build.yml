@@ -48,15 +48,16 @@ jobs:
       - if: failure()   # Qt tests print nothing to a Windows pipe
         shell: bash
         env: { QT_QPA_PLATFORM: offscreen, OPENPRESENTER_E2E_SHOTS: "${{ runner.temp }}/shots" }
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with: { name: windows-test-pictures, path: "${{ runner.temp }}/shots", retention-days: 3 }
         run: |
+          mkdir -p "$OPENPRESENTER_E2E_SHOTS"
           for t in core library pp22 editor outputs controls e2e; do
             a=; [ $t = e2e ] && a="$PWD/build/openpresenter.exe"
             build/test_$t.exe $a -o $t.txt,txt >/dev/null 2>&1 || true
             echo "== $t"; grep -E -A5 "^(FAIL|QFATAL|Totals)|^   Loc" $t.txt || true
           done
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-test-pictures, path: "${{ runner.temp }}/shots", retention-days: 3 }
       - run: |
           cmake --install build --prefix "$PWD/build/tree"
           Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT\*.dll" build\tree\bin   # the C++ runtime: its own installer needs an administrator
