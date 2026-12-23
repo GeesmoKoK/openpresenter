@@ -21,3 +21,5 @@ Changes after 0.2.4, for the notes of the next version.
 - A damaged messages file with an impossible theme slide number can no longer make the program read outside its data.
 - The slide view (Grid, Table, Easy) and the thumbnail size are kept for the next start.
 - Settings ▸ Groups and Labels: the first click after typing a name is no longer lost.
+- While a question is open, the arrow keys, numbers and hot keys no longer move the show behind it. The clear keys (F1 to F7) still work.
+- Network control: showing another song from a remote no longer takes the editor away from the operator. `/v1/presentation/active/next/trigger` and `previous` work.

@@ -23,6 +23,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString currentPlaylist READ currentPlaylist WRITE setCurrentPlaylist NOTIFY playlistsChanged)
     Q_PROPERTY(QVariantList playlistItems READ playlistItems NOTIFY playlistsChanged)
     // selection (what the slide grid shows)
+    Q_PROPERTY(bool editing MEMBER m_editing)   // the selected presentation is open in the editor or in Reflow: a remote must not select another
     Q_PROPERTY(QString selectedPath READ selectedPath WRITE setSelectedPath NOTIFY selectionChanged)
     Q_PROPERTY(int selectedItem READ selectedItem WRITE setSelectedItem NOTIFY selectionChanged)
     Q_PROPERTY(bool playlistView READ playlistView NOTIFY selectionChanged)   // the selection is in a playlist: an item, or nothing yet
@@ -96,6 +97,7 @@ public:
 
     QString selectedPath() const { return m_selectedPath; }
     void setSelectedPath(const QString &p);
+    bool editing() const { return m_editing; }
     int selectedItem() const { return m_selectedItem; }
     void setSelectedItem(int i);
     bool playlistView() const { return !m_playlist.isEmpty() && (m_selectedItem >= 0 || m_selectedPath.isEmpty()); }
@@ -130,6 +132,7 @@ public:
     // row: position in play order; item: occurrence in the current playlist (-1: the selected one, if it is this presentation)
     Q_INVOKABLE void trigger(const QString &path, int cue, int row = -1, int item = -1);
     void arrangementRenamed(const QString &path, const QString &arrangement, const QString &name);   // the playlist items that use it show the new name
+    void runMedia(const QString &playlist, int index);   // a media item, without selecting it
     void triggerAs(const QString &path, int cue, int row, const QString &itemUuid, const QString &arrangement);
     std::pair<QString, QString> itemFor(const QString &path) const;   // uuid and arrangement of the playlist item it is shown from now: the selected one, else the live one
     void triggerLive(int cue, int row = -1) { triggerAs(m_live.path, cue, row, m_liveUuid, m_live.arrangement); }   // another slide of what is live
@@ -185,6 +188,7 @@ private:
     QVariantList m_documents;
     rv::data::PlaylistDocument m_playlists;
     QString m_playlist, m_selectedPath;
+    bool m_editing = false;
     int m_selectedItem = -1, m_liveItem = -1;
     QString m_selectedUuid, m_liveUuid, m_startedUuid;   // playlist item uuids; empty outside a playlist. m_startedUuid: also of a media item
     OnAir m_live;

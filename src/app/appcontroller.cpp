@@ -503,6 +503,14 @@ void AppController::addMediaToPlaylist(const QVariantList &media, int index, con
     if (any) playlistEdited();
 }
 
+void AppController::runMedia(const QString &playlist, int index)
+{
+    const auto *pl = findPlaylist(playlist);
+    if (!pl || index < 0 || index >= pl->items().items_size() || !pl->items().items(index).has_cue()) return;
+    const auto actions = pl->items().items(index).cue().actions();
+    Actions::instance()->runList(actions);
+}
+
 void AppController::triggerItem(int index)
 {
     auto *pl = findPlaylist(m_playlist);

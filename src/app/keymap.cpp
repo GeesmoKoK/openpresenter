@@ -13,6 +13,8 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QQuickItem>
+#include <QQuickWindow>
 
 using rv::data::KeyMapping;
 using Keyboard = KeyMapping::ComputerKeyboard;
@@ -71,6 +73,18 @@ bool KeyMap::mainFocused() const
 }
 
 QObject *KeyMap::focusWindow() const { return QGuiApplication::focusWindow(); }
+
+bool KeyMap::asking() const
+{
+    const auto *w = qobject_cast<QQuickWindow *>(m_window);
+    if (!w) return false;
+    for (const QQuickItem *layer : w->contentItem()->parentItem() ? w->contentItem()->parentItem()->childItems() : w->contentItem()->childItems()) {
+        if (!layer->inherits("QQuickOverlay")) continue;
+        for (const QQuickItem *i : layer->childItems())
+            if (i->isVisible() && i->parent() && i->parent()->inherits("QQuickPopup") && i->parent()->property("modal").toBool()) return true;
+    }
+    return false;
+}
 
 bool KeyMap::closeFocused()
 {
@@ -293,6 +307,7 @@ bool KeyMap::eventFilter(QObject *o, QEvent *e)
         QMetaObject::invokeMethod(m_window, "outputKey", Q_RETURN_ARG(QVariant, taken), Q_ARG(QVariant, sequenceOf(k->key(), k->modifiers())));
         if (taken.toBool()) { setNumber({}); return true; }
     }
+    if (o == m_window && asking()) return false;
     const QString typed = m_number;
     if (handle(k->key(), k->modifiers())) { if (!typed.isEmpty() && m_number == typed) setNumber({}); return true; }   // a hot key: not part of a number
     const bool digit = k->key() >= Qt::Key_0 && k->key() <= Qt::Key_9 && !(k->modifiers() & ~(Qt::KeypadModifier | Qt::ShiftModifier));   // Shift: French keyboards

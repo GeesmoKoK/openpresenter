@@ -179,10 +179,14 @@ ApplicationWindow {
     Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: win.showKey("Down") }
     Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: win.showKey("Up") }
     Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: win.showKey("Return") }
+    readonly property bool editing: win.mode === "edit" || win.mode === "reflow"
+    Binding { target: App; property: "editing"; value: win.editing }
     function step(by) {
+        if (KeyMap.mainFocused && KeyMap.asking()) return
         if (by > 0) App.next(win.mode === "bible"); else App.previous(win.mode === "bible")   // after the last verse no song of the playlist
     }
     function showKey(key) {
+        if (KeyMap.mainFocused && KeyMap.asking()) return false
         if (!showKeys && ["Space", "PgDown", "PgUp"].indexOf(key) < 0) return false
         switch (key) {
         case "Space": case "PgDown": step(1); break
@@ -196,5 +200,5 @@ ApplicationWindow {
     }
     // KeyMap calls it: shortcuts of this window do not hear the keys of an output window
     function outputKey(key) { return stepKeys && (menuBar.press(key) || showKey(key)) }
-    Shortcut { sequence: "Delete"; enabled: win.showKeys && KeyMap.mainFocused; onActivated: if (!mediaBin.focused || !mediaBin.command("delete")) grid.command("delete") }
+    Shortcut { sequence: "Delete"; enabled: win.showKeys && KeyMap.mainFocused; onActivated: if (KeyMap.asking()) return; else if (!mediaBin.focused || !mediaBin.command("delete")) grid.command("delete") }
 }

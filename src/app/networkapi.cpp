@@ -308,14 +308,20 @@ static QJsonObject presentationJson(const QString &path)
     return {{"id", QJsonObject{{"uuid", presentationId(path)}, {"name", DocStore::instance()->name(path)}, {"index", 0}}}, {"groups", groups}, {"total_cues", rows.size()}};
 }
 
-static Reply trigger(const QString &path, int row)
+// item: of the playlist it is taken from, when that is not the one that is selected
+static Reply trigger(const QString &path, int row, const QVariantMap &item = {})
 {
     const auto *doc = path.isEmpty() ? nullptr : DocStore::instance()->get(path);
     auto *app = AppController::instance();
-    const auto rows = doc ? pro::slidesInOrder(*doc, app->arrangementOf(path)) : QVector<pro::SlideRef>();
+    const auto rows = doc ? pro::slidesInOrder(*doc, item.isEmpty() ? app->arrangementOf(path) : item["arrangement"].toString()) : QVector<pro::SlideRef>();
     if (row < 0 || row >= rows.size()) return fail(404, "no such slide");
     const int cue = rows[row].cueIndex;
-    if (app->selectedPath() == path) app->trigger(path, cue, row);
+    if (!item.isEmpty()) app->triggerAs(path, cue, row, item["uuid"].toString(), item["arrangement"].toString());
+    else if (app->selectedPath() == path) app->trigger(path, cue, row);
+    else if (app->editing()) {   // what is being written stays open
+        if (app->livePath() == path) app->triggerLive(cue, row);
+        else app->triggerAs(path, cue, row, {}, {});
+    }
     else {
         const bool live = app->livePath() == path;   // stays the same occurrence in the playlist
         app->setSelectedPath(path);
@@ -398,6 +404,10 @@ Reply NetworkApi::route(const QByteArray &method, const QStringList &p, const QB
         if (path.isEmpty()) return missing;
         if (n == 2) return json(QJsonObject{{"presentation", presentationJson(path)}});
         if (n == 3 && c == "trigger") return trigger(path, 0);
+        if (n == 4 && d == "trigger" && (c == "next" || c == "previous")) {   // inside the presentation, never on to another
+            if (path == app->livePath()) { if (c == "next") app->next(true); else app->previous(true); return kDone; }
+            return c == "next" ? trigger(path, 0) : missing;
+        }
         if (n == 4 && d == "trigger") return trigger(path, number(c));
         return missing;
     }
@@ -413,15 +423,20 @@ Reply NetworkApi::route(const QByteArray &method, const QStringList &p, const QB
             return json(QJsonObject{{"id", idOf(l[i].toMap(), i)}, {"items", each(app->itemsOf(uuid), [](const QVariantMap &m, int k) { return QJsonObject{{"id", idOf(m, k)}, {"type", m["kind"].toString() == "cue" ? "media" : m["kind"].toString()}}; })}});
         }
         if (p.last() != "trigger" || n > 4) return missing;
-        if (app->currentPlaylist() != uuid) app->setCurrentPlaylist(uuid);
-        const QVariantList items = app->playlistItems();
+        const QVariantList items = app->itemsOf(uuid);
         int k = n == 4 ? number(c) : 0;
         if (n == 3) while (k < items.size() && items[k].toMap()["kind"] != "presentation" && items[k].toMap()["kind"] != "cue") ++k;
         if (k < 0 || k >= items.size()) return missing;
         const QVariantMap m = items[k].toMap();
         if (m["missing"].toBool()) return missing;
+        if (m["kind"] != "cue" && m["kind"] != "presentation") return missing;
+        if (app->editing()) {
+            if (m["kind"] == "presentation") return trigger(m["path"].toString(), 0, m);
+            app->runMedia(uuid, k);
+            return kDone;
+        }
+        if (app->currentPlaylist() != uuid) app->setCurrentPlaylist(uuid);
         if (m["kind"] == "cue") { app->triggerItem(k); return kDone; }
-        if (m["kind"] != "presentation") return missing;
         app->setSelectedItem(k);
         return trigger(m["path"].toString(), 0);
     }

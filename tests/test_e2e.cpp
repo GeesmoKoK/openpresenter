@@ -1109,6 +1109,32 @@ private slots:
         QCOMPARE(app->liveRow(), 3);
         QCOMPARE(value("/v1/presentation/slide_index")["presentation_index"]["index"].toInt(), 3);
         for (const char *bad : {"/99/trigger", "/-1/trigger", "/x/trigger", "/99999999999999/trigger"}) QVERIFY(get("/v1/presentation/" + id + bad).startsWith("HTTP/1.1 404"));
+        QVERIFY(get("/v1/presentation/active/next/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->liveRow(), 4);
+        QVERIFY(get("/v1/presentation/active/previous/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->liveRow(), 3);
+        // while a song is being edited, a remote shows another without taking the editor away
+        const QString pl = app->createPlaylist("Remote"), listed = app->currentPlaylist();
+        app->setCurrentPlaylist(pl);
+        app->addToPlaylist(lib("Holy Holy Holy"));
+        app->addMediaToPlaylist({QUrl::fromLocalFile(tmp->filePath("root/Media/red.png")).toString()});
+        app->setCurrentPlaylist(listed);
+        select("Amazing Grace");
+        win->setProperty("mode", "edit");
+        QTRY_VERIFY(app->editing());
+        QVERIFY(get("/v1/library/Default/It%20Is%20Well/2/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        QCOMPARE(app->liveRow(), 2);
+        QVERIFY(get("/v1/playlist/Remote/0/trigger").startsWith("HTTP/1.1 204"));
+        QCOMPARE(app->livePath(), lib("Holy Holy Holy"));
+        QVERIFY(get("/v1/playlist/Remote/1/trigger").startsWith("HTTP/1.1 204"));
+        QTRY_VERIFY(app->mediaSource().endsWith("red.png"));
+        QCOMPARE(app->selectedPath(), lib("Amazing Grace"));
+        QCOMPARE(app->currentPlaylist(), listed);
+        win->setProperty("mode", "show");
+        QTRY_VERIFY(!app->editing());
+        app->clearMedia();
+        app->deletePlaylist(pl);
         QVERIFY(get("/v1/library/Default/It%20Is%20Well/1/trigger").startsWith("HTTP/1.1 204"));
         QCOMPARE(app->livePath(), lib("It Is Well"));
         QCOMPARE(app->liveRow(), 1);
@@ -2236,6 +2262,33 @@ private slots:
         DocStore::instance()->forget(theme);              // as after a restart: in the order of the file
         QCOMPARE(id(js("Messages.themeSlideIndex('" + m + "')").toInt()), last);
         QVERIFY(id(n - 1) != last);
+    }
+
+    // the keys of an open question are not for the show behind it; the clears stay for an emergency
+    void aQuestionStopsTheShowKeys()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(1));
+        QCOMPARE(app->liveRow(), 1);
+        focusSlides();
+        QObject *ask = win->findChild<QObject *>("deletePlaylistDialog");
+        QVERIFY(ask);
+        QVERIFY(QMetaObject::invokeMethod(ask, "open"));
+        QTRY_VERIFY(ask->property("opened").toBool());
+        for (Qt::Key k : {Qt::Key_Right, Qt::Key_Left, Qt::Key_PageDown, Qt::Key_Down, Qt::Key_Up, Qt::Key_3}) {
+            key(k);
+            QVERIFY2(app->liveRow() == 1 && app->selectedPath() == lib("It Is Well"), qPrintable(QKeySequence(k).toString()));
+        }
+        key(Qt::Key_F2);
+        QTRY_VERIFY(!app->slideLayer());
+        QVERIFY(ask->property("opened").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!ask->property("visible").toBool());
+        click(tile(1));
+        focusSlides();
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveRow(), 2);
     }
 
     // a click that ends the typing of a group's name does what it was made for
