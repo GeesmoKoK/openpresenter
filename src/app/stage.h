@@ -60,6 +60,7 @@ public:
     void reload();
     // Kind of a stage element, derived from its data links ("slideText", "clock", ..., "text", "shape").
     static QString kindOf(const rv::data::Slide::Element &e);
+    Q_INVOKABLE bool showsMessage(const QString &screenUuid) const;   // its layout has a place for the stage message
 
     // Linked text, for slides as well as stage layouts.
     struct Extra { int element; QRectF r; QString kind; int cue; };                      // objects painted by the caller

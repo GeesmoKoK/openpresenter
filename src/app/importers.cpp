@@ -1762,6 +1762,7 @@ bool LibraryOps::renameLibrary(const QString &from, const QString &to)
 {
     if (to.trimmed().isEmpty() || to.contains('/') || QFileInfo::exists(app()->libraryDir(to))) return false;
     if (!QDir().rename(app()->libraryDir(from), app()->libraryDir(to))) return false;
+    app()->folderRenamed(app()->libraryDir(from), app()->libraryDir(to));
     if (app()->currentLibrary() == from) app()->setCurrentLibrary(to);
     emit app()->librariesChanged();
     return true;
@@ -1771,9 +1772,14 @@ bool LibraryOps::deleteLibrary(const QString &name)
 {
     if (app()->libraries().size() <= 1) return false;
     const QString dir = app()->libraryDir(name);
+    QStringList songs;
+    for (QDirIterator it(dir, {"*.pro"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) songs << it.next();
     if (!pro::trash(dir)) return false; // never delete permanently: the caller shows the error
+    for (const QString &f : std::as_const(songs)) DocStore::instance()->forget(f);
+    if (songs.contains(app()->selectedPath())) app()->setSelectedPath({});
     if (app()->currentLibrary() == name) app()->setCurrentLibrary(app()->libraries().value(0));
     emit app()->librariesChanged();
+    emit app()->playlistsChanged();   // items of it are marked as missing
     return true;
 }
 
@@ -1816,13 +1822,24 @@ QString LibraryOps::duplicatePlaylist(const QString &uuid)
     return pro::uuid(copy.uuid());
 }
 
-bool LibraryOps::movePlaylist(const QString &uuid, const QString &newParent)
+bool LibraryOps::movePlaylist(const QString &uuid, const QString &newParent, const QString &nextTo, bool after)
 {
     auto *root = app()->playlistDocument().mutable_root_node();
     int i = -1;
     auto *parent = parentOf(root, uuid, &i);
     if (!parent) return false;
     rv::data::Playlist moving = parent->playlists().playlists(i);
+    if (!nextTo.isEmpty()) {
+        int at = -1;
+        if (nextTo.toUpper() == uuid.toUpper() || parentOf(&moving, nextTo, &at) || !parentOf(root, nextTo, &at)) return false;
+        parent->mutable_playlists()->mutable_playlists()->DeleteSubrange(i, 1);
+        auto *dst = parentOf(root, nextTo, &at);
+        auto *list = dst->mutable_playlists()->mutable_playlists();
+        *list->Add() = moving;
+        for (int k = list->size() - 1; k > at + after; --k) list->SwapElements(k, k - 1);
+        app()->commitPlaylists();
+        return true;
+    }
     // refuse moving a folder into itself or a descendant
     int dummy;
     if (!newParent.isEmpty() && (newParent.toUpper() == uuid.toUpper() || parentOf(&moving, newParent, &dummy))) return false;

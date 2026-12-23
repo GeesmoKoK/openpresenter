@@ -343,6 +343,13 @@ QString StageLayouts::layoutName(const QString &uuid) const
     return l ? QString::fromStdString(l->name()) : QString();
 }
 
+bool StageLayouts::showsMessage(const QString &screenUuid) const
+{
+    if (const auto *l = layout(layoutFor(screenUuid)))
+        for (const auto &e : l->slide().elements()) if (kindOf(e) == "stageMessage" && !e.element().hidden()) return true;
+    return false;
+}
+
 QString StageLayouts::layoutFor(const QString &screenUuid) const
 {
     const QString id = Screens::instance()->stageLayout(screenUuid);

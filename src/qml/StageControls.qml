@@ -52,5 +52,11 @@ Item {
                 implicitHeight: 26; text: hides ? qsTr("Hide") : qsTr("Show"); highlighted: App.stageMessage.length > 0; onClicked: App.stageMessage = hides ? "" : msg.text
             }
         }
+        Text {
+            objectName: "stageMessageUnseen"
+            visible: { if (StageLayouts.revision < 0 || Screens.revision < 0) return undefined; return (App.stageMessage.length > 0 || msg.text.length > 0) && !root.stageScreens.some(s => StageLayouts.showsMessage(s.uuid)) }
+            Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.warn; font.pixelSize: Theme.small
+            text: qsTr("No stage screen shows it: choose a layout with a Stage Message, or add one to the layout.")
+        }
     }
 }

@@ -19,8 +19,14 @@ Rectangle {
     readonly property bool typing: canvas.editing >= 0 || (Window.activeFocusItem && Window.activeFocusItem.hasOwnProperty("cursorPosition"))
 
     SlidesModel { id: slides; path: root.path }
-    onPathChanged: { EditorOps.path = path; cue = slides.count ? slides.cueAt(0) : -1; EditorOps.cue = cue }   // cue may keep its value, then onCueChanged stays silent
-    onCueChanged: EditorOps.cue = cue
+    onPathChanged: { saveField(); EditorOps.path = path; cue = slides.count ? slides.cueAt(0) : -1; EditorOps.cue = cue }   // cue may keep its value, then onCueChanged stays silent
+    onCueChanged: { saveField(); EditorOps.cue = cue }
+    // what is typed in a field belongs to the slide it was typed for: fields save when they lose the focus
+    function saveField() {
+        const f = Window.activeFocusItem
+        if (!f || !f.hasOwnProperty("cursorPosition") || canvas.editing >= 0) return
+        for (let i = f; i; i = i.parent) if (i === root) { Window.window.contentItem.forceActiveFocus(); return }
+    }
     Component.onCompleted: { EditorOps.path = path; EditorOps.cue = cue }
     Connections {
         target: slides

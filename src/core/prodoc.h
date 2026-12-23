@@ -49,6 +49,7 @@ QVector<const rv::data::Action *> mediaActions(const rv::data::Cue &cue);
 // Local path for a ProPresenter URL. Falls back to searching by file name in mediaDirs
 // so documents made on another machine still find their media.
 QString resolveUrl(const rv::data::URL &url, const QStringList &mediaDirs = {});
+QString storedPath(const rv::data::URL &url);   // where it says the file is, there or not
 void setFileUrl(rv::data::URL *url, const QString &localPath);
 
 QString slideText(const rv::data::Slide &s);

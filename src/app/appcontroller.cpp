@@ -13,6 +13,7 @@
 #include "slideview.h"
 #include "themes.h"
 #include <QDir>
+#include <QDirIterator>
 #include <QSaveFile>
 #include <QFile>
 #include <QFileInfo>
@@ -187,6 +188,51 @@ QString AppController::importFile(const QString &fileOrUrl)
     return dst;
 }
 
+// The document of a playlist item; "" = it is gone. One from another computer is looked for by name. One of this workspace is
+// not: a song of the same name in another library is another song.
+QString AppController::documentOf(const rv::data::URL &url) const
+{
+    const QString own = QDir::cleanPath(QDir(m_root).filePath("Libraries")), stored = pro::storedPath(url);
+    if (stored.startsWith(own + '/', Qt::CaseInsensitive)) return pro::resolveUrl(url, {libraryDir(stored.mid(own.size() + 1).section('/', 0, 0))});
+    QStringList dirs{libraryDir(), own};
+    if (const int at = stored.lastIndexOf("/Libraries/"); at >= 0) dirs.prepend(libraryDir(stored.mid(at + 11).section('/', 0, 0)));
+    return pro::resolveUrl(url, dirs);
+}
+
+// Playlists and their templates that name a file under folder from: under folder to.
+void AppController::folderRenamed(const QString &from, const QString &to)
+{
+    const QString base = QDir::cleanPath(from) + '/';
+    std::function<bool(rv::data::Playlist &)> move = [&](rv::data::Playlist &n) {
+        bool any = false;
+        if (n.has_items())
+            for (auto &it : *n.mutable_items()->mutable_items())
+                if (it.has_presentation())
+                    if (const QString f = pro::storedPath(it.presentation().document_path()); f.startsWith(base)) {
+                        pro::setFileUrl(it.mutable_presentation()->mutable_document_path(), QDir(to).filePath(f.mid(base.size())));
+                        any = true;
+                    }
+        if (n.has_playlists()) for (auto &c : *n.mutable_playlists()->mutable_playlists()) any |= move(c);
+        return any;
+    };
+    const bool listed = move(*m_playlists.mutable_root_node());
+    for (const QFileInfo &fi : QDir(QDir(m_root).filePath("Templates/Playlists")).entryInfoList({"*.plt"}, QDir::Files)) {
+        QFile f(fi.filePath());
+        rv::data::Playlist pl;
+        if (!f.open(QIODevice::ReadOnly) || !pl.ParseFromString(f.readAll().toStdString()) || !move(pl)) continue;
+        f.close();
+        QSaveFile out(fi.filePath());
+        if (out.open(QIODevice::WriteOnly)) { out.write(QByteArray::fromStdString(pl.SerializeAsString())); out.commit(); }
+    }
+    for (QString *open : {&m_selectedPath, &m_live.path}) if (open->startsWith(base)) *open = QDir(to).filePath(open->mid(base.size()));
+    for (QDirIterator it(to, {"*.pro"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+        const QString now = it.next(), old = base + QDir(to).relativeFilePath(now);
+        if (DocStore::instance()->isOpen(old)) DocStore::instance()->renamed(old, now);
+    }
+    if (listed) playlistEdited();
+    emit selectionChanged();
+}
+
 // Playlists and their templates point to the file by its path: they go along.
 bool AppController::renamePresentation(const QString &path, const QString &newName)
 {
@@ -201,7 +247,7 @@ bool AppController::renamePresentation(const QString &path, const QString &newNa
         const auto before = items.size();
         if (n.has_items())
             for (auto &it : *n.mutable_items()->mutable_items())
-                if (it.has_presentation() && pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")}) == path) items << &it;
+                if (it.has_presentation() && documentOf(it.presentation().document_path()) == path) items << &it;
         if (n.has_playlists()) for (auto &c : *n.mutable_playlists()->mutable_playlists()) collect(c);
         return items.size() > before;
     };
@@ -241,6 +287,7 @@ bool AppController::deletePresentation(const QString &path)
     DocStore::instance()->forget(path);
     if (m_selectedPath == path) { m_selectedPath.clear(); emit selectionChanged(); }
     refreshLibrary();
+    emit playlistsChanged();   // its items are marked as missing
     return true;
 }
 
@@ -342,7 +389,7 @@ QVariantList AppController::itemsOf(const QString &uuid) const
         }
         else if (it.has_presentation()) {
             m["kind"] = "presentation";
-            QString path = pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")});
+            QString path = documentOf(it.presentation().document_path());
             m["path"] = path;
             m["missing"] = path.isEmpty();
             if (path.isEmpty()) Notifications::instance()->post("media", tr("Missing presentation in playlist: %1").arg(m["name"].toString()));
@@ -536,7 +583,7 @@ void AppController::setPlaylistItemArrangement(int index, const QString &arr)
     p->clear_arrangement_name();
     if (arr.isEmpty()) p->clear_arrangement();
     else p->mutable_arrangement()->set_string(arr.toStdString());
-    if (auto *doc = DocStore::instance()->get(pro::resolveUrl(p->document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")})))
+    if (auto *doc = DocStore::instance()->get(documentOf(p->document_path())))
         for (const auto &a : doc->arrangements())
             if (pro::uuid(a.uuid()) == arr.toUpper()) p->set_arrangement_name(a.name());
     if (pro::uuid(pl->items().items(index).uuid()) == m_liveUuid) {   // what is on air keeps its slide, at its place in the new order
@@ -640,7 +687,7 @@ void AppController::followItems()
     }
     // started from the library or another playlist: mark its first occurrence
     for (int i = 0; live < 0 && !m_live.path.isEmpty() && itemAt(i); ++i)
-        if (const auto &it = *itemAt(i); it.has_presentation() && pro::resolveUrl(it.presentation().document_path(), {libraryDir(), QDir(m_root).filePath("Libraries")}) == m_live.path) live = i;
+        if (const auto &it = *itemAt(i); it.has_presentation() && documentOf(it.presentation().document_path()) == m_live.path) live = i;
     if (live != m_liveItem) { m_liveItem = live; emit liveItemChanged(); }
     if (m_selectedUuid.isEmpty() || sel == m_selectedItem) return;
     m_selectedItem = sel;

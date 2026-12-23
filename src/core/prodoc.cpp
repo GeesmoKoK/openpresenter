@@ -222,7 +222,7 @@ static QString rootDir(rv::data::URL::LocalRelativePath::Root r)
     }
 }
 
-QString resolveUrl(const rv::data::URL &url, const QStringList &mediaDirs)
+static QStringList placesOf(const rv::data::URL &url)
 {
     QStringList candidates;
     if (url.has_local() && !url.local().path().empty()) {
@@ -242,6 +242,14 @@ QString resolveUrl(const rv::data::URL &url, const QStringList &mediaDirs)
         return n.startsWith("//") || n.contains("://");
     };
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(), remote), candidates.end());
+    return candidates;
+}
+
+QString storedPath(const rv::data::URL &url) { return QDir::cleanPath(placesOf(url).value(0).replace('\\', '/')); }
+
+QString resolveUrl(const rv::data::URL &url, const QStringList &mediaDirs)
+{
+    const QStringList candidates = placesOf(url);
     for (const QString &c : candidates)
         if (QFileInfo::exists(c)) return c;
     // Search by exact file name in the media folders (documents from another computer).

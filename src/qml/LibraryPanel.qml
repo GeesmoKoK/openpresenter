@@ -176,7 +176,7 @@ Rectangle {
                                 readonly property bool isLib: modelData.kind === "library"
                                 readonly property bool sel: root.selection === modelData.kind + ":" + (isLib ? modelData.name : modelData.uuid)
                                 height: Theme.rowHeight
-                                color: drop.containsDrag ? Theme.controlHover : sel ? Theme.picked : oma.containsMouse ? Theme.panelAlt : "transparent"
+                                color: drop.containsDrag && !drop.side ? Theme.controlHover : sel ? Theme.picked : oma.containsMouse ? Theme.panelAlt : "transparent"
                                 Icon {
                                     id: disc
                                     visible: !!modelData.folder
@@ -232,13 +232,17 @@ Rectangle {
                                     id: drop
                                     anchors.fill: parent
                                     enabled: !orow.isLib
-                                    keys: modelData.folder ? ["playlist"] : ["doc"]
+                                    keys: modelData.folder ? ["playlist"] : ["doc", "playlist"]
+                                    // a playlist or folder goes before or after this one; on the middle of a folder, into it
+                                    readonly property bool sorts: containsDrag && drag.source && drag.source.kind === "playlist"
+                                    readonly property int side: !sorts ? 0 : modelData.folder ? (drag.y < height / 4 ? -1 : drag.y > height * 3 / 4 ? 1 : 0) : drag.y < height / 2 ? -1 : 1
                                     onDropped: (d) => {
                                         const src = d.source
                                         if (src.kind === "doc") App.addToPlaylist(src.payload, -1, modelData.uuid)
-                                        else if (src.kind === "playlist") LibraryOps.movePlaylist(src.payload, modelData.uuid)
+                                        else if (src.kind === "playlist") { if (side) LibraryOps.movePlaylist(src.payload, "", modelData.uuid, side > 0); else LibraryOps.movePlaylist(src.payload, modelData.uuid) }
                                     }
                                 }
+                                Rectangle { visible: drop.side !== 0; width: parent.width; height: 2; y: drop.side < 0 ? 0 : parent.height - height; color: Theme.select }
                             }
                         }
                     }

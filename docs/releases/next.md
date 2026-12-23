@@ -1,0 +1,6 @@
+Changes after 0.2.3, for the notes of the next version.
+
+- A playlist item whose song was deleted is marked as missing. It could show a song of the same name from another library. Renaming a library keeps its playlist items.
+- Slide notes and other fields of the editor are saved when you choose another song or slide while typing.
+- Playlists and playlist folders can be dragged into another order.
+- The Stage panel warns when no stage screen shows the stage message.

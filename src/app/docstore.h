@@ -65,6 +65,7 @@ public:
     Q_INVOKABLE void reload(const QString &path);
     QStringList reloadChanged();   // documents without unsaved edits that another program rewrote
     Q_INVOKABLE void forget(const QString &path);
+    bool isOpen(const QString &path) const { return m_docs.contains(path); }
     void renamed(const QString &from, const QString &to);   // the file has a new path: what is open and on air goes on under it
     Q_INVOKABLE int revision(const QString &path) const { return m_rev.value(path); }
     Q_INVOKABLE QString name(const QString &path);

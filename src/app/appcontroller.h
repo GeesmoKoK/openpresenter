@@ -55,6 +55,8 @@ public:
     QVariantList documents() const { return m_documents; }
     Q_INVOKABLE void refreshLibrary();
     Q_INVOKABLE QString libraryDir(const QString &library = {}) const;
+    QString documentOf(const rv::data::URL &url) const;
+    void folderRenamed(const QString &from, const QString &to);
     QString findPresentation(const QString &name, const QString &uuid = {}) const;   // in every library, the open one first; "" = none
     Q_INVOKABLE bool createLibrary(const QString &name);
     Q_INVOKABLE QString newPresentation(const QString &name);

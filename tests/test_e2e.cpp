@@ -4095,6 +4095,77 @@ private slots:
         app->clearAll();
     }
 
+    void notesStayWhenAnotherSongIsChosen()
+    {
+        const QString f = lib("Amazing Grace");
+        select("Amazing Grace");
+        js("grid.selectedRow = 0; win.setMode('edit')");
+        const auto back = qScopeGuard([this] { js("win.setMode('show')"); });
+        QTRY_VERIFY(item("editorNotes") && item("editorNotes")->isVisible());
+        auto text = [&](int row) { return rtf::toPlainText(QByteArray::fromStdString(DocStore::instance()->slide(f, cueOf(f, row))->notes().rtf_data())); };
+        js(QString("editor.cue = %1").arg(cueOf(f, 0)));
+        item("editorNotes")->forceActiveFocus();
+        for (char c : QByteArray("capo")) QTest::keyClick(win, c);
+        js(QString("editor.cue = %1").arg(cueOf(f, 1)));
+        QCOMPARE(text(0), QString("capo"));
+        QCOMPARE(text(1), QString());
+        item("editorNotes")->forceActiveFocus();
+        for (char c : QByteArray("soft")) QTest::keyClick(win, c);
+        select("It Is Well");
+        QCOMPARE(text(1), QString("soft"));
+        QVERIFY(item("editorNotes")->property("text").toString().isEmpty());
+        for (int r : {0, 1}) js(QString("EditorOps.path = '%1'; EditorOps.cue = %2; EditorOps.setProp('slide.notes', '')").arg(f).arg(cueOf(f, r)));
+    }
+
+    void playlistItemsKeepTheirSong()
+    {
+        const QString own = app->currentLibrary(), list = app->currentPlaylist();
+        QVERIFY(QDir().mkpath(app->libraryDir("Twin")));
+        const QString twin = app->libraryDir("Twin") + "/Amazing Grace.pro";
+        QVERIFY(QFile::copy(lib("Amazing Grace"), twin));
+        const QString id = app->createPlaylist("Twins");
+        app->setProperty("currentPlaylist", id);
+        app->addToPlaylist(twin);
+        auto first = [&] { return app->playlistItems().value(0).toMap(); };
+        QCOMPARE(first()["path"].toString(), twin);
+        QVERIFY(js("LibraryOps.renameLibrary('Twin', 'Twin B')").toBool());
+        const QString moved = app->libraryDir("Twin B") + "/Amazing Grace.pro";
+        QCOMPARE(first()["path"].toString(), moved);
+        QVERIFY(QFile::rename(moved, moved + ".away"));      // as after Delete
+        QVERIFY(first()["missing"].toBool());
+        QVERIFY(QFile::rename(moved + ".away", moved));
+        QCOMPARE(first()["path"].toString(), moved);
+        // from another computer: by name, first in the library it names
+        rv::data::URL url;
+        url.set_absolute_string("file:///elsewhere/ProPresenter/Libraries/Twin%20B/Amazing%20Grace.pro");
+        QCOMPARE(app->documentOf(url), moved);
+        url.set_absolute_string("file:///elsewhere/ProPresenter/Libraries/Gone/Amazing%20Grace.pro");
+        QCOMPARE(QFileInfo(app->documentOf(url)).fileName(), QString("Amazing Grace.pro"));
+        app->deletePlaylist(id);
+        QVERIFY(QDir(app->libraryDir("Twin B")).removeRecursively());
+        app->setProperty("currentPlaylist", list);
+        app->setProperty("currentLibrary", own);
+        emit app->librariesChanged();
+    }
+
+    void playlistsCanBeSorted()
+    {
+        const QString a = app->createPlaylist("S-A"), b = app->createPlaylist("S-B"), folder = app->createPlaylist("S-F", true), in = app->createPlaylist("S-I", false, folder);
+        auto order = [&] { QStringList r; for (const auto &p : app->playlists()) if (const QString n = p.toMap()["name"].toString(); n.startsWith("S-")) r << n.mid(2); return r.join(""); };
+        auto move = [&](const QString &what, const QString &to, bool after) { return js(QString("LibraryOps.movePlaylist('%1', '', '%2', %3)").arg(what, to, after ? "true" : "false")).toBool(); };
+        QCOMPARE(order(), QString("ABFI"));
+        QVERIFY(move(b, a, false));
+        QCOMPARE(order(), QString("BAFI"));
+        QVERIFY(move(b, folder, true));
+        QCOMPARE(order(), QString("AFIB"));
+        QVERIFY(move(a, in, false));      // into the folder of the other one
+        QCOMPARE(order(), QString("FAIB"));
+        QVERIFY(!move(folder, in, true)); // not into itself
+        QVERIFY(!move(a, a, true));
+        QCOMPARE(order(), QString("FAIB"));
+        for (const QString &id : {a, b, folder}) app->deletePlaylist(id);
+    }
+
     void undoStaysInThePresentationInView()
     {
         const QString a = lib("Amazing Grace"), b = lib("It Is Well");
@@ -4225,7 +4296,7 @@ private slots:
         QTRY_VERIFY(palette->isVisible() && palette->childItems().size() >= 9);
         QTest::qWait(50);
         shot(win, "arrangement-many");
-        QVERIFY(item("arrangementSequence")->width() >= 200);
+        QTRY_VERIFY(item("arrangementSequence")->width() >= 200);
         QQuickItem *strip = palette->parentItem()->parentItem();
         for (auto *t : palette->childItems()) {
             const QRectF r = t->mapRectToItem(strip, QRectF(0, 0, t->width(), t->height()));
