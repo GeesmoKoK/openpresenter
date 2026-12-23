@@ -54,6 +54,7 @@ ApplicationWindow {
         continuous: grid.continuous
         onContinuousRequested: (on) => { grid.continuous = on; Prefs.setValue("show/continuousPlaylist", on) }
         onAboutRequested: about.open()
+        onNewRequested: (what) => { win.requestActivate(); library.askNew(what) }
         onWorkspaceImportRequested: workspaceImport.open(false)
         onPro6ImportRequested: workspaceImport.open(true)
         stepKeys: win.stepKeys

@@ -1115,6 +1115,7 @@ private slots:
         QCOMPARE(app->liveRow(), 4);
         QVERIFY(get("/v1/presentation/active/previous/trigger").startsWith("HTTP/1.1 204"));
         QCOMPARE(app->liveRow(), 3);
+        for (const QJsonValue v : value("/v1/stage/layout_map").toArray()) QVERIFY(v.toObject()["layout"].isObject());   // the first one, when none was chosen
         // while a song is being edited, a remote shows another without taking the editor away
         const QString pl = app->createPlaylist("Remote"), listed = app->currentPlaylist();
         app->setCurrentPlaylist(pl);
@@ -2354,6 +2355,46 @@ private slots:
         QTRY_COMPARE(group(), QString("Vamp"));
         js("EditorOps.undo('" + f + "')");
         QVERIFY(group() != "Vamp");
+    }
+
+    // File > New asks for the name first: typed at the slides, it would step the show
+    void newThingsAskForTheirName()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(1));
+        focusSlides();
+        auto type = [&](const char *t) { for (; *t; ++t) QTest::keyClick(win, *t); };
+        QObject *ask = win->findChild<QObject *>("newPresentationDialog"), *name = win->findChild<QObject *>("libraryNameDialog");
+        QVERIFY(ask && name);
+        key(Qt::Key_N, Qt::ControlModifier);
+        QTRY_VERIFY(ask->property("opened").toBool());
+        type("Be Thou My Vision");
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        QCOMPARE(app->liveRow(), 1);
+        key(Qt::Key_Return);
+        QTRY_VERIFY(!ask->property("visible").toBool());
+        QCOMPARE(QFileInfo(app->selectedPath()).completeBaseName(), QString("Be Thou My Vision"));
+        QCOMPARE(app->liveRow(), 1);
+        QVERIFY(app->deletePresentation(app->selectedPath()));
+
+        const int lists = app->playlists().size();
+        js("menuBar.newRequested('playlist')");
+        QTRY_VERIFY(name->property("opened").toBool());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!name->property("visible").toBool());
+        QCOMPARE(app->playlists().size(), lists);          // cancelled: nothing made
+        js("menuBar.newRequested('playlist')");
+        QTRY_VERIFY(name->property("opened").toBool());
+        type("Youth night");                               // replaces the suggested name
+        key(Qt::Key_Return);
+        QTRY_COMPARE(app->playlists().size(), lists + 1);
+        const QString pl = app->currentPlaylist();
+        QString made;
+        for (const auto &p : app->playlists()) if (p.toMap()["uuid"].toString() == pl) made = p.toMap()["name"].toString();
+        QCOMPARE(made, QString("Youth night"));
+        app->deletePlaylist(pl);
+        app->setCurrentPlaylist({});
     }
 
     // the keys of an open question are not for the show behind it; the clears stay for an emergency

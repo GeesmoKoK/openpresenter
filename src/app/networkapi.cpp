@@ -520,7 +520,7 @@ Reply NetworkApi::route(const QByteArray &method, const QStringList &p, const QB
         if (get && b == "layouts" && n == 2) return json(ids(layouts));
         if (get && b == "screens" && n == 2) return json(each(screens, idOf));
         if (get && b == "layout_map" && n == 2)
-            return json(each(screens, [&](const QVariantMap &m, int i) { const int k = find(layouts, scr->stageLayout(m["uuid"].toString())); return QJsonObject{{"screen", idOf(m, i)}, {"layout", k < 0 ? QJsonValue() : QJsonValue(idOf(layouts[k].toMap(), k))}}; }));
+            return json(each(screens, [&](const QVariantMap &m, int i) { const int k = find(layouts, StageLayouts::instance()->layoutFor(m["uuid"].toString())); return QJsonObject{{"screen", idOf(m, i)}, {"layout", k < 0 ? QJsonValue() : QJsonValue(idOf(layouts[k].toMap(), k))}}; }));
         const int i = find(screens, c), k = find(layouts, e);
         if (!get || b != "screen" || d != "layout" || n != 5 || i < 0 || k < 0) return missing;
         scr->setStageLayout(screens[i].toMap()["uuid"].toString(), layouts[k].toMap()["uuid"].toString());

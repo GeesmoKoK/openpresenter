@@ -53,13 +53,14 @@ MenuBar {
     signal revealRequested()
     signal viewModeRequested(string mode)
     signal aboutRequested()
+    signal newRequested(string what)
 
     Menu {
         title: qsTr("&File")
-        Action { text: qsTr("New Presentation…"); shortcut: "Ctrl+N"; onTriggered: { const p = App.newPresentation(qsTr("Untitled")); if (p) App.selectedPath = p } }
-        Action { text: qsTr("New Library"); onTriggered: App.createLibrary(qsTr("New Library")) }
-        Action { text: qsTr("New Playlist"); onTriggered: App.currentPlaylist = App.createPlaylist(qsTr("Untitled Playlist")) }
-        Action { text: qsTr("New Playlist Folder"); onTriggered: App.createPlaylist(qsTr("New Folder"), true) }
+        Action { text: qsTr("New Presentation…"); shortcut: "Ctrl+N"; onTriggered: mb.newRequested("presentation") }
+        Action { text: qsTr("New Library"); onTriggered: mb.newRequested("library") }
+        Action { text: qsTr("New Playlist"); onTriggered: mb.newRequested("playlist") }
+        Action { text: qsTr("New Playlist Folder"); onTriggered: mb.newRequested("folder") }
         Menu {
             id: fromTemplate
             title: qsTr("New Playlist from Template")

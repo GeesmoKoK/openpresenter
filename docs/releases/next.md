@@ -27,3 +27,4 @@ Changes after 0.2.4, for the notes of the next version.
 - New Presentation and Duplicate say so when the library folder cannot be written to.
 - Very large PNG pictures are shown.
 - "Other Group" and "Text Token" can be filled in and accepted with the keyboard, and Return closes boxes that only have OK.
+- New Presentation, New Library, New Playlist and New Playlist Folder always ask for the name first. Before, a name typed after Ctrl+N stepped the live show.

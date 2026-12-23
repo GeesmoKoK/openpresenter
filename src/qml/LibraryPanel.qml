@@ -66,6 +66,13 @@ Rectangle {
         }
         return i
     }
+    // always a name first: typed with no field to take it, its spaces would step the show
+    function askNew(what, folder = "") {
+        if (what === "presentation") newPresDialog.open()
+        else if (what === "library") root.rename(qsTr("New Library"), "", t => { const n = App.createLibrary(t); if (n) { App.currentLibrary = n; root.selection = "library:" + n } })
+        else if (what === "folder") root.rename(qsTr("New Playlist Folder"), qsTr("New Folder"), t => App.createPlaylist(t, true, folder))
+        else root.rename(qsTr("New Playlist"), qsTr("Untitled Playlist"), t => root.selectPlaylist(App.createPlaylist(t, false, folder)))
+    }
     function rename(title, text, fn) { renameDialog.title = title; renameField.text = text; renameDialog.apply = fn; renameDialog.open() }
     // There is no way back from it: ask first, unless nothing would be lost
     function deletePlaylist(uuid) {
@@ -443,9 +450,9 @@ Rectangle {
     Menu {
         id: plusMenu
         MenuItem { text: qsTr("New Presentation…"); onTriggered: newPresDialog.open() }
-        MenuItem { text: qsTr("New Library"); onTriggered: root.rename(qsTr("New Library"), "", t => { const n = App.createLibrary(t); if (n) { App.currentLibrary = n; root.selection = "library:" + n } }) }
-        MenuItem { text: qsTr("New Playlist"); onTriggered: root.selectPlaylist(App.createPlaylist(qsTr("Untitled Playlist"))) }
-        MenuItem { text: qsTr("New Playlist Folder"); onTriggered: App.createPlaylist(qsTr("New Folder"), true) }
+        MenuItem { text: qsTr("New Library"); onTriggered: root.askNew("library") }
+        MenuItem { text: qsTr("New Playlist"); onTriggered: root.askNew("playlist") }
+        MenuItem { text: qsTr("New Playlist Folder"); onTriggered: root.askNew("folder") }
         Menu {
             id: templMenu
             title: qsTr("New Playlist from Template")
@@ -493,9 +500,9 @@ Rectangle {
         id: playlistMenu
         property string uuid; property string name; property bool folder
         MenuItem { text: qsTr("New Playlist"); visible: playlistMenu.folder; height: visible ? implicitHeight : 0
-                   onTriggered: root.selectPlaylist(App.createPlaylist(qsTr("Untitled Playlist"), false, playlistMenu.uuid)) }
+                   onTriggered: root.askNew("playlist", playlistMenu.uuid) }
         MenuItem { text: qsTr("New Folder"); visible: playlistMenu.folder; height: visible ? implicitHeight : 0
-                   onTriggered: App.createPlaylist(qsTr("New Folder"), true, playlistMenu.uuid) }
+                   onTriggered: root.askNew("folder", playlistMenu.uuid) }
         MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Playlist"), playlistMenu.name, t => App.renamePlaylist(playlistMenu.uuid, t)) }
         MenuItem { text: qsTr("Hot Key…"); enabled: !playlistMenu.folder; onTriggered: hotKeys.ask(playlistMenu.name, (App.playlists.find(p => p.uuid === playlistMenu.uuid) || {}).hotKey || "", (k) => App.setPlaylistHotKey(playlistMenu.uuid, k)) }
         MenuItem { text: qsTr("Duplicate"); onTriggered: LibraryOps.duplicatePlaylist(playlistMenu.uuid) }
@@ -580,6 +587,7 @@ Rectangle {
 
     Dialog {
         id: newPresDialog
+        objectName: "newPresentationDialog"
         title: qsTr("New Presentation")
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -594,6 +602,7 @@ Rectangle {
     }
     Dialog {
         id: renameDialog
+        objectName: "libraryNameDialog"
         property var apply
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
