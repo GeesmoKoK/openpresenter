@@ -11,3 +11,5 @@ Changes after 0.2.4, for the notes of the next version.
 - Timeline: what is recorded no longer runs twice during the recording.
 - Slide Actions, Transitions, the Media Inspector and Quick Edit stay on their slide when others are added or deleted or the presentation gets another name, and close when that slide is deleted.
 - A renamed arrangement has its new name in the playlists too.
+- Props: deleting a prop asks first, and giving it another name in the Props Editor no longer empties Undo.
+- A duplicated Look is named after the one it was copied from.

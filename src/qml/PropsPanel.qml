@@ -104,13 +104,24 @@ Item {
                     }
                     MenuItem { text: qsTr("Remove From Collection"); enabled: Props.currentCollection !== ""; onTriggered: Props.removeFromCollection(tile.modelData.uuid, Props.currentCollection) }
                     MenuSeparator {}
-                    MenuItem { text: qsTr("Delete"); onTriggered: Props.remove(tile.modelData.uuid) }
+                    MenuItem { text: qsTr("Delete"); onTriggered: { deleteDialog.target = tile.modelData.uuid; deleteDialog.open() } }
                 }
             }
             Text { anchors.centerIn: parent; visible: grid.count === 0; text: qsTr("No props — click + to create one"); color: Theme.textDisabled; font.pixelSize: Theme.small }
         }
     }
 
+    Dialog {
+        id: deleteDialog
+        objectName: "propDelete"
+        property string target
+        title: qsTr("Delete “%1”?").arg(Theme.plain((Props.allProps.find(p => p.uuid === target) || {}).name || ""))
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        Text { text: qsTr("This cannot be undone."); color: Theme.text }
+        onAccepted: Props.remove(target)
+    }
     Dialog {
         id: renameDialog
         objectName: "propRename"

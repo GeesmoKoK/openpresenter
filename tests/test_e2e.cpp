@@ -2195,8 +2195,8 @@ private slots:
 
         js("Props.openEditor('" + a + "')");
         QTRY_VERIFY(titled("Props Editor — One"));
-        QQuickWindow *w = titled("Props Editor — One");
-        const auto shut = qScopeGuard([&] { if (titled("Props Editor — One")) w->close(); });   // modal: it would stop the tests after this one
+        QPointer<QQuickWindow> w = titled("Props Editor — One");
+        const auto shut = qScopeGuard([&] { if (w && w->isVisible()) w->close(); });   // modal: it would stop the tests after this one
         w->requestActivate();
         QTRY_COMPARE(QGuiApplication::focusWindow(), w);   // "active" would be true for the main window
         const int all = js("Props.allProps.length").toInt(), n = js("EditorOps.elements.length").toInt();
@@ -2209,7 +2209,22 @@ private slots:
         QTRY_COMPARE(js("EditorOps.elements[EditorOps.selection[0]].y").toDouble(), y + 10);
         QTest::keyClick(w, Qt::Key_Delete);
         QTRY_COMPARE(js("EditorOps.elements.length").toInt(), n);
-        QVERIFY(QMetaObject::invokeMethod(w, "remove", Q_ARG(QVariant, js("Props.indexOf('" + a + "')"))));
+        // a new name leaves what was drawn undoable
+        QTRY_VERIFY(js("EditorOps.canUndo").toBool());
+        js("Props.rename('" + a + "', 'Uno')");
+        QTRY_VERIFY(titled("Props Editor — Uno"));
+        QVERIFY(js("EditorOps.canUndo").toBool());
+        QTest::keyClick(w, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(js("EditorOps.elements.length").toInt(), 2 * n);
+        QCOMPARE(js("Props.allProps.find(p => p.uuid === '" + a + "').name").toString(), QString("Uno"));
+        // Delete asks first
+        clickOn(w, labelled("Delete", w->contentItem()));
+        QObject *ask = w->findChild<QObject *>("propEditorDelete");
+        QVERIFY(ask);
+        QTRY_VERIFY(ask->property("opened").toBool());
+        QVERIFY(ask->property("title").toString().contains("Uno"));
+        QVERIFY(js("Props.indexOf('" + a + "')").toInt() >= 0);
+        QVERIFY(QMetaObject::invokeMethod(ask, "accept"));
         QCOMPARE(js("Props.allProps.length").toInt(), all - 1);
         QCOMPARE(js("Props.indexOf('" + a + "')").toInt(), -1);
         QCOMPARE(text(b), own);

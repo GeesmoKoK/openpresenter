@@ -121,6 +121,9 @@ private slots:
         QCOMPARE(s->canvasSize(grp), QSize(5760, 2160));
 
         const QString look = s->addLook("Lower Thirds");
+        const QString copy = s->addLook({}, look);
+        QCOMPARE(s->looks().last().toMap()["name"].toString(), QString("Lower Thirds Copy"));
+        s->removeLook(copy);
         s->setLookLayer(look, eb, "props", false);
         const QString mask = s->addMask("Frame", "frame", 0.1);
         QCOMPARE(s->mask(mask)->base_slide().elements_size(), 4);

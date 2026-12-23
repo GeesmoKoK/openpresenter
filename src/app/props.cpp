@@ -37,6 +37,15 @@ rv::data::PropSlide *Props::propSlide(rv::data::Cue &c)
 
 void Props::rebuild()
 {
+    // the same props as are drawn: the document stays, and with it what the editor can undo
+    if (auto *now = DocStore::instance()->get(renderPath()); now && now->cues_size() == m_doc.cues_size()) {
+        bool same = true;
+        for (int i = 0; i < m_doc.cues_size(); ++i) same = same && pro::uuid(now->cues(i).uuid()) == pro::uuid(m_doc.cues(i).uuid());
+        if (same) {
+            for (int i = 0; i < m_doc.cues_size(); ++i) now->mutable_cues(i)->set_name(m_doc.cues(i).name());
+            return;
+        }
+    }
     rv::data::Presentation p = pro::newPresentation("Props");
     for (auto &c : *m_doc.mutable_cues()) {
         int i = pro::addTextSlide(p, QString());

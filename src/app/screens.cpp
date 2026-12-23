@@ -619,10 +619,14 @@ QString Screens::liveLook() const { return pro::uuid(m_ws.live_audience_look().o
 QString Screens::addLook(const QString &name, const QString &copyFrom)
 {
     auto *l = m_ws.add_audience_looks();
-    if (const auto *src = findLook(copyFrom)) *l = *src;
+    QString own = name;
+    if (const auto *src = findLook(copyFrom)) {
+        *l = *src;
+        if (own.isEmpty()) own = tr("%1 Copy").arg(QString::fromStdString(l->name()));
+    }
     l->clear_original_look_uuid();
     pro::newUuid(l->mutable_uuid());
-    l->set_name((name.isEmpty() ? tr("Look %1").arg(m_ws.audience_looks_size()) : name).toStdString());
+    l->set_name((own.isEmpty() ? tr("Look %1").arg(m_ws.audience_looks_size()) : own).toStdString());
     for (const auto &s : m_ws.pro_screens())
         if (s.screen_type() == ProPresenterScreen::SCREEN_TYPE_AUDIENCE) screenLook(*l, s.uuid());
     const QString id = pro::uuid(l->uuid());

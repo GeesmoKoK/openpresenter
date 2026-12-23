@@ -20,9 +20,18 @@ ShowControlsWindow {
     function add() { editor.cue = Props.indexOf(Props.add()) }
     function remove(i) {
         const p = Props.allProps.find(p => p.index === i)
-        if (!p) return
-        Props.remove(p.uuid)
-        editor.cue = Math.min(i, Props.allProps.length - 1)
+        if (p) { deleteDialog.target = p.uuid; deleteDialog.open() }
+    }
+    Dialog {
+        id: deleteDialog
+        objectName: "propEditorDelete"
+        property string target
+        title: qsTr("Delete “%1”?").arg(Theme.plain((Props.allProps.find(p => p.uuid === target) || {}).name || ""))
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        Text { text: qsTr("This cannot be undone."); color: Theme.text }
+        onAccepted: { const i = Props.indexOf(target); Props.remove(target); editor.cue = Math.min(i, Props.allProps.length - 1) }
     }
     modality: Qt.ApplicationModal   // EditorOps (the edited document) is shared with the main editor
     Component.onCompleted: { const i = Props.indexOf(propUuid); if (i >= 0) editor.cue = i }
