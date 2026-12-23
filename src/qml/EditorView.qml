@@ -61,7 +61,7 @@ Rectangle {
         case "redo": EditorOps.redo(); break
         case "cut": EditorOps.cutSelected(); break
         case "copy": EditorOps.copySelected(); break
-        case "paste": EditorOps.paste(); break
+        case "paste": { const t = canvas.textItem; if (EditorOps.editingIndex >= 0 && t) EditorOps.pasteText(t.textDocument, t.selectionStart, t.selectionEnd); else EditorOps.paste(); break }
         case "copyTextStyle": if (hasSel) copiedStyle = EditorOps.textStyle(); break
         case "pasteTextStyle": if (hasSel && copiedStyle) EditorOps.setProp("textStyle", copiedStyle); break
         case "pasteMatchStyle": if (EditorOps.editingIndex >= 0) EditorOps.pastePlain(); else EditorOps.paste(); break

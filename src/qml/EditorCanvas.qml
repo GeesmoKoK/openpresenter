@@ -404,6 +404,7 @@ Rectangle {
                                 onSelectionStartChanged: EditorOps.setTextSelection(selectionStart, selectionEnd)
                                 onSelectionEndChanged: EditorOps.setTextSelection(selectionStart, selectionEnd)
                                 Keys.onEscapePressed: canvas.stopEditing()
+                                Keys.onPressed: (e) => { if (e.matches(StandardKey.Paste)) { EditorOps.pasteText(textDocument, selectionStart, selectionEnd); e.accepted = true } }
                             }
                         }
                     }

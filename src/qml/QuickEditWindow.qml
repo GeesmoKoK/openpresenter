@@ -73,6 +73,7 @@ ShowControlsWindow {
                             selectByMouse: true
                             selectionColor: Qt.alpha(Theme.canvas, 0.45)
                             verticalAlignment: [TextEdit.AlignTop, TextEdit.AlignVCenter, TextEdit.AlignBottom][p.valign || 0]
+                            Keys.onPressed: (e) => { if (e.matches(StandardKey.Paste)) { EditorOps.pasteText(textDocument, selectionStart, selectionEnd); e.accepted = true } }
                             Component.onCompleted: box.loaded = EditorOps.quickLoad(textDocument, win.path, p)
                         }
                     }

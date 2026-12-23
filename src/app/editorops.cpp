@@ -22,6 +22,8 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextDocumentFragment>
+#include <QMimeData>
 #include <QUrl>
 #include <numeric>
 
@@ -927,6 +929,33 @@ QVariantMap EditorOps::textStyle() const
     return out;
 }
 
+// the field's own paste drops the paragraph's alignment, and for plain text the font and size
+void EditorOps::pasteText(QQuickTextDocument *qd, int start, int end)
+{
+    const QMimeData *mime = QGuiApplication::clipboard()->mimeData();
+    if (!qd || !mime || !(mime->hasHtml() || mime->hasText())) return;
+    QTextCursor c(qd->textDocument());
+    const int last = qd->textDocument()->characterCount() - 1;
+    start = std::clamp(start, 0, last);
+    end = std::clamp(end, start, last);
+    c.setPosition(end > start ? start + 1 : start);        // the format of the first letter that is replaced
+    const QTextCharFormat letters = c.charFormat();
+    c.setPosition(start);
+    const QTextBlockFormat paragraph = c.blockFormat();
+    c.setPosition(end, QTextCursor::KeepAnchor);
+    c.beginEditBlock();
+    if (mime->hasHtml()) c.insertFragment(QTextDocumentFragment::fromHtml(mime->html()));
+    else c.insertText(mime->text(), letters);
+    QTextCursor first(qd->textDocument());
+    first.setPosition(start);
+    if (mime->hasHtml()) first.setBlockFormat(paragraph);
+    else {
+        first.setPosition(c.position(), QTextCursor::KeepAnchor);
+        first.setBlockFormat(paragraph);
+    }
+    c.endEditBlock();
+}
+
 void EditorOps::pastePlain()
 {
     if (!m_editDoc || m_editIndex < 0) return;
@@ -1709,6 +1738,7 @@ static void fillText(const Graphics::Text &text, QTextDocument *d)
         bf.setAlignment(Qt::AlignHCenter);
         c.setBlockFormat(bf);
     }
+    d->clearUndoRedoStacks();   // Ctrl+Z takes back what is typed, never the slide's own text
 }
 
 static Graphics::Text storedText(QTextDocument *d, Graphics::Text t)

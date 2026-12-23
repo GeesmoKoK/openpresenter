@@ -11,6 +11,8 @@ C.Menu {
     readonly property real widest: { let w = 0; for (let i = 0; i < count; ++i) { const it = itemAt(i); if (it) w = Math.max(w, it.implicitWidth) } return w }
     implicitWidth: Math.max(180, widest + leftPadding + rightPadding)
     delegate: MenuItem {}
+    // every row exists: with separators among them a long list guesses its length and jumps back
+    Component.onCompleted: { contentItem.cacheBuffer = 100000; contentItem.boundsBehavior = Flickable.StopAtBounds }
     background: Rectangle {
         implicitWidth: 180
         color: Theme.panelAlt

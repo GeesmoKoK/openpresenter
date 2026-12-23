@@ -1,3 +1,5 @@
+#include <QClipboard>
+#include <QMimeData>
 #include <QSaveFile>
 #include <QRandomGenerator>
 // End to end: loads the real main window and drives it with clicks and keys on copies of the fixtures.
@@ -360,6 +362,61 @@ private slots:
             before.mutable_last_modified_date(); after.mutable_last_modified_date();
             QVERIFY2(google::protobuf::util::MessageDifferencer::Equals(before, after), qPrintable(f.fileName()));
         }
+    }
+
+    // Ctrl+Z in a text that was not touched leaves it; what is pasted takes the paragraph and, when plain, the letters of its place
+    void undoAndPasteInTheText()
+    {
+        select("Plain Song");
+        const QString f = lib("Plain Song");
+        useMaster(f);
+        auto *clip = QGuiApplication::clipboard();
+        const QString was = clip->text();
+        const auto restore = qScopeGuard([&] { clip->setText(was); });
+        const int cue = cueOf(f, 0);
+        auto stored = [&] { return pro::slideText(pro::mutableSlideOf(DocStore::instance()->get(f)->mutable_cues(cue))->base_slide()); };
+        const QString text = stored();
+        QVERIFY(!text.isEmpty());
+        QTest::mouseDClick(win, Qt::LeftButton, {}, tile(0)->mapToScene(QPointF(40, 40)).toPoint());
+        QTRY_COMPARE(win->property("mode").toString(), QString("edit"));
+        QQuickItem *canvas = item("editCanvas");
+        QTRY_VERIFY(canvas->width() > 100);
+        QTest::qWait(100);
+        auto enter = [&] { QTest::mouseDClick(win, Qt::LeftButton, {}, canvas->mapToScene(QPointF(canvas->width() / 2, canvas->height() / 2)).toPoint()); };
+        enter();
+        QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
+        for (int i = 0; i < 4; ++i) key(Qt::Key_Z, Qt::ControlModifier);
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!item("canvasTextEdit"));
+        QCOMPARE(stored(), text);
+
+        enter();
+        QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
+        js("EditorOps.setProp('align', 2)");              // right: neither the default nor the centre of a new box
+        js("EditorOps.setProp('font.size', 61)");
+        const QVariant align = js("EditorOps.props.align");
+        clip->setText("new words\nsecond line");
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_V, Qt::ControlModifier);
+        for (int line = 0; line < 2; ++line) {
+            key(line ? Qt::Key_End : Qt::Key_Home, Qt::ControlModifier);
+            QTRY_COMPARE(js("EditorOps.props['font.size']").toDouble(), 61.0);
+            QCOMPARE(js("EditorOps.props.align"), align);
+        }
+        key(Qt::Key_A, Qt::ControlModifier);                // and with its own letters
+        key(Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(clip->mimeData()->hasHtml());
+        key(Qt::Key_V, Qt::ControlModifier);
+        key(Qt::Key_Home, Qt::ControlModifier);
+        QTRY_COMPARE(js("EditorOps.props.align"), align);
+        QCOMPARE(js("EditorOps.props['font.size']").toDouble(), 61.0);
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!item("canvasTextEdit"));
+        QCOMPARE(stored(), QString("new words\nsecond line"));
+        while (stored() != text && js("EditorOps.canUndo").toBool()) js("EditorOps.undo()");
+        QCOMPARE(stored(), text);
+        key(Qt::Key_S, Qt::ControlModifier);
+        win->setProperty("mode", "show");
     }
 
     void editTextOnTheCanvas()
@@ -2419,6 +2476,48 @@ private slots:
             QTRY_VERIFY2(!named().isEmpty(), kind);
             js(QString(kind == QByteArray("timers") ? "Timers.remove('%1')" : kind == QByteArray("audio") ? "AudioPlaylists.deletePlaylist('%1')" : "Messages.remove('%1')").arg(named()));
             QTRY_VERIFY2(named().isEmpty(), kind);
+        }
+    }
+
+    // a long menu is reached to its end by the wheel
+    void longMenusScrollToTheirEnd()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        const QVariantList groups = Prefs::instance()->groups();
+        const QSize size = win->size();
+        const auto restore = qScopeGuard([&] { Prefs::instance()->setProperty("groups", groups); win->resize(size); });
+        win->resize(1280, 720);
+        for (int n : {40, 50}) {
+            QVariantList many;
+            for (int i = 0; i < n; ++i) many << QVariantMap{{"uuid", QUuid::createUuid().toString(QUuid::WithoutBraces)}, {"name", QString("Grp %1").arg(i)}, {"color", "#3E90DF"}, {"hotKey", ""}};
+            Prefs::instance()->setProperty("groups", many);
+            QObject *menu = win->findChild<QObject *>("slideGroupMenu");
+            QTRY_VERIFY(menu && menu->property("count").toInt() > n);
+            clickWith(tile(1), {}, Qt::RightButton);
+            QQuickItem *entry = nullptr;                    // the row that opens it
+            QTRY_VERIFY((entry = js(R"((function() { for (const o of grid.resources) if (o.hasOwnProperty("cue") && o.popup)
+                for (let i = 0; i < o.count; ++i) { const it = o.itemAt(i); if (it && it.text === "Group") return it } return null })())").value<QQuickItem *>()) && entry->isVisible());
+            QTest::qWait(150);
+            click(entry);
+            QTRY_VERIFY(menu->property("opened").toBool());
+            auto *view = menu->property("contentItem").value<QQuickItem *>();
+            const QPointF at = view->mapToScene(QPointF(40, 60));
+            double y = -1;
+            for (int i = 0; i < 60; ++i) {
+                QTest::wheelEvent(win, at, QPoint(0, -240));
+                QTest::qWait(20);
+                const double now = view->property("contentY").toDouble();
+                QVERIFY2(now >= y - 1, qPrintable(QString("%1 back from %2 to %3").arg(n).arg(y).arg(now)));
+                y = now;
+            }
+            QQuickItem *last = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, last), Q_ARG(int, menu->property("count").toInt() - 1));
+            QVERIFY(last);
+            QTRY_VERIFY2(last->mapToScene(QPointF(0, last->height())).y() <= win->height() + 1, qPrintable(QString::number(last->mapToScene({}).y())));
+            key(Qt::Key_Escape);
+            key(Qt::Key_Escape);
+            QTRY_VERIFY(!menu->property("visible").toBool() && !entry->isVisible());
         }
     }
 
