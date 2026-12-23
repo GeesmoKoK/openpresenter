@@ -17,6 +17,8 @@ Item {
     readonly property string path: !titled ? "" : item ? item.path : view.path
     readonly property bool active: !feed || App.selectedItem === itemIndex
     readonly property bool live: path !== "" && App.livePath === path && (itemIndex < 0 || App.liveItem === itemIndex)
+    // the announcement on air has a layer of its own, beside the live slide
+    readonly property int announcedRow: path !== "" && Screens.announcementPath === path && (itemIndex < 0 || Screens.announcementItem === item.uuid) ? Screens.announcementRow : -1
     // the live slide stays in view while the show goes on; a section that comes into being moves nothing
     readonly property int liveRow: live ? App.liveRow : -1
     property bool ready: false
@@ -242,6 +244,7 @@ Item {
             showActions: sec.view.showActions
             enabled: m.enabled ?? true
             live: sec.live && App.liveRow === row
+            announced: row >= 0 && sec.announcedRow === row
             selected: sec.active && sec.view.rows.indexOf(row) >= 0
             onClicked: (e) => sec.hit(row, tileCell.cue, e)
             onDoubleClicked: { sec.activate(); sec.view.editSlide(tileCell.cue) }
@@ -283,7 +286,7 @@ Item {
             readonly property bool picked: sec.active && sec.view.rows.indexOf(index) >= 0
             readonly property color base: sec.view.opt("table", "bg", "transparent")
             color: base.a > 0 ? (index % 2 ? Qt.darker(base, 1.08) : base) : index % 2 ? Theme.panel : Theme.panelAlt
-            border.color: sec.live && App.liveRow === index ? Theme.live : picked ? Theme.select : "transparent"
+            border.color: sec.live && App.liveRow === index ? Theme.live : sec.announcedRow === index ? Theme.announce : picked ? Theme.select : "transparent"
             border.width: 2
             Rectangle { width: 3; height: parent.height; color: trow.model.groupColor }
             Rectangle { visible: trow.picked; anchors.fill: parent; color: Theme.select; opacity: 0.18 }

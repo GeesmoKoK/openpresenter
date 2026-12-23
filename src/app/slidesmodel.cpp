@@ -6,6 +6,7 @@
 #include "mediacue.h"
 #include "mediaplaylists.h"
 #include "settings.h"
+#include "transitions.h"
 #include "rtf.h"
 
 SlidesModel::SlidesModel(QObject *parent) : QAbstractListModel(parent)
@@ -114,6 +115,7 @@ QVariant SlidesModel::data(const QModelIndex &index, int role) const
     case NotesRole: { auto *s = pro::slideOf(cue); return s ? rtf::toPlainText(QByteArray::fromStdString(s->notes().rtf_data())) : QString(); }
     case ActionsRole: { // icons on the label bar: one per type of action and one per macro, {type} + Macros::look
         QVariantList out;
+        if (!Transitions::instance()->slideTransition(m_path, r.cueIndex).isEmpty()) out << QVariantMap{{"type", "transition"}};   // its own, not the general one
         for (const auto &a : cue.actions()) {
             if (a.has_slide()) continue;
             QVariantMap m = a.has_macro() ? Macros::instance()->look(a.macro().identification()) : QVariantMap();

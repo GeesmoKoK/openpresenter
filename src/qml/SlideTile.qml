@@ -13,6 +13,9 @@ Item {
     property color labelColor: "transparent"
     property string hotKey
     property bool live: false
+    property bool announced: false  // on air in the announcements layer
+    readonly property bool onAir: live || announced
+    readonly property color airColor: live ? Theme.live : Theme.announce
     property int inset: 0           // room at the sides for the outline, in a list that clips it
     property bool selected: false
     property bool enabled: true
@@ -30,7 +33,7 @@ Item {
     property int easyAlign: 1                 // 0 left, 1 centre, 2 right
     property string easyTruncate: "end"       // start | middle | end
     property bool showActions: true
-    readonly property var glyphs: ({ media: "image", audio: "audio", videoInput: "livevideo", macro: "macros", timer: "timers", clear: "x", clearGroup: "x",
+    readonly property var glyphs: ({ transition: "transition", media: "image", audio: "audio", videoInput: "livevideo", macro: "macros", timer: "timers", clear: "x", clearGroup: "x",
         prop: "props", message: "messages", stageLayout: "stage", slideDestination: "stage", look: "eye", mask: "shape", communication: "link",
         capture: "live", transport: "play", presentation: "doc", libraryPlaylist: "playlist", audioBinPlaylist: "playlist", mediaBinPlaylist: "playlist" })
     signal clicked(var mouse)
@@ -69,15 +72,15 @@ Item {
         }
         Rectangle {   // on air, or chosen: around the picture, which keeps its size
             anchors { fill: view; margins: -border.width }
-            visible: tile.live || tile.selected
+            visible: tile.onAir || tile.selected
             color: "transparent"
-            border.width: tile.live ? 3 : 2
-            border.color: tile.live ? Theme.live : Theme.select
+            border.width: tile.onAir ? 3 : 2
+            border.color: tile.onAir ? tile.airColor : Theme.select
         }
         Item {
             id: barRect
             anchors { left: parent.left; right: parent.right; top: view.bottom; topMargin: 3; bottom: parent.bottom }
-            readonly property color ink: tile.live ? Theme.live : Theme.text
+            readonly property color ink: tile.onAir ? tile.airColor : Theme.text
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 4; height: 12; color: tile.barColor }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -85,7 +88,7 @@ Item {
                 text: tile.number + "  " + (tile.label.length ? tile.label : tile.group)
                 textFormat: Text.PlainText
                 color: barRect.ink
-                font.family: Theme.font; font.pixelSize: Theme.small; font.weight: tile.live ? Font.DemiBold : Font.Medium
+                font.family: Theme.font; font.pixelSize: Theme.small; font.weight: tile.onAir ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
                 width: icons.x - 13
             }
@@ -117,7 +120,7 @@ Item {
                 Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; visible: tile.advance > 0; text: "⏱" + Math.round(tile.advance * 10) / 10; color: barRect.ink; font.pixelSize: Theme.tiny }
             }
         }
-        Rectangle { visible: tile.selected && tile.live; anchors.fill: view; color: "transparent"; border.width: 2; border.color: Theme.select }   // selected and on air
+        Rectangle { visible: tile.selected && tile.onAir; anchors.fill: view; color: "transparent"; border.width: 2; border.color: Theme.select }   // selected and on air
         MissingBadge { missing: tile.missing; anchors { left: parent.left; top: parent.top; margins: 4 } }
         Rectangle {
             visible: tile.hotKey.length > 0

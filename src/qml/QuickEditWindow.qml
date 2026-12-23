@@ -29,6 +29,7 @@ ShowControlsWindow {
         texts = []
     }
     onVisibleChanged: if (!visible) save()
+    Connections { target: DocStore; function onDocumentRenamed(from, to) { if (win.path === from) win.path = to } }
     Shortcut { sequence: "Escape"; onActivated: win.close() }
 
     ColumnLayout {

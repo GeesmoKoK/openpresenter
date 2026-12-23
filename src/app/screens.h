@@ -32,6 +32,8 @@ class Screens : public QObject {
     Q_PROPERTY(int audienceSlide READ audienceSlide NOTIFY audienceChanged)          // what to show, for a SlideView (see Pin); -1 = nothing
     Q_PROPERTY(QString announcementPath READ announcementPath NOTIFY announcementsChanged)
     Q_PROPERTY(int announcementSlide READ announcementSlide NOTIFY announcementsChanged)
+    Q_PROPERTY(int announcementRow READ announcementRow NOTIFY announcementsChanged)
+    Q_PROPERTY(QString announcementItem READ announcementItem NOTIFY announcementsChanged)
     Q_PROPERTY(QVariantMap testPattern READ testPattern WRITE setTestPattern NOTIFY testPatternChanged)
     Q_PROPERTY(QVariantMap layerSources READ layerSources NOTIFY layerSourcesChanged)
     Q_PROPERTY(bool identify MEMBER m_identify NOTIFY identifyChanged)
@@ -62,6 +64,7 @@ public:
     QString announcementPath() const { return m_ann.path; }
     int announcementSlide() const { return m_ann.id(); }
     int announcementCue() const { return m_ann.cue(); }
+    QString announcementItem() const { return m_annItem; }     // playlist item it was started with
     int announcementRow() const { return m_ann.row(); }
     QVariantMap testPattern() const { return m_testPattern; }
     void setTestPattern(const QVariantMap &m) { m_testPattern = m; emit testPatternChanged(); }

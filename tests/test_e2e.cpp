@@ -43,6 +43,7 @@
 #include "prodoc.h"
 #include "rtf.h"
 #include "screens.h"
+#include "transitions.h"
 #include "editorops.h"
 #include "slidesmodel.h"
 #include "stage.h"
@@ -4168,6 +4169,56 @@ private slots:
         QVERIFY(!move(a, a, true));
         QCOMPARE(order(), QString("FAIB"));
         for (const QString &id : {a, b, folder}) app->deletePlaylist(id);
+    }
+
+    void quickEditFollowsARenamedSong()
+    {
+        const QString from = tmp->filePath("root/Libraries/Default/Quick One.pro"), to = tmp->filePath("root/Libraries/Default/Quick Two.pro");
+        QVERIFY(QFile::copy(lib("Amazing Grace"), from));
+        const auto restore = qScopeGuard([&] { for (const QString &f : {from, to}) if (QFile::exists(f)) js("App.deletePresentation('" + f + "')"); });
+        js("App.refreshLibrary()");
+        select("Quick One");
+        QVERIFY(slideMenu(0, {"Quick Edit…"}));
+        auto *w = win->findChild<QQuickWindow *>("quickEdit");
+        QVERIFY(w && QTest::qWaitForWindowActive(w));
+        QTRY_VERIFY(item("quickEditText", w->contentItem()) && item("quickEditText", w->contentItem())->hasActiveFocus());
+        for (char c : QByteArray("Kept")) QTest::keyClick(w, c);
+        js("App.renamePresentation('" + from + "', 'Quick Two')");
+        QVERIFY(QFile::exists(to));
+        QVERIFY(w->title().contains("Quick Two"));
+        w->close();
+        rv::data::Presentation disk;
+        QVERIFY(pro::loadPresentation(to, disk));
+        QVERIFY(pro::slideText(pro::slideOf(disk.cues(0))->base_slide()).contains("Kept"));
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
+    void slidesShowAnnouncementsAndTheirTransition()
+    {
+        const QString f = lib("Blank Slides");
+        auto *s = Screens::instance();
+        app->setCurrentPlaylist({});
+        select("Blank Slides");
+        s->setDestination(f, true);
+        const auto restore = qScopeGuard([&] { app->clearAll(); click(item("transport-media")); s->setDestination(f, false); Transitions::instance()->setSlideTransition(f, cueOf(f, 1), {}); });
+        click(tile(1));
+        QTRY_VERIFY(tile(1)->property("announced").toBool());
+        QVERIFY(!tile(0)->property("announced").toBool() && !tile(1)->property("live").toBool());
+        QCOMPARE(tile(1)->property("airColor").value<QColor>(), js("Theme.announce").value<QColor>());
+        shot(win, "announced");
+        click(item("transport-announcements"));
+        click(item("previousAnnouncement"));
+        QTRY_VERIFY(tile(0)->property("announced").toBool() && !tile(1)->property("announced").toBool());
+        app->clearAll();
+        QTRY_VERIFY(!tile(0)->property("announced").toBool());
+        auto icons = [&](int row) { QStringList l; for (const auto &a : tile(row)->property("actions").toList()) l << a.toMap()["type"].toString(); return l; };
+        QVERIFY(!icons(1).contains("transition"));
+        Transitions::instance()->setSlideTransition(f, cueOf(f, 1), Transitions::make("cut", 0));
+        QTRY_VERIFY(icons(1).contains("transition"));
+        QVERIFY(!icons(0).contains("transition"));
+        Transitions::instance()->setSlideTransition(f, cueOf(f, 1), {});
+        QTRY_VERIFY(!icons(1).contains("transition"));
     }
 
     void exportingALibraryAgainReplacesTheFiles()

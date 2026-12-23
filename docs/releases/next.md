@@ -8,3 +8,6 @@ Changes after 0.2.3, for the notes of the next version.
 - The transport counts down to the out point of a video or sound.
 - An action whose macro, timer, prop, message, look, mask, stage layout or playlist was deleted says so in Notifications.
 - Calendar: Skip Next also works for an event that does not repeat.
+- Quick Edit keeps what you typed when the presentation is renamed while its window is open.
+- The announcement on air is outlined in green in the slide view.
+- A slide with a transition of its own shows an icon for it.
