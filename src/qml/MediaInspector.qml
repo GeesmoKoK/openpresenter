@@ -12,16 +12,15 @@ ScreensToolWindow {
     property string bin: "media"       // media | audio
     property string item               // id of the cue in its bin; it may move while this is open
     property var picked: []            // ids in the drop-down; empty = the whole playlist
-    property string path
-    property int cue: -1
+    readonly property SlideRefs slides: SlideRefs { onGone: win.close() }
+    readonly property string path: slides.path
+    readonly property int cue: slides.cue
     property int tab: 0
-    readonly property var m: { if (path) { if (DocStore.revision(path) < 0 || tick < 0) return undefined; return MediaPlaylists.slideMedia(path, cue) }
+    readonly property var m: { if (path) { if (slides.rev < 0) return undefined; return MediaPlaylists.slideMedia(path, cue) }
                                return all.find(i => idOf(i) === item) || ({}) }
     readonly property var all: bin === "audio" ? AudioPlaylists.tracks : MediaPlaylists.items
     readonly property var choices: picked.length ? all.filter(i => picked.indexOf(idOf(i)) >= 0) : all
     function idOf(i) { return bin === "audio" ? i.uuid : i.id }
-    property int tick: 0
-    Connections { target: DocStore; function onDocumentChanged(p) { if (p === win.path) win.tick++ } }
     readonly property bool video: m.video === true
     readonly property bool audio: m.audio === true
     readonly property bool timed: video || audio
@@ -30,13 +29,13 @@ ScreensToolWindow {
     readonly property real outPoint: m.out > 0 && m.out > m.in ? m.out : length
     readonly property bool announced: !!m.uuid && MediaEngine.announcement.uuid === m.uuid
     readonly property bool onAir: announced || (!!m.uuid && (audio ? AudioPlaylists.playingTrack : MediaEngine.current.uuid) === m.uuid)
-    function set(k, v) { if (path) MediaPlaylists.setSlideMedia(path, cue, k, v); else if (m.index >= 0) (audio ? AudioPlaylists.setTrack : MediaPlaylists.setItem)(m.index, k, v) }
+    function set(k, v) { if (path) { if (cue >= 0) MediaPlaylists.setSlideMedia(path, cue, k, v) } else if (m.index >= 0) (audio ? AudioPlaylists.setTrack : MediaPlaylists.setItem)(m.index, k, v) }
     function clock(s) { s = Math.max(0, s || 0); const f = Math.floor(s % 1 * 100); return Math.floor(s / 60) + ":" + ("0" + Math.floor(s % 60)).slice(-2) + "." + ("0" + f).slice(-2) }
-    function open(slidePath, slideCue) { path = slidePath; cue = slideCue; show(); raise() }
+    function open(slidePath, slideCue) { slides.set(slidePath, slideCue); show(); raise() }
     // list: the cues to inspect, the first one shown; with one alone the drop-down has the whole playlist
     function openBin(which, list) {
         if (!list.length) return
-        path = ""; bin = which
+        slides.set("", -1); bin = which
         picked = list.length > 1 ? list.map(idOf) : []
         item = idOf(list[0])
         if (which === "audio" && (tab === 2 || tab === 3)) tab = 0   // no pictures there

@@ -6,22 +6,14 @@ import OpenPresenter
 // Actions attached to one slide (SPEC §4.17) and its Go To Next timer (§3.1.4).
 ShowControlsWindow {
     id: win
-    property string path
-    property int cue: -1
-    property var cues: [cue]     // the selection it was opened for: they get the same edits
-    property var ids: []         // of these slides: they keep them when others are added or deleted
-    property int rev: 0
-    function follow() {
-        const all = DocStore.cueIds(path), own = cue >= 0 ? ids[cues.indexOf(cue)] : "", now = ids.filter(id => all.indexOf(id) >= 0)
-        if (!now.length) { cues = []; cue = -1; close(); return }   // a field that is left by closing has no slide to write to
-        ids = now
-        const to = now.map(id => all.indexOf(id)), at = now.indexOf(own) >= 0 ? all.indexOf(own) : to[0]
-        if (at !== cue || to.join() !== cues.join()) { cues = to; cue = at }
-    }
+    readonly property SlideRefs slides: SlideRefs { onGone: win.close() }
+    readonly property string path: slides.path
+    readonly property int cue: slides.cue
+    readonly property var cues: slides.cues     // the selection it was opened for: they get the same edits
+    readonly property int rev: slides.rev
     readonly property var next: { if (rev < 0) return ({}); return cue >= 0 ? Actions.goToNext(path, cue) : ({}) }
     function open(path, cue, cues, at) {
-        win.path = path; win.cue = cue; win.cues = cues || [cue]
-        const all = DocStore.cueIds(path); win.ids = win.cues.map(c => all[c])
+        slides.set(path, cue, cues)
         editor.current = at === undefined ? 0 : at
         show(); raise()
     }
@@ -52,7 +44,6 @@ ShowControlsWindow {
     visible: false
     width: 760; height: 440
     title: qsTr("Slide Actions") + " — " + (cues.length > 1 ? qsTr("%1 slides").arg(cues.length) : cue + 1)
-    Connections { target: DocStore; function onDocumentChanged(p) { if (p === win.path && win.visible) { win.follow(); win.rev++ } } }
 
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 10

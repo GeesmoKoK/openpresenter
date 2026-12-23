@@ -10,15 +10,16 @@ import OpenPresenter
 ScreensToolWindow {
     id: win
     width: 720; height: 480
-    title: which === "custom" ? qsTr("Cue Transition") : which === "props" ? qsTr("Props Transition") : which === "messages" ? qsTr("Messages Transition") : which === "bible" ? qsTr("Bible Transition") : which === "cue" && cues.length > 1 ? qsTr("Transitions — %1 slides").arg(cues.length) : qsTr("Transitions")
+    title: which === "custom" ? qsTr("Cue Transition") : which === "props" ? qsTr("Props Transition") : which === "messages" ? qsTr("Messages Transition") : which === "bible" ? qsTr("Bible Transition") : which === "cue" && cues.length > 1 ? qsTr("Transitions — %1 slides").arg(cues.length) : which === "cue" && cue >= 0 ? qsTr("Transitions — Slide %1").arg(cue + 1) : qsTr("Transitions")
     readonly property var owner: which === "props" ? Props : which === "messages" ? Messages : which === "bible" ? Bibles : null
     property string which: "slide"
-    property string path
-    property var cues: []        // "cue": the slides that get it, the one it was opened on first
-    readonly property int cue: cues.length ? cues[0] : -1
+    readonly property SlideRefs slides: SlideRefs { onGone: win.close() }
+    readonly property string path: slides.path
+    readonly property var cues: slides.cues        // "cue": the slides that get it, the one it was opened on first
+    readonly property int cue: slides.cue
     property var value: ({})
     signal picked(var transition)
-    readonly property var current: { if (Transitions.revision < 0) return undefined
+    readonly property var current: { if (Transitions.revision < 0 || slides.rev < 0) return undefined
         return owner ? owner.transition : which === "custom" ? (value.type ? value : Transitions.media) : which === "media" ? Transitions.media : which === "slide" ? Transitions.slide
              : which === "presentation" ? (Transitions.presentationTransition(path).type ? Transitions.presentationTransition(path) : Transitions.slide)
              : (Transitions.slideTransition(path, cue).type ? Transitions.slideTransition(path, cue) : Transitions.forSlide(path, cue)) }

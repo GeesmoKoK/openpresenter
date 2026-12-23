@@ -9,5 +9,5 @@ Changes after 0.2.4, for the notes of the next version.
 - Color Triggers that cannot be read are reported and the old ones kept.
 - Bible: opening it puts the cursor in the passage field, so typing a reference no longer moves the slide on air. A clicker works there as well.
 - Timeline: what is recorded no longer runs twice during the recording.
-- Slide Actions stays on its slide when others are added or deleted, and closes when that slide is deleted.
+- Slide Actions, Transitions, the Media Inspector and Quick Edit stay on their slide when others are added or deleted or the presentation gets another name, and close when that slide is deleted.
 - A renamed arrangement has its new name in the playlists too.

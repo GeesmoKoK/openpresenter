@@ -7,8 +7,9 @@ import OpenPresenter
 // Closing the window saves, as one undo step.
 ShowControlsWindow {
     id: win
-    property string path
-    property int cue: -1
+    readonly property SlideRefs slides: SlideRefs { onGone: win.close() }
+    readonly property string path: slides.path
+    readonly property int cue: slides.cue
     property var texts: []
     readonly property real zoom: texts.length ? page.width / texts[0].slideW : 1
     readonly property real k: EditorOps.dpi / 72      // TextEdit px per slide unit
@@ -18,7 +19,7 @@ ShowControlsWindow {
 
     function edit(p, c) {
         save()
-        path = p; cue = c; texts = EditorOps.quickTexts(p, c)
+        slides.set(p, c); texts = EditorOps.quickTexts(p, c)
         show(); raise(); requestActivate()
         if (boxes.count) boxes.itemAt(0).focusText()
     }
@@ -29,7 +30,6 @@ ShowControlsWindow {
         texts = []
     }
     onVisibleChanged: if (!visible) save()
-    Connections { target: DocStore; function onDocumentRenamed(from, to) { if (win.path === from) win.path = to } }
     Shortcut { sequence: "Escape"; onActivated: win.close() }
 
     ColumnLayout {

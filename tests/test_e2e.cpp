@@ -2104,6 +2104,66 @@ private slots:
         QCOMPARE(DocStore::instance()->get(f)->SerializeAsString().size(), before.size());
     }
 
+    // the same for the transition and the media of a slide, through a deletion before it, a rename, and its own deletion
+    void openWindowsKeepTheirSlide()
+    {
+        app->setCurrentPlaylist({});
+        const QString src = lib("It Is Well"), f = QFileInfo(src).dir().filePath("Windows.pro");
+        QVERIFY(QFile::copy(src, f));
+        js("App.refreshLibrary()");
+        app->setSelectedPath(f);
+        useMaster(f);
+        js("grid.viewMode = 'grid'");
+        QTRY_VERIFY(tile(3));
+        const int first = cueOf(f, 0), mine = cueOf(f, 2);
+        QVERIFY(first < mine);
+        QMimeData red, blue;
+        red.setUrls({QUrl::fromLocalFile(tmp->filePath("root/Media/red.png"))});
+        blue.setUrls({QUrl::fromLocalFile(tmp->filePath("root/Media/blue.png"))});
+        drop(tile(2), &red);
+        drop(tile(3), &blue);
+        auto media = [&](const QString &p, int c) { return MediaPlaylists::instance()->slideMedia(p, c); };
+        QTRY_COMPARE(media(f, cueOf(f, 3))["name"].toString(), QString("blue"));
+        const QString id = DocStore::instance()->cueIds(f)[mine], next = DocStore::instance()->cueIds(f)[cueOf(f, 3)];
+        auto at = [&](const QString &p, const QString &i) { return int(DocStore::instance()->cueIds(p).indexOf(i)); };
+        auto type = [&](const QString &p, const QString &i) { return Transitions::instance()->slideTransition(p, at(p, i))["type"].toString(); };
+        QVERIFY(slideMenu(mine, {"Transition…"}));
+        QTRY_VERIFY(titled(QString("Transitions — Slide %1").arg(mine + 1)));
+        QQuickWindow *t = titled(QString("Transitions — Slide %1").arg(mine + 1));
+        js(QString("Screens.windowRequested('mediaInspector:%1')").arg(mine));
+        QTRY_VERIFY(titled("Media Inspector — red"));
+        QQuickWindow *m = titled("Media Inspector — red");
+        QVERIFY(QTest::qWaitForWindowExposed(t) && QTest::qWaitForWindowExposed(m));
+
+        js(QString("grid.slideOp(() => { SlideOps.deleteSlide('%1', %2) })").arg(f).arg(first));
+        QTRY_COMPARE(t->title(), QString("Transitions — Slide %1").arg(mine));
+        QCOMPARE(m->title(), QString("Media Inspector — red"));
+        QTRY_VERIFY(labelled("Push", t->contentItem()));
+        QTest::qWait(100);
+        clickOn(t, labelled("Push", t->contentItem()));
+        QVERIFY(!type(f, id).isEmpty());
+        QCOMPARE(type(f, next), QString());
+        QMetaObject::invokeMethod(m, "set", Q_ARG(QVariant, "flipH"), Q_ARG(QVariant, true));
+        QVERIFY(media(f, at(f, id))["flipH"].toBool());
+        QVERIFY(!media(f, at(f, next))["flipH"].toBool());
+
+        QVERIFY(app->renamePresentation(f, "Windows two"));
+        const QString g = lib("Windows two");
+        const QString push = type(g, id);
+        clickOn(t, labelled("Dissolve", t->contentItem()));
+        QVERIFY(type(g, id) != push);
+        QMetaObject::invokeMethod(m, "set", Q_ARG(QVariant, "flipH"), Q_ARG(QVariant, false));
+        QVERIFY(!media(g, at(g, id))["flipH"].toBool());
+
+        js(QString("SlideOps.deleteSlide('%1', %2)").arg(g).arg(at(g, id)));
+        QTRY_VERIFY(!t->isVisible() && !m->isVisible());
+        QCOMPARE(type(g, next), QString());
+        select("It Is Well");
+        QVERIFY(app->deletePresentation(g));
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
     // the playlist row shows the name an arrangement has now
     void renamedArrangementIsRenamedInThePlaylist()
     {
@@ -3609,8 +3669,9 @@ private slots:
         // a slide outside the selection is on its own
         js("grid.select([1, 2, 3], 2)");
         QVERIFY(slideMenu(outside, {"Transition…"}));
-        QTRY_VERIFY(titled("Transitions"));
-        titled("Transitions")->close();
+        const QString single = QString("Transitions — Slide %1").arg(outside + 1);
+        QTRY_VERIFY(titled(single));
+        titled(single)->close();
         // Duplicate
         js(QString("SlideOps.setHotKey('%1', %2, 'Q')").arg(f).arg(two));
         const int copy = js(QString("SlideOps.duplicateSlide('%1', %2)").arg(f).arg(two)).toInt();

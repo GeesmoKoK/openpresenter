@@ -22,7 +22,7 @@ Item {
             w = c.createObject(root)
             windows[key] = w
         }
-        if (key === "transitions" && parts.length > 1) { w.path = App.selectedPath; w.which = parts[1]; w.cues = parts.length > 2 ? parts[2].split(",").map(Number) : [] }
+        if (key === "transitions" && parts.length > 1) { const cues = parts.length > 2 ? parts[2].split(",").map(Number) : []; w.which = parts[1]; w.slides.set(App.selectedPath, cues.length ? cues[0] : -1, cues) }
         w.show(); w.raise(); w.requestActivate()
     }
     Connections { target: Screens; function onWindowRequested(name) { root.open(name) } }
