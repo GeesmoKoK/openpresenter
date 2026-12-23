@@ -24,6 +24,15 @@ QSizeF slideSize(const Slide &s)
     return {1920, 1080};
 }
 
+QRectF slideRect(const Slide &s, const QRectF &room)
+{
+    const QSizeF size = slideSize(s);
+    if (room.isEmpty() || std::abs(size.width() * room.height() / (size.height() * room.width()) - 1) < 0.01) return room;   // no dark line from rounding
+    QRectF r(QPointF(), size.scaled(room.size(), Qt::KeepAspectRatio));
+    r.moveCenter(room.center());
+    return r;
+}
+
 static QRectF rectOf(const Graphics::Rect &r)
 {
     return {r.origin().x(), r.origin().y(), r.size().width(), r.size().height()};

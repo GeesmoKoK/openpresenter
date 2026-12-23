@@ -78,6 +78,28 @@ private slots:
         QCOMPARE(slide().elements_size(), n);
     }
 
+    void slideSizeTakesTheObjectsAlong()
+    {
+        const QRectF was(slide().elements(0).element().bounds().origin().x(), slide().elements(0).element().bounds().origin().y(),
+                         slide().elements(0).element().bounds().size().width(), slide().elements(0).element().bounds().size().height());
+        ops->setSelection({0});
+        const double pt = ops->props().value("font.size").toDouble();
+        QVERIFY(pt > 20);
+        ops->setProp("pres.size", QSizeF(960, 1080));
+        const auto &b = slide().elements(0).element().bounds();
+        QCOMPARE(b.origin().x(), was.x() / 2);
+        QCOMPARE(b.size().width(), was.width() / 2);
+        QCOMPARE(b.size().height(), was.height());
+        QVERIFY(std::abs(ops->props().value("font.size").toDouble() - pt / 2) <= 0.5);
+        ops->undo();
+        QCOMPARE(slide().elements(0).element().bounds().size().width(), was.width());
+        // and a slide of another shape is not stretched
+        rv::data::Slide s;
+        s.mutable_size()->set_width(1024); s.mutable_size()->set_height(768);
+        QCOMPARE(render::slideRect(s, QRectF(0, 0, 1600, 900)), QRectF(200, 0, 1200, 900));
+        QCOMPARE(render::slideRect(slide(), QRectF(0, 0, 1599, 900)), QRectF(0, 0, 1599, 900));
+    }
+
     void insertArrangeDeleteAndPaste()
     {
         const int n = slide().elements_size();

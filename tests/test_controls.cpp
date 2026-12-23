@@ -10,6 +10,7 @@
 #include "messages.h"
 #include "props.h"
 #include "renderer.h"
+#include "rtf.h"
 #include "schedule.h"
 #include "midi.h"
 #include "platform.h"
@@ -190,6 +191,21 @@ private slots:
         m.set_message_text("{Number}");
         msgtext::syncTokens(m, {});
         QCOMPARE(m.tokens_size(), 1);
+    }
+
+    void messageThemeWithTwoBoxes()
+    {
+        rv::data::Slide theme;
+        for (const char *n : {"Title", "Text", "Label"}) {
+            auto e = pro::defaultTextElement(n == QByteArray("Label") ? "Notice" : n);
+            e.set_name(n);
+            *theme.add_elements()->mutable_element() = e;
+        }
+        const auto s = msgtext::buildSlide("Hello", &theme);
+        auto text = [&](int i) { return rtf::toPlainText(QByteArray::fromStdString(s.elements(i).element().text().rtf_data())); };
+        QCOMPARE(text(0), QString("Hello"));
+        QCOMPARE(text(1).trimmed(), QString());      // the placeholder
+        QCOMPARE(text(2), QString("Notice"));        // words of the theme itself
     }
 
     void messageSlideRenders()

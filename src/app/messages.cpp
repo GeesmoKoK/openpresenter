@@ -72,11 +72,14 @@ rv::data::Slide buildSlide(const QString &text, const rv::data::Slide *theme)
 {
     if (theme) {
         rv::data::Slide s = *theme;
+        bool placed = false;
         for (auto &e : *s.mutable_elements())
             if (e.element().has_text()) {
                 auto *t = e.mutable_element()->mutable_text();
-                t->set_rtf_data(rtf::replaceText(QByteArray::fromStdString(t->rtf_data()), text).toStdString());
-                break;
+                const QByteArray words = QByteArray::fromStdString(t->rtf_data());
+                if (!placed) t->set_rtf_data(rtf::replaceText(words, text).toStdString());
+                else if (rtf::toPlainText(words).trimmed() == QString::fromStdString(e.element().name())) t->set_rtf_data(rtf::replaceText(words, {}).toStdString());   // "Text": still to be filled in
+                placed = true;
             }
         return s;
     }

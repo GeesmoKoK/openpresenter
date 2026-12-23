@@ -140,12 +140,12 @@ SlideView::~SlideView() { SlideMedia::instance()->use(this, nullptr); }
 
 void SlideView::paint(QPainter *p)
 {
-    const QRectF r(0, 0, width(), height());
-    if (!m_transparent) p->fillRect(r, Qt::black);
+    if (!m_transparent) p->fillRect(QRectF(0, 0, width(), height()), Qt::black);
     auto *store = DocStore::instance();
     auto *doc = store->get(m_path);
     auto *s = store->slide(m_path, m_cue);
     if (!s) return;
+    const QRectF r = render::slideRect(s->base_slide(), QRectF(0, 0, width(), height()));
     if (doc && m_showBackground && !m_textOnly) render::paintBackground(p, r, doc->background());
     render::Context ctx = store->renderContext(m_path);
     ctx.textOnly = m_textOnly;

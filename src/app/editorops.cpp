@@ -255,7 +255,7 @@ void setCondition(const Slide &s, const QVariantMap &m, Cond *c)
     }
 }
 
-const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "bold", "italic", "underline", "strike", "caps", "superscript", "color",
+const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "font.scale", "bold", "italic", "underline", "strike", "caps", "superscript", "color",
                                "highlight", "kerning", "kerning.delta", "tstroke.enable", "tstroke.width", "tstroke.color",
                                "ul.style", "ul.pattern", "ul.byWord", "ul.color", "st.style", "st.pattern", "st.byWord", "st.color"};
 const QStringList kBlockKeys = {"align", "lineMult", "lineSpacing", "minLine", "maxLine", "spaceBefore", "spaceAfter", "firstIndent", "headIndent", "tailIndent"};
@@ -271,6 +271,7 @@ bool EditorOps::applyTextFormat(QTextDocument *d, int s, int e, const QString &k
             const QString ps = f.property(rtf::PsFontName).toString();
             if (key == "font.family") f.setFontFamilies(QStringList{v.toString()});
             else if (key == "font.size") f.setFontPointSize(std::max(1.0, v.toDouble()));
+            else if (key == "font.scale") { if (f.fontPointSize() > 0) f.setFontPointSize(std::max(1.0, f.fontPointSize() * v.toDouble())); if (f.fontLetterSpacing() != 0) f.setFontLetterSpacing(f.fontLetterSpacing() * v.toDouble()); }
             else if (key == "font.grow") f.setFontPointSize(std::max(1.0, f.fontPointSize() + v.toDouble()));
             else if (key == "bold") {
                 f.setFontWeight(v.toBool() ? QFont::Bold : QFont::Normal);
@@ -1225,6 +1226,31 @@ void EditorOps::setSlideProp(const QString &k, const QVariant &v)
     else if (k.startsWith("trans.")) setTransition(ps->mutable_transition(), k.mid(6), v);
 }
 
+// An object on a slide that gets another size: the same place, and nothing in it is distorted.
+// ponytail: spaces between lines and paragraphs that are set in points stay as they are
+static void resize(GE &e, double sx, double sy)
+{
+    const double k = std::min(sx, sy);
+    if (sx == 1 && sy == 1) return;
+    const QRectF was = rectOf(e);
+    QRectF r(QPointF(), e.aspect_ratio_locked() ? was.size() * k : QSizeF(was.width() * sx, was.height() * sy));
+    r.moveCenter(QPointF(was.center().x() * sx, was.center().y() * sy));
+    setRect(&e, r);
+    if (e.has_stroke()) e.mutable_stroke()->set_width(e.stroke().width() * k);
+    if (e.has_shadow()) { e.mutable_shadow()->set_offset(e.shadow().offset() * k); e.mutable_shadow()->set_radius(e.shadow().radius() * k); }
+    if (e.has_feather()) e.mutable_feather()->set_radius(e.feather().radius() * k);
+    if (!e.has_text()) return;
+    if (e.text().has_margins()) {
+        auto *m = e.mutable_text()->mutable_margins();
+        m->set_left(m->left() * k); m->set_right(m->right() * k); m->set_top(m->top() * k); m->set_bottom(m->bottom() * k);
+    }
+    auto *t = e.mutable_text();
+    QTextDocument d;
+    rtf::load(*t, &d);
+    if (!d.isEmpty()) { EditorOps::applyTextFormat(&d, 0, d.characterCount(), "font.scale", k); rtf::store(&d, t); }
+    if (t->attributes().has_font()) t->mutable_attributes()->mutable_font()->set_size(t->attributes().font().size() * k);
+}
+
 void EditorOps::setPresProp(const QString &k, const QVariant &v)
 {
     auto *d = doc();
@@ -1269,8 +1295,11 @@ void EditorOps::setPresProp(const QString &k, const QVariant &v)
     else if (k.startsWith("trans.")) setTransition(d->mutable_transition(), k.mid(6), v);
     else if (k == "size") {
         const QSizeF sz = v.toSizeF();
+        if (!(sz.width() >= 1 && sz.height() >= 1)) return;
         for (auto &c : *d->mutable_cues())
             if (auto *ps = pro::mutableSlideOf(&c)) {
+                const QSizeF was = render::slideSize(ps->base_slide());
+                for (auto &e : *ps->mutable_base_slide()->mutable_elements()) resize(*e.mutable_element(), sz.width() / was.width(), sz.height() / was.height());
                 ps->mutable_base_slide()->mutable_size()->set_width(sz.width());
                 ps->mutable_base_slide()->mutable_size()->set_height(sz.height());
             }
