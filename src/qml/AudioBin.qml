@@ -9,7 +9,12 @@ import OpenPresenter
 Item {
     id: root
     property bool outlineOpen: width > 300
-    function addItem() { AudioPlaylists.createPlaylist(qsTr("Audio Playlist %1").arg(AudioPlaylists.playlists.length + 1)) }
+    function addItem() {
+        const name = qsTr("Audio Playlist %1").arg(AudioPlaylists.playlists.length + 1)
+        renameDialog.target = AudioPlaylists.createPlaylist(name)
+        renameField.text = name
+        renameDialog.open()
+    }
     function fmt(ms) { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
     function total(ms) { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600); return h ? h + ":" + ("0" + Math.floor(s / 60) % 60).slice(-2) + ":" + ("0" + s % 60).slice(-2) : fmt(ms) }
 
@@ -206,7 +211,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        ShowControlsField { id: renameField; objectName: "renameField"; width: 220; selectByMouse: true; onAccepted: renameDialog.accept() }
+        ShowControlsField { id: renameField; objectName: "renameField"; implicitWidth: 220; selectByMouse: true; onAccepted: renameDialog.accept() }
         onOpened: { renameField.selectAll(); renameField.forceActiveFocus() }
         onAccepted: target.startsWith("track:") ? AudioPlaylists.renameTrack(Number(target.slice(6)), renameField.text) : AudioPlaylists.renamePlaylist(target, renameField.text)
     }

@@ -131,14 +131,16 @@ Rectangle {
 
     Menu {
         id: arrMenu
+        objectName: "arrangementMenu"
         MenuItem { text: qsTr("New Arrangement…"); enabled: !!root.path; onTriggered: { nameDlg.mode = "new"; nameField.text = qsTr("New Arrangement"); nameDlg.open() } }
         MenuSeparator {}
         MenuItem { text: qsTr("Master"); checkable: true; checked: root.arrangement === ""; onTriggered: root.choose("") }
-        Repeater {
+        MenuRows {
+            menu: arrMenu; before: arrEnd
             model: root.slides ? root.slides.arrangements : []
             MenuItem { text: modelData.name; checkable: true; checked: root.arrangement === modelData.uuid; onTriggered: root.choose(modelData.uuid) }
         }
-        MenuSeparator {}
+        MenuSeparator { id: arrEnd }
         MenuItem { text: qsTr("Arrangement Manager…"); enabled: !!root.path; onTriggered: manager.open() }
     }
     Menu {

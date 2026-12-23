@@ -69,6 +69,7 @@ Rectangle {
     // always a name first: typed with no field to take it, its spaces would step the show
     function askNew(what, folder = "") {
         if (what === "presentation") newPresDialog.open()
+        else if (what === "header") root.rename(qsTr("New Header"), qsTr("Header"), t => App.addHeader(t, "#5164E1", App.selectedItem >= 0 ? App.selectedItem + 1 : -1))
         else if (what === "library") root.rename(qsTr("New Library"), "", t => { const n = App.createLibrary(t); if (n) { App.currentLibrary = n; root.selection = "library:" + n } })
         else if (what === "folder") root.rename(qsTr("New Playlist Folder"), qsTr("New Folder"), t => App.createPlaylist(t, true, folder))
         else root.rename(qsTr("New Playlist"), qsTr("Untitled Playlist"), t => root.selectPlaylist(App.createPlaylist(t, false, folder)))
@@ -482,7 +483,7 @@ Rectangle {
     }
     Menu {
         id: playlistPlus
-        MenuItem { text: qsTr("New Header"); onTriggered: App.addHeader(qsTr("Header"), "#5164E1", App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }
+        MenuItem { text: qsTr("New Header"); onTriggered: root.askNew("header") }
         MenuItem { text: qsTr("New Placeholder"); onTriggered: App.addPlaceholder(qsTr("Placeholder"), App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }
         MenuItem { text: qsTr("Add Presentation…"); onTriggered: porter.importFiles(true) }
         MenuItem { text: qsTr("Add Media…"); onTriggered: porter.addMedia() }

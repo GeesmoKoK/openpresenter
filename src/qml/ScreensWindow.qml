@@ -26,11 +26,12 @@ ScreensToolWindow {
     Menu {
         id: addMenu
         property string type: "audience"
-        Repeater {
+        MenuRows {
+            menu: addMenu; before: addEnd
             model: win.displays
             MenuItem { text: modelData.name + "  (" + modelData.width + "×" + modelData.height + ")" + (modelData.primary ? qsTr(" – main") : ""); onTriggered: win.sel = Screens.addScreen(addMenu.type, "single", modelData.name) }
         }
-        MenuItem { text: qsTr("NDI (requires NDI runtime)"); enabled: false }
+        MenuItem { id: addEnd; text: qsTr("NDI (requires NDI runtime)"); enabled: false }
         MenuSeparator {}
         MenuItem { text: qsTr("New Placeholder"); onTriggered: win.sel = Screens.addScreen(addMenu.type, "single") }
         MenuItem { text: qsTr("Mirrored…"); onTriggered: win.sel = Screens.addScreen(addMenu.type, "mirror") }

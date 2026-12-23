@@ -28,3 +28,5 @@ Changes after 0.2.4, for the notes of the next version.
 - Very large PNG pictures are shown.
 - "Other Group" and "Text Token" can be filled in and accepted with the keyboard, and Return closes boxes that only have OK.
 - New Presentation, New Library, New Playlist and New Playlist Folder always ask for the name first. Before, a name typed after Ctrl+N stepped the live show.
+- New timers, messages, audio playlists and headers let you type their name at once; before, the typed spaces stepped the live show.
+- Menus with lists (groups, labels, arrangements, screens) keep their order when something is added.

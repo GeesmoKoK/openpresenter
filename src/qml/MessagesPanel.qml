@@ -19,7 +19,7 @@ Item {
         selectedUuid = m.uuid
         if (left && m.active) Messages.hide(m.uuid) // click an active message clears it
     }
-    function addItem() { leaveField(); selectedUuid = Messages.add(); editing = true }
+    function addItem() { leaveField(); selectedUuid = Messages.add(); editing = true; Qt.callLater(() => { title.forceActiveFocus(); title.selectAll() }) }
 
     component Label2: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny }
 

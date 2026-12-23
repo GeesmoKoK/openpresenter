@@ -33,14 +33,14 @@ ColumnLayout {
             Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: root.cur.name || qsTr("No Screen"); color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
             Icon { Layout.rightMargin: 4; name: "chevron"; size: 12; color: Theme.textDim }
         }
-        onClicked: menu.popup(0, height)
+        onClicked: screenMenu.popup(0, height)
         Menu {
-            id: menu
+            id: screenMenu
             MenuItem { text: qsTr("Audience"); enabled: false }
-            Repeater { model: root.audience; MenuItem { text: "   " + modelData.name; checkable: true; checked: modelData.uuid === root.screenUuid; onTriggered: root.screenUuid = modelData.uuid } }
-            MenuItem { text: qsTr("Stage"); enabled: false }
-            Repeater { model: root.stages; MenuItem { text: "   " + modelData.name; checkable: true; checked: modelData.uuid === root.screenUuid; onTriggered: root.screenUuid = modelData.uuid } }
-            MenuSeparator {}
+            MenuRows { menu: screenMenu; before: stageHead; model: root.audience; MenuItem { text: "   " + modelData.name; checkable: true; checked: modelData.uuid === root.screenUuid; onTriggered: root.screenUuid = modelData.uuid } }
+            MenuItem { id: stageHead; text: qsTr("Stage"); enabled: false }
+            MenuRows { menu: screenMenu; before: screensEnd; model: root.stages; MenuItem { text: "   " + modelData.name; checkable: true; checked: modelData.uuid === root.screenUuid; onTriggered: root.screenUuid = modelData.uuid } }
+            MenuSeparator { id: screensEnd }
             Menu {
                 title: qsTr("New Windowed Output")
                 Repeater { model: root.audience.concat(root.stages); MenuItem { text: modelData.name; onTriggered: Screens.toggleWindowedOutput(modelData.uuid) } }

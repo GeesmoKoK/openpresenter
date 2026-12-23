@@ -2397,6 +2397,60 @@ private slots:
         app->setCurrentPlaylist({});
     }
 
+    // "+" of the panels gives the keyboard to the name of what was made
+    void plusPutsTheCursorInTheName()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(1));
+        const int row = app->liveRow();
+        for (const char *kind : {"timers", "messages", "audio"}) {
+            click(item(QByteArray("showTab_") + kind));
+            click(item("showControlsAdd"));
+            QTRY_VERIFY2(win->activeFocusItem() && win->activeFocusItem()->property("selectedText").toString().size(), kind);
+            for (const char *t = "go on now"; *t; ++t) QTest::keyClick(win, *t);
+            key(Qt::Key_Return);
+            QVERIFY2(app->liveRow() == row, kind);
+            auto named = [&] {
+                const QVariantList l = kind == QByteArray("timers") ? js("Timers.list").toList() : js(kind == QByteArray("audio") ? "AudioPlaylists.playlists" : "Messages.list").toList();
+                for (const auto &v : l) { const auto m = v.toMap(); if (m["name"].toString() == "go on now" || m["title"].toString() == "go on now") return m["uuid"].toString(); }
+                return QString();
+            };
+            QTRY_VERIFY2(!named().isEmpty(), kind);
+            js(QString(kind == QByteArray("timers") ? "Timers.remove('%1')" : kind == QByteArray("audio") ? "AudioPlaylists.deletePlaylist('%1')" : "Messages.remove('%1')").arg(named()));
+            QTRY_VERIFY2(named().isEmpty(), kind);
+        }
+    }
+
+    // rows made after the menu itself stay above the fixed ones
+    void menusKeepTheirOrder()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        const QString f = lib("It Is Well");
+        auto texts = [&](const char *menu) {
+            QStringList l;
+            QObject *m = win->findChild<QObject *>(menu);
+            for (int i = 0; m && i < m->property("count").toInt(); ++i) {
+                QQuickItem *it = nullptr;
+                QMetaObject::invokeMethod(m, "itemAt", Q_RETURN_ARG(QQuickItem *, it), Q_ARG(int, i));
+                if (it && it->property("text").isValid()) l << it->property("text").toString();
+            }
+            return l;
+        };
+        const QVariantList groups = Prefs::instance()->groups();
+        const QStringList before = texts("slideGroupMenu");
+        QVERIFY(before.size() > 2);
+        QCOMPARE(before.last(), QString("Other…"));
+        js("grid.slideOp(() => { grid.assignOtherGroup(" + QString::number(cueOf(f, 1)) + ", 'Vamp') })");
+        QTRY_VERIFY(texts("slideGroupMenu").contains("Vamp"));
+        QCOMPARE(texts("slideGroupMenu").last(), QString("Other…"));
+        QCOMPARE(texts("slideGroupMenu").first(), before.first());
+        js("EditorOps.undo('" + f + "')");
+        Prefs::instance()->setProperty("groups", groups);
+        QTRY_COMPARE(texts("slideGroupMenu"), before);
+    }
+
     // the keys of an open question are not for the show behind it; the clears stay for an emergency
     void aQuestionStopsTheShowKeys()
     {

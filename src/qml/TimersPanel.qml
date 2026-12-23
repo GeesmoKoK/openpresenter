@@ -6,7 +6,14 @@ import OpenPresenter
 // Show Controls ▸ Timers (SPEC §4.9): clock row + one row per timer.
 Item {
     id: root
-    function addItem() { Timers.add() }
+    function addItem() {   // its name comes first
+        Timers.add()
+        Qt.callLater(() => {
+            list.positionViewAtEnd()
+            const r = list.itemAtIndex(list.count - 1)
+            if (r) { r.nameField.forceActiveFocus(); r.nameField.selectAll() }
+        })
+    }
     property var collapsed: ({})   // by uuid: delegates are rebuilt whenever the list changes
     readonly property var typeNames: ({ countdown: qsTr("Countdown"), countdownToTime: qsTr("Countdown to Time"), elapsed: qsTr("Elapsed Time") })
 
@@ -44,6 +51,7 @@ Item {
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 id: row
+                property alias nameField: timerName
                 required property var modelData
                 required property int index
                 readonly property bool expanded: !root.collapsed[modelData.uuid]
@@ -72,7 +80,7 @@ Item {
                                 }
                             }
                         }
-                        ShowControlsField { objectName: "timerName"; Layout.fillWidth: true; Layout.minimumWidth: 40; Layout.preferredWidth: 80; text: row.modelData.name; onEditingFinished: Timers.rename(row.modelData.uuid, text) }
+                        ShowControlsField { id: timerName; objectName: "timerName"; Layout.fillWidth: true; Layout.minimumWidth: 40; Layout.preferredWidth: 80; text: row.modelData.name; onEditingFinished: Timers.rename(row.modelData.uuid, text) }
                         ShowControlsButton { iconName: "back15"; implicitWidth: 22; implicitHeight: 20; ToolTip.text: qsTr("Reset"); onClicked: Timers.reset(row.modelData.uuid) }
                         Text {
                             objectName: "timerReadout"

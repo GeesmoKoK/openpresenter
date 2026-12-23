@@ -263,12 +263,14 @@ Rectangle {
         objectName: "reflowMenu"
         onClosed: Qt.callLater(root.refocus)
         Menu {
+            id: groupMenu
             title: qsTr("Group")
-            Repeater {
+            MenuRows {
+                menu: groupMenu; before: groupEnd
                 model: root.groupChoices
                 MenuItem { required property var modelData; text: modelData.name.replace(/&/g, "&&"); swatch: modelData.color; onTriggered: root.assignGroup(modelData) }
             }
-            MenuSeparator {}
+            MenuSeparator { id: groupEnd }
             MenuItem { text: qsTr("Other…"); onTriggered: newGroup.open() }
         }
         Menu {

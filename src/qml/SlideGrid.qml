@@ -246,9 +246,12 @@ Rectangle {
         MenuItem { text: qsTr("Delete"); onTriggered: root.command("delete") }
         MenuSeparator {}
         Menu {
+            id: groupMenu
+            objectName: "slideGroupMenu"
             title: qsTr("Group")
             // Settings ▸ Groups first, then this file's own groups, then Other… (SPEC §1.5)
-            Repeater {
+            MenuRows {
+                menu: groupMenu; before: groupEnd
                 model: root.groupChoices
                 MenuItem {
                     text: modelData.name.replace(/&/g, "&&")
@@ -256,14 +259,15 @@ Rectangle {
                     onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.assignGroup(root.path, c, modelData)) })
                 }
             }
-            MenuSeparator {}
+            MenuSeparator { id: groupEnd }
             MenuItem { text: qsTr("Other…"); onTriggered: newGroup.open() }
         }
         Menu {
+            id: labelMenu
             title: qsTr("Label")
             MenuItem { text: qsTr("None"); onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setLabel(root.path, c, "", "transparent")) }) }
-            Repeater { model: Prefs.labels; MenuItem { text: modelData.name.replace(/&/g, "&&"); swatch: modelData.color; onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setLabel(root.path, c, modelData.name, modelData.color)) }) } }
-            MenuSeparator {}
+            MenuRows { menu: labelMenu; before: labelEnd; model: Prefs.labels; MenuItem { text: modelData.name.replace(/&/g, "&&"); swatch: modelData.color; onTriggered: root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setLabel(root.path, c, modelData.name, modelData.color)) }) } }
+            MenuSeparator { id: labelEnd }
             MenuItem { text: qsTr("Edit Labels…"); onTriggered: settingsWindow.openTab("labels") }
         }
         Menu {
