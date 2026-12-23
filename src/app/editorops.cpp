@@ -1357,7 +1357,9 @@ void EditorOps::removeSelected()
 {
     auto *s = slide();
     auto idx = selIdx();
-    if (!s || idx.isEmpty()) return;
+    if (!s) return;
+    idx.removeIf([&](int i) { return s->elements(i).element().locked(); });
+    if (idx.isEmpty()) return;
     endText(false);
     snap();
     for (int k = idx.size() - 1; k >= 0; --k) {
@@ -1470,13 +1472,15 @@ void EditorOps::align(const QString &op)
 {
     auto *s = slide();
     auto idx = selIdx();
-    if (!s || idx.isEmpty()) return;
+    if (!s) return;
+    const bool distribute = op.startsWith("dist");
+    if (distribute) idx.removeIf([&](int i) { return s->elements(i).element().locked(); });   // they neither move nor count
+    if (idx.size() < (distribute ? 3 : 1)) return;
     snap();
     QRectF box;
     if (idx.size() == 1) box = QRectF(QPointF(), render::slideSize(*s));
     else for (int i : idx) box |= rectOf(s->elements(i).element());
-    if (op == "distH" || op == "distV") {
-        if (idx.size() < 3) return;
+    if (distribute) {
         const bool h = op == "distH";
         std::sort(idx.begin(), idx.end(), [&](int a, int b) {
             QRectF ra = rectOf(s->elements(a).element()), rb = rectOf(s->elements(b).element());

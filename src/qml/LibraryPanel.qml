@@ -308,6 +308,8 @@ Rectangle {
                     clip: true
                     ScrollBar.vertical: ScrollBar {}
                     model: root.playlistMode ? App.playlistItems : root.libraryModel
+                    function follow() { if (root.playlistMode && App.selectedItem >= 0) positionViewAtIndex(App.selectedItem, ListView.Contain) }
+                    Connections { target: App; function onLiveItemChanged() { Qt.callLater(detail.follow) } }   // Next went on to another item
                     delegate: Rectangle {
                         id: drow
                         width: detail.width

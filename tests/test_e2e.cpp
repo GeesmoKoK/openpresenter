@@ -1986,6 +1986,28 @@ private slots:
         app->clearAll();
     }
 
+    // Next goes on to an item of a long playlist that is out of sight: the list shows it
+    void thePlaylistFollowsTheLiveItem()
+    {
+        const QString pl = app->createPlaylist("Long");
+        app->setCurrentPlaylist(pl);
+        for (int i = 0; i < 40; ++i) app->addToPlaylist(lib("It Is Well"));
+        QTRY_COMPARE(item("detailList")->property("count").toInt(), 40);
+        QQuickItem *list = item("detailList");
+        app->setSelectedItem(0);
+        app->next();
+        for (int guard = 0; app->liveItem() < 30 && guard < 400; ++guard) app->next();
+        QCOMPARE(app->liveItem(), 30);
+        QTRY_VERIFY(([&] {
+            QQuickItem *row = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, 30));
+            const double y = row ? row->mapToItem(list, QPointF()).y() : -1;
+            return y >= -1 && row && y + row->height() <= list->height() + 1;
+        })());
+        app->clearAll();
+        app->deletePlaylist(pl);
+    }
+
     void dropDownsDoNotCutTheText()
     {
         QQmlComponent c(qmlEngine(win));

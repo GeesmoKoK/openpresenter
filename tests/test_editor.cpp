@@ -58,6 +58,26 @@ private slots:
         QVERIFY(bytes() == before);
     }
 
+    void lockedObjectsStay()   // Select All + Delete, and distributing
+    {
+        const int n = slide().elements_size();
+        for (int i = 0; i < 4; ++i) { ops->insert("shape", 6); ops->nudge(100 * i * i, 0); }
+        auto x = [&](int i) { return slide().elements(n + i).element().bounds().origin().x(); };
+        const double x0 = x(0), x1 = x(1), x3 = x(3);
+        ops->setElementFlag(n + 1, "locked", true);
+        ops->setSelection({n, n + 1, n + 2, n + 3});
+        ops->align("distH");
+        QCOMPARE(x(1), x1);
+        QCOMPARE(x(2), (x0 + x3) / 2);
+        ops->removeSelected();
+        QCOMPARE(slide().elements_size(), n + 1);
+        QVERIFY(slide().elements(n).element().locked());
+        ops->setElementFlag(n, "locked", false);
+        ops->setSelection({n});
+        ops->removeSelected();
+        QCOMPARE(slide().elements_size(), n);
+    }
+
     void insertArrangeDeleteAndPaste()
     {
         const int n = slide().elements_size();
