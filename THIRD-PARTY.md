@@ -11,6 +11,7 @@
 | [python-propresenter](https://github.com/featherbear/python-propresenter) | MIT | Its code showed the format of ProPresenter 6 playlists; none of it is included |
 | [zlib](https://zlib.net) | zlib | Bundles |
 | [OpenSSL 3](https://www.openssl.org) | Apache-2.0 | HTTPS (Linux packages) |
+| [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk) | OFL-1.1 (`src/fonts/OFL.txt`) | Typeface of the interface |
 | libxcb, libxkbcommon | MIT | Window system (Linux packages) |
 | [ProPresenter7-Proto](https://github.com/greyshirtguy/ProPresenter7-Proto) | MIT | Schemas in `proto/` (`proto/LICENSE.ProPresenter7-Proto`) |
 | [Pro7ChordEditor](https://github.com/greyshirtguy/Pro7ChordEditor), [ProPresenter-Parser](https://github.com/ChrisMBarr/ProPresenter-Parser) | MIT | Sample documents in `tests/fixtures` (licences there) |

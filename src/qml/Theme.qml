@@ -31,7 +31,7 @@ QtObject {
     readonly property color iconIdle: "#6D6D6B"
     readonly property color iconActive: "#EFEFEE"
 
-    readonly property string font: Application.font.family   // set in main.cpp
+    readonly property string font: Application.font.family   // Hanken Grotesk, see Prefs::useInterfaceFont
     readonly property int body: 12
     readonly property int small: 11
     readonly property int tiny: 10

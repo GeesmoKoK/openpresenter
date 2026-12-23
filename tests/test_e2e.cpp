@@ -4137,6 +4137,7 @@ int main(int argc, char **argv)
     app.setApplicationName("OpenPresenter");
     app.setProperty("noDisplayOutputs", true);
     QQuickStyle::setStyle("Basic");
+    Prefs::useInterfaceFont();
     TestE2E t;
     return QTest::qExec(&t, argc, argv);
 }

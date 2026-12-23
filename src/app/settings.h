@@ -43,6 +43,7 @@ public:
     }
     // first start after the rename: copy (never move) the settings and config/data folders of the old name
     static bool migrateSettings(const QString &oldOrg = QStringLiteral("Ambon"), const QString &oldApp = QStringLiteral("Ambon"));
+    static void useInterfaceFont();   // the typeface of the interface; slides name their own
     static QString copyrightTemplate() { return QStringLiteral("“{title}” {artist} © {year} {publisher}  CCLI #{license}"); }
     QString version() const { return QStringLiteral(OPENPRESENTER_VERSION); }
 

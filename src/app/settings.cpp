@@ -1,4 +1,6 @@
 #include "settings.h"
+#include <QFontDatabase>
+#include <QGuiApplication>
 #include <QJSValue>
 #include <QStandardPaths>
 #include "appcontroller.h"
@@ -126,6 +128,15 @@ QColor Prefs::groupColor(const QString &name) const
     for (const QVariant &v : groups())
         if (v.toMap().value("name").toString().compare(name, Qt::CaseInsensitive) == 0) return v.toMap().value("color").value<QColor>();
     return {};
+}
+
+void Prefs::useInterfaceFont()
+{
+    const QString name = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(":/qt/qml/OpenPresenter/src/fonts/HankenGrotesk-wght.ttf")).value(0);
+    if (name.isEmpty()) return;   // the system's own then
+    QFont ui = QGuiApplication::font();
+    ui.setFamily(name);
+    QGuiApplication::setFont(ui);
 }
 
 bool Prefs::migrateSettings(const QString &oldOrg, const QString &oldApp)

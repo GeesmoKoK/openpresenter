@@ -1,5 +1,4 @@
 #include <QCommandLineParser>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -35,8 +34,7 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon(":/openpresenter/icon.png"));
     Prefs::migrateSettings();   // settings of the app's former name, copied once
     QQuickStyle::setStyle("Basic");
-    for (const char *f : {"Segoe UI Variable", "Segoe UI", "Noto Sans"})   // one typeface for the whole interface; none of them (macOS): the system's own
-        if (QFontDatabase::hasFamily(f)) { QFont ui = QGuiApplication::font(); ui.setFamily(f); QGuiApplication::setFont(ui); break; }
+    Prefs::useInterfaceFont();
 
     // Automation hooks used by tests and the UI audit loop.
     QCommandLineParser cli;

@@ -75,7 +75,7 @@ file(GLOB_RECURSE QML_FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS src/q
 set_source_files_properties(src/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Everything except main() is a library, so the end-to-end tests drive the same application code and QML.
 qt_add_library(openpresenter_app STATIC ${APP_SOURCES})
-qt_add_qml_module(openpresenter_app URI OpenPresenter VERSION 1.0 QML_FILES ${QML_FILES} NO_PLUGIN OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/OpenPresenter)
+qt_add_qml_module(openpresenter_app URI OpenPresenter VERSION 1.0 QML_FILES ${QML_FILES} RESOURCES src/fonts/HankenGrotesk-wght.ttf NO_PLUGIN OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/OpenPresenter)
 qt_add_shaders(openpresenter_app "openpresenter_shaders" PREFIX "/openpresenter/shaders" BASE src/shaders FILES src/shaders/output.frag src/shaders/mediafx.frag src/shaders/transition.frag)
 find_package(ZLIB REQUIRED)
 target_include_directories(openpresenter_app PUBLIC src/app)
