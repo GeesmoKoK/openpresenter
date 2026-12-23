@@ -130,6 +130,13 @@ void parseTriggers(const QString &text, Triggers *out)
     }
 }
 
+QString clock(QString format, const QDateTime &now)
+{
+    static const QRegularExpression half("a(?!p)"), date("dd|M");   // "h:mm a", and "ap" as it is
+    format.replace(half, "AP");
+    return format.contains(date) ? QLocale().toString(now, format) : now.toString(format);
+}
+
 QString format(double seconds, const TFmt &f, bool countdown)
 {
     if (f.is_wall_clock_time()) {

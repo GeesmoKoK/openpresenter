@@ -12,6 +12,7 @@ Rectangle {
     property var opts: Object.assign({ versesPerSlide: 1, verseNumbers: true, reference: "each", translation: true, redLetters: true, secondary: [], theme: "" }, Bibles.savedOptions())
     readonly property string mainAbbreviation: (Bibles.translations[Bibles.current] || {}).abbreviation || ""
     function toggleSecondary(a) { const l = (opts.secondary || []).slice(); const i = l.indexOf(a); if (i >= 0) l.splice(i, 1); else l.push(a); setOpt("secondary", l) }
+    Connections { target: Themes; function onChanged() { root.opts = Object.assign({}, root.opts, { theme: Bibles.savedOptions().theme || "" }) } }   // it may have another name
     property var results: []
     property string missing          // what was typed and is neither a passage nor in the text
     Connections { target: Bibles; function onPreviewChanged() { root.missing = "" } }

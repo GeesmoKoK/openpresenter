@@ -7,6 +7,9 @@
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include <QVideoFrame>
+#include "messages.h"
+#include "themes.h"
+#include "timers.h"
 #include "actions.h"
 #include "appcontroller.h"
 #include "capture.h"
@@ -1397,8 +1400,32 @@ private slots:
         v.setProperty("theme", s->lookLayers(look, scr)["theme"]);
         QCOMPARE(shot().pixelColor(4, 266), QColor(Qt::red));
         QCOMPARE(DocStore::instance()->get(path)->SerializeAsString(), before);
-        QFile::remove(file);
-        DocStore::instance()->forget(file);
+        // another name: Looks, messages and the Bible go on using it
+        auto *ms = Messages::instance();
+        const QString m = ms->add("With theme");
+        ms->setTheme(m, "Low");
+        QSettings().setValue("bible/options", QVariantMap{{"theme", file + "#0"}});
+        const QString now = Themes::instance()->rename(file, "Lower"), nowFile = now;
+        QVERIFY(now != file && QFileInfo::exists(now));
+        QCOMPARE(s->lookLayers(look, scr)["theme"].toString(), now + "#0");
+        s->reload();
+        QCOMPARE(s->lookLayers(look, scr)["theme"].toString(), now + "#0");
+        QString of;
+        for (const auto &x : ms->list()) if (x.toMap()["uuid"].toString() == m) of = x.toMap()["theme"].toString();
+        QCOMPARE(of, QString("Lower"));
+        QCOMPARE(QSettings().value("bible/options").toMap()["theme"].toString(), now + "#0");
+        QSettings().remove("bible/options");
+        ms->remove(m);
+        // the clock of a stage layout
+        const QDateTime six(QDate(2026, 12, 20), QTime(18, 8));
+        QCOMPARE(timermath::clock("h:mm a", six), QString("6:08 PM"));
+        QCOMPARE(timermath::clock("h:mm AP", six), QString("6:08 PM"));
+        QCOMPARE(timermath::clock("h:mm ap", six), QString("6:08 pm"));
+        QCOMPARE(timermath::clock("HH:mm", six), QString("18:08"));
+        QCOMPARE(timermath::clock("dddd H:mm", six), QLocale().dayName(7) + " 18:08");
+
+        QFile::remove(nowFile);
+        DocStore::instance()->forget(nowFile);
         QCOMPARE(s->lookLayers(look, scr)["theme"].toString(), QString());         // gone: the slide is drawn as it is
         s->removeLook(look);
     }

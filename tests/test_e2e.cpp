@@ -3057,6 +3057,13 @@ private slots:
         QCOMPARE(binNames(), QString("s1,s3,s4,s5"));
         key(Qt::Key_Delete);
         QCOMPARE(binNames(), QString("s1,s5"));
+        key(Qt::Key_Z, Qt::ControlModifier);                 // back where they were; the slides are left alone
+        QCOMPARE(binNames(), QString("s1,s3,s4,s5"));
+        QCOMPARE(DocStore::instance()->get(f)->cues_size(), n);
+        click(cell("s3"));
+        clickWith(cell("s4"), Qt::ControlModifier);
+        key(Qt::Key_Delete);
+        QCOMPARE(binNames(), QString("s1,s5"));
         QCOMPARE(picked(), QString());
         QCOMPARE(DocStore::instance()->get(f)->cues_size(), n);
 

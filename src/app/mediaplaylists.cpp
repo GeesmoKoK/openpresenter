@@ -406,12 +406,35 @@ void MediaPlaylists::removeItems(const QList<int> &indexes)
     auto *pl = find(m_current);
     if (l.isEmpty() || pl->type() == Playlist::TYPE_SMART) return; // a smart one follows the folder
     const QString live = MediaEngine::instance()->current().value("uuid").toString();
+    Removed gone{m_current, {}};
+    for (int i : l) gone.items.append({i, pl->items().items(i)});
+    m_removed << gone;
+    if (m_removed.size() > 20) m_removed.removeFirst();
+    connect(EditorOps::instance(), &EditorOps::undoChanged, this, &MediaPlaylists::forgetRemoved, Qt::UniqueConnection);   // then Undo is for the slides
     for (auto i = l.crbegin(); i != l.crend(); ++i) {
         if (const auto *a = mediaAction(item(*i)); a && !live.isEmpty() && pro::uuid(a->uuid()) == live) m_gone = {live, m_current, *i};
         else if (m_gone.playlist == m_current && *i < m_gone.at) --m_gone.at;
         pl->mutable_items()->mutable_items()->DeleteSubrange(*i, 1);
     }
     save();
+}
+
+bool MediaPlaylists::undoRemove()
+{
+    while (!m_removed.isEmpty()) {
+        const Removed gone = m_removed.takeLast();
+        auto *pl = find(gone.playlist);
+        if (!pl) continue;
+        auto *items = pl->mutable_items()->mutable_items();
+        for (const auto &[at, it] : gone.items) {   // the lowest place first: each lands where it was
+            *items->Add() = it;
+            for (int k = items->size() - 1; k > at; --k) items->SwapElements(k, k - 1);
+        }
+        m_current = gone.playlist;
+        save();
+        return true;
+    }
+    return false;
 }
 
 void MediaPlaylists::moveItems(const QList<int> &indexes, int to)

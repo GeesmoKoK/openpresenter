@@ -378,7 +378,7 @@ QVariantList StageLayouts::elements(const QString &layoutUuid) const
         }
         for (const auto &dl : se.data_links()) {
             if (dl.has_stage_message()) { m["flash"] = dl.stage_message().should_flash(); m["flashColor"] = pro::color(dl.stage_message().flash_color()); }
-            if (dl.has_timer_text()) { m["timer"] = QString::fromStdString(dl.timer_text().timer_name()); m["triggers"] = timermath::triggersText(dl.timer_text().color_triggers()); }
+            if (dl.has_timer_text()) { const auto *t = Timers::instance()->find(pro::uuid(dl.timer_text().timer_uuid())); m["timer"] = QString::fromStdString(t ? t->name() : dl.timer_text().timer_name()); m["triggers"] = timermath::triggersText(dl.timer_text().color_triggers()); }
             if (dl.has_video_countdown()) m["triggers"] = timermath::triggersText(dl.video_countdown().color_triggers());
             if (dl.has_audio_countdown()) m["triggers"] = timermath::triggersText(dl.audio_countdown().color_triggers());
             if (dl.has_clock_text()) m["format"] = QString::fromStdString(dl.clock_text().clock_format_string());
@@ -786,7 +786,7 @@ void StageLayouts::resolve(Slide *s, bool flash, bool sample, QVector<Extra> *ex
         else if (kind == "currentSlide" || kind == "nextSlide") { if (extras) extras->prepend({i, rect(e->bounds()), kind, kind == "nextSlide" ? li.next : li.cue}); replace = false; }
         else if (kind == "clock") {
             const QString f = QString::fromStdString(dl->clock_text().clock_format_string());
-            text = f.isEmpty() ? Timers::instance()->clockText() : QTime::currentTime().toString(QString(f).replace("a", "AP"));
+            text = f.isEmpty() ? Timers::instance()->clockText() : timermath::clock(f, QDateTime::currentDateTime());
         }
         else if (kind == "timer") text = timerText(dl->timer_text(), &color);
         else if (kind == "stageMessage") {

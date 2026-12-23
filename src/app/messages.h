@@ -62,6 +62,7 @@ public:
     Q_INVOKABLE void setClearType(const QString &uuid, int type);   // 0 manual, 1 after time, 2 after timers
     Q_INVOKABLE void setTimeToRemove(const QString &uuid, double seconds);
     Q_INVOKABLE void setVisibleOnNetwork(const QString &uuid, bool on);
+    void themeRenamed(const QString &was, const QString &now);
     Q_INVOKABLE void setTheme(const QString &uuid, const QString &theme, int slideIndex = 0);
     Q_INVOKABLE QStringList tokenSuggestions() const;            // timer names + Clock
     Q_INVOKABLE QString preview(const QString &uuid) const;

@@ -66,6 +66,7 @@ Rectangle {
         if (c === "selectAll") { picked = shown.map(i => i.id); if (picked.indexOf(anchor) < 0) anchor = picked[0] || "" }
         else if (c === "deselect") picked = []
         else if (c === "delete") MediaPlaylists.removeItems(l)
+        else if (c === "undo") return MediaPlaylists.undoRemove()
         else if (c === "duplicate") MediaPlaylists.duplicateItems(l)
         else return c === "cut" || c === "copy" || c === "paste"   // nothing here, but not the slides either
         return true

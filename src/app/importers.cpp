@@ -1560,8 +1560,11 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
         else if (ext == "txt" || ext == "text" || ext == "lyrics") { 
             QStringList groups;
             for (const QVariant &g : Prefs::instance()->groups()) groups << g.toMap()["name"].toString();
-            p = imp::fromSongText(base, imp::decodeText(data), groups, prefColor);
-            path = finishImport(p, base); }
+            const QString text = imp::decodeText(data);
+            // nothing in it, or not text at all
+            const auto odd = std::count_if(text.begin(), text.end(), [](QChar c) { return c.unicode() < 32 && !c.isSpace(); });
+            if (!text.trimmed().isEmpty() && !text.contains(QChar(0)) && odd * 20 <= text.size()) p = imp::fromSongText(base, text, groups, prefColor);
+            if (p.cues_size()) path = finishImport(p, base); }
         else if (ext == "pptx") { if (imp::fromPptx(data, base, p, QDir(mediaRoot).filePath(base))) path = finishImport(p, base); }
         else if (ext == "probundle") {
             QString name;

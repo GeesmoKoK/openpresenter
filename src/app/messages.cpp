@@ -332,6 +332,14 @@ void Messages::setTheme(const QString &uuid, const QString &theme, int slideInde
     changed();
 }
 
+void Messages::themeRenamed(const QString &was, const QString &now)
+{
+    bool any = false;
+    for (auto &m : *m_doc.mutable_messages())
+        if (m.has_template_() && QString::fromStdString(m.template_().name()) == was) { m.mutable_template_()->set_name(now.toStdString()); any = true; }
+    if (any) changed();
+}
+
 QStringList Messages::tokenSuggestions() const
 {
     QStringList out;

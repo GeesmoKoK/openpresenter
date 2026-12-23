@@ -659,6 +659,11 @@ private slots:
         QVERIFY(put(tmp.filePath("lone/Next.pro6pl"), pro6Playlist(pro6Node(3, "Next", pro6Song("%2Fx%2FSecond.pro6") + pro6Song("%2Fx%2FBeside.pro6")
                                                                     + pro6Song(QUrl::toPercentEncoding(tmp.filePath("far/Far.pro6")))))));
         QVERIFY(put(tmp.filePath("lone/Beside.pro6"), grace) && put(tmp.filePath("lone/Not Named.pro6"), grace) && put(tmp.filePath("lone/Second.pro6"), grace) && put(tmp.filePath("far/Far.pro6"), grace));
+        // nothing in it, or not text: said to have failed, no song made
+        QSignalSpy bad(&ops, &LibraryOps::importFailed);
+        QVERIFY(put(tmp.filePath("empty.txt"), " \n") && put(tmp.filePath("binary.txt"), QByteArray("\x01\x02\x00\x03 abc", 8)) && put(tmp.filePath("Short.txt"), "One line"));
+        QCOMPARE(ops.importFiles({tmp.filePath("empty.txt"), tmp.filePath("binary.txt"), tmp.filePath("Short.txt")}).size(), 1);
+        QCOMPARE(bad.value(0).value(0).toStringList(), QStringList({"empty.txt", "binary.txt"}));
         const QStringList more = ops.importFiles(QVariantList{QVariant(tmp.filePath("lone/Next.pro6pl"))});
         QCOMPARE(more.size(), 1);
         const QVariantList next = app->itemsOf(app->playlists().last().toMap()["uuid"].toString());

@@ -707,6 +707,22 @@ void Screens::setLookLayer(const QString &lookUuid, const QString &screenUuid, c
     edited();
 }
 
+std::function<void(const QString &)> Screens::themeUsers(const QString &file)
+{
+    QVector<ProAudienceLook::ProScreenLook *> users;
+    auto collect = [&](ProAudienceLook &l) {
+        for (auto &sl : *l.mutable_screen_looks())
+            if (sl.has_template_document_file_path() && QFileInfo(pro::resolveUrl(sl.template_document_file_path())) == QFileInfo(file)) users << &sl;
+    };
+    for (auto &l : *m_ws.mutable_audience_looks()) collect(l);
+    collect(*m_ws.mutable_live_audience_look());
+    return [this, users](const QString &now) {
+        if (users.isEmpty()) return;
+        for (auto *sl : users) pro::setFileUrl(sl->mutable_template_document_file_path(), now);
+        edited();
+    };
+}
+
 void Screens::makeLookLive(const QString &uuid)
 {
     const auto *l = uuid.isEmpty() ? nullptr : findLook(uuid);

@@ -45,6 +45,7 @@ public:
     Q_INVOKABLE void addFiles(const QVariantList &urls, int index = -1, bool foreground = false);
     // For one item or several, in the order of the playlist whatever the order of the list; saved once.
     Q_INVOKABLE void removeItems(const QList<int> &indexes);
+    Q_INVOKABLE bool undoRemove();   // of the last items removed, unless a presentation was changed since; false: nothing done
     Q_INVOKABLE void moveItems(const QList<int> &indexes, int to);    // together, to the place of item `to`
     Q_INVOKABLE void duplicateItems(const QList<int> &indexes);       // after the last of them
     Q_INVOKABLE void moveToPlaylist(const QList<int> &indexes, const QString &playlist);
@@ -96,6 +97,9 @@ private:
     void insert(const QStringList &files, const QString &playlist, int index, bool foreground);
     rv::data::PlaylistDocument m_doc;
     QString m_current, m_root;
+    struct Removed { QString playlist; QList<std::pair<int, rv::data::PlaylistItem>> items; };
+    QList<Removed> m_removed;
+    void forgetRemoved() { m_removed.clear(); }
     struct { QString cue, playlist; int at = 0; } m_gone;   // the cue on air, when it was removed: where it was
     QFileSystemWatcher m_watcher;
     int m_importing = 0;

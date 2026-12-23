@@ -94,6 +94,7 @@ public:
     // keys: slide, media, liveVideo, announcements, props, messages (bool), mask (uuid), theme ("file#slide" of the alternate theme, or "")
     Q_INVOKABLE QVariantMap lookLayers(const QString &lookUuid, const QString &screenUuid) const;
     Q_INVOKABLE void setLookLayer(const QString &lookUuid, const QString &screenUuid, const QString &key, const QVariant &value);
+    std::function<void(const QString &)> themeUsers(const QString &file);   // call it with the new file: the Looks that use the theme follow
     Q_INVOKABLE void makeLookLive(const QString &uuid);
     // What a screen shows right now: lookLayers("live") + color (screen color or transparent).
     Q_INVOKABLE QVariantMap liveLayers(const QString &screenUuid) const;

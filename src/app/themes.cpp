@@ -1,6 +1,8 @@
 #include "themes.h"
 #include "appcontroller.h"
 #include "docstore.h"
+#include "messages.h"
+#include "screens.h"
 #include "themedoc.h"
 #include <QDir>
 #include <QDirIterator>
@@ -108,10 +110,16 @@ QString Themes::rename(const QString &path, const QString &name)
     const bool folder = QFileInfo(path).fileName() == "Theme";
     if (DocStore::instance()->isDirty(path)) DocStore::instance()->save(path);
     const QString to = folder ? freeFolder(name) : freeFolder(name + (QFileInfo(path).suffix().isEmpty() ? QString() : "." + QFileInfo(path).suffix()));
+    const auto follow = Screens::instance()->themeUsers(path);
+    const QString was = nameOf(path);
     if (!QFile::rename(folder ? QFileInfo(path).path() : path, to)) return path;
     DocStore::instance()->forget(path);
     const QString now = folder ? to + "/Theme" : to;
     if (defaultTheme().startsWith(path + '#')) QSettings().setValue("theme/default", now + defaultTheme().mid(path.size()));
+    follow(now);
+    Messages::instance()->themeRenamed(was, nameOf(now));
+    QVariantMap bible = QSettings().value("bible/options").toMap();
+    if (const QString t = bible["theme"].toString(); t.startsWith(path + '#')) { bible["theme"] = now + t.mid(path.size()); QSettings().setValue("bible/options", bible); }
     emit changed();
     return now;
 }

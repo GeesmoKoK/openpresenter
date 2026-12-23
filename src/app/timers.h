@@ -14,6 +14,7 @@
 namespace timermath {
 // "5:00" -> 300, "1:2:3" -> 3723, "90" -> 90. hoursFirst: "7:30" -> 7h30m (countdown to time).
 double parseDuration(const QString &s, bool hoursFirst = false);
+QString clock(QString format, const QDateTime &now);    // "h:mm a", also with a date: "dddd h:mm"
 QString formatHms(double seconds);                       // 00:05:00
 // Seconds of the time of day for a CountdownToTime (handles AM / PM / 24h).
 double targetOfDay(const rv::data::Timer::Configuration::TimerTypeCountdownToTime &c);
