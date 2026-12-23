@@ -75,8 +75,10 @@ ScreensToolWindow {
         function update(i, k, v) { const a = items.map(o => Object.assign({}, o)); a[i][k] = v; edited(a) }
         spacing: 4
         Repeater {
-            model: cl.items
+            model: cl.items.length   // a number: a click that ends the typing of a name must still find its row
             RowLayout {
+                required property int index
+                readonly property var modelData: cl.items[index] || ({ name: "", color: "transparent" })
                 spacing: 6
                 Rectangle { width: 22; height: 22; color: modelData.color; border.color: Theme.separator
                             MouseArea { anchors.fill: parent; onClicked: { colorDlg.target = cl; colorDlg.index = index; colorDlg.selectedColor = modelData.color; colorDlg.open() } } }
@@ -236,7 +238,7 @@ ScreensToolWindow {
             }
             Page { // Groups
                 Label { text: qsTr("Global groups offered in every presentation's Group menu and in Reflow."); color: Theme.textDim }
-                ColorList { items: Prefs.groups; hotKeys: true; onEdited: (a) => Prefs.groups = a }
+                ColorList { objectName: "groupList"; items: Prefs.groups; hotKeys: true; onEdited: (a) => Prefs.groups = a }
             }
             Page { // Labels
                 Label { text: qsTr("Slide labels (name and colour)."); color: Theme.textDim }

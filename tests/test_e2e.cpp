@@ -2222,6 +2222,50 @@ private slots:
         js("DocStore.save('" + theme + "')");
         QTRY_COMPARE(js("Themes.themes.find(t => t.name === 'Church').slides.length").toInt(), n - 1);
         QCOMPARE(js("Messages.themeSlideIndex('" + m + "')").toInt(), n - 2);
+        // a duplicate lies last in the list and second in the file: what is chosen by name is what is drawn
+        js("SlideOps.duplicateSlide('" + theme + "', 0)");
+        js("DocStore.save('" + theme + "')");
+        auto id = [&](int cue) { return pro::uuid(pro::slideOf(DocStore::instance()->get(theme)->cues(cue))->base_slide().uuid()); };
+        QCOMPARE(js("Themes.themes.find(t => t.name === 'Church').slides.length").toInt(), n);
+        for (int i = 0; i < n; ++i) {
+            js(QString("Messages.setTheme('%1', 'Church', %2)").arg(m).arg(i));
+            QCOMPARE(js("Messages.themeSlideIndex('" + m + "')").toInt(), i);
+        }
+        const QString last = id(n - 1);
+        QVERIFY(last != id(0));
+        DocStore::instance()->forget(theme);              // as after a restart: in the order of the file
+        QCOMPARE(id(js("Messages.themeSlideIndex('" + m + "')").toInt()), last);
+        QVERIFY(id(n - 1) != last);
+    }
+
+    // a click that ends the typing of a group's name does what it was made for
+    void groupRowsKeepTheClick()
+    {
+        const QVariant was = js("Prefs.groups");
+        js("Prefs.groups = [{uuid: '', name: 'One', color: '#ff0000', hotKey: ''}, {uuid: '', name: 'Two', color: '#00ff00', hotKey: ''}, {uuid: '', name: 'Three', color: '#0000ff', hotKey: ''}]");
+        js("settingsWindow.tab = settingsWindow.tabs.findIndex(t => t.k === 'groups'); settingsWindow.show()");
+        QTRY_VERIFY(titled("Settings"));
+        QQuickWindow *w = titled("Settings");
+        const auto shut = qScopeGuard([&] { QQmlProperty(js("Prefs").value<QObject *>(), "groups").write(was); w->close(); win->requestActivate(); });
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        QTRY_VERIFY(labelled("One", w->contentItem()) && labelled("Three", w->contentItem()));
+        QTest::qWait(100);
+        QQuickItem *one = labelled("One", w->contentItem()), *three = labelled("Three", w->contentItem());
+        clickOn(w, one);
+        QTRY_VERIFY(one->hasActiveFocus());
+        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+        for (const char *c = "Zed"; *c; ++c) QTest::keyClick(w, *c);
+        clickOn(w, three);
+        QTRY_VERIFY(three->hasActiveFocus());
+        QCOMPARE(js("Prefs.groups.map(g => g.name).join()").toString(), QString("Zed,Two,Three"));
+        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+        for (const char *c = "Last"; *c; ++c) QTest::keyClick(w, *c);
+        QQuickItem *up = nullptr;                          // of the second row
+        for (QQuickItem *i : labelled("Two", w->contentItem())->parentItem()->childItems()) if (i->property("text").toString() == "▲") up = i;
+        clickOn(w, up);
+        QTRY_COMPARE(js("Prefs.groups.map(g => g.name).join()").toString(), QString("Two,Zed,Last"));
     }
 
     // the playlist row shows the name an arrangement has now

@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -11,6 +12,7 @@ Rectangle {
     property string path: App.selectedPath
     property string viewMode: "grid"
     property int columns: 4
+    Settings { category: "slideView"; property alias mode: root.viewMode; property alias columns: root.columns }
     property bool continuous: Prefs.value("show/continuousPlaylist", true)
     property bool playlistShown: true      // the sidebar is on a playlist, not on a library
     readonly property var items: App.playlistItems

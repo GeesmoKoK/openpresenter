@@ -19,3 +19,5 @@ Changes after 0.2.4, for the notes of the next version.
 - Messages can use any slide of a theme.
 - Settings show the new values after Reset All Settings. In the Screens window one click selects another screen after typing a name.
 - A damaged messages file with an impossible theme slide number can no longer make the program read outside its data.
+- The slide view (Grid, Table, Easy) and the thumbnail size are kept for the next start.
+- Settings ▸ Groups and Labels: the first click after typing a name is no longer lost.

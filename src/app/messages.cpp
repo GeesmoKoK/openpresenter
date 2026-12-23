@@ -100,7 +100,8 @@ rv::data::Slide buildSlide(const QString &text, const rv::data::Slide *theme)
 
 } // namespace msgtext
 
-// Theme ("template") slide from <proRoot>/Themes/<name>[.*], parsed as rv.data.Template.Document.
+// Theme ("template") slide from <proRoot>/Themes/<name>[.*]. Its number is a place in the file, which is the order of the
+// groups; `index` is the cue, as in Themes.themes.
 static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Slide &out, int *index = nullptr)
 {
     const QString name = QString::fromStdString(id.name());
@@ -109,12 +110,15 @@ static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Sli
     while (it.hasNext()) {
         it.next();
         if (Themes::nameOf(it.filePath()) != name && it.fileInfo().fileName() != name) continue;
-        rv::data::Template::Document doc;
-        if (!ctl::loadFile(it.filePath(), doc) || !doc.slides_size()) continue;
-        int at = int(std::min<uint32_t>(id.slide_index(), uint32_t(doc.slides_size() - 1)));   // from a file: may be any number
-        for (int i = 0; i < doc.slides_size() && id.has_slide_uuid(); ++i)
-            if (pro::uuid(doc.slides(i).base_slide().uuid()) == pro::uuid(id.slide_uuid())) { at = i; break; }
-        out = doc.slides(at).base_slide();
+        const auto *doc = DocStore::instance()->get(it.filePath());
+        const auto order = doc ? pro::slidesInOrder(*doc) : QVector<pro::SlideRef>();
+        if (order.isEmpty()) continue;
+        int at = order[std::min<uint32_t>(id.slide_index(), uint32_t(order.size() - 1))].cueIndex;   // from a file: may be any number
+        for (int i = 0; i < doc->cues_size() && id.has_slide_uuid(); ++i)
+            if (const auto *s = pro::slideOf(doc->cues(i)); s && pro::uuid(s->base_slide().uuid()) == pro::uuid(id.slide_uuid())) { at = i; break; }
+        const auto *s = pro::slideOf(doc->cues(at));
+        if (!s) continue;
+        out = s->base_slide();
         if (index) *index = at;
         return true;
     }
@@ -331,9 +335,18 @@ void Messages::setTheme(const QString &uuid, const QString &theme, int slideInde
     if (!m) return;
     if (theme.isEmpty()) m->clear_template_();
     else {
-        m->mutable_template_()->set_name(theme.toStdString()); m->mutable_template_()->set_slide_index(uint32_t(std::max(0, slideIndex)));
-        m->mutable_template_()->clear_slide_uuid();   // that of the slide it had
-        if (rv::data::Slide s; themeSlide(m->template_(), s) && s.has_uuid()) *m->mutable_template_()->mutable_slide_uuid() = s.uuid();
+        auto *t = m->mutable_template_();
+        t->Clear();
+        t->set_name(theme.toStdString());
+        for (const QVariant &v : Themes::instance()->themes()) {
+            const auto *doc = v.toMap()["name"] == theme ? DocStore::instance()->get(v.toMap()["path"].toString()) : nullptr;
+            const auto *s = doc && slideIndex >= 0 && slideIndex < doc->cues_size() ? pro::slideOf(doc->cues(slideIndex)) : nullptr;
+            if (!s) continue;
+            *t->mutable_slide_uuid() = s->base_slide().uuid();
+            const auto order = pro::slidesInOrder(*doc);
+            for (int i = 0; i < order.size(); ++i) if (order[i].cueIndex == slideIndex) t->set_slide_index(uint32_t(i));
+            break;
+        }
     }
     changed();
 }
