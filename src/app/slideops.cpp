@@ -3,6 +3,7 @@
 #include "keymap.h"
 #include "rtf.h"
 #include "themedoc.h"
+#include <QSet>
 #include <QClipboard>
 #include <QGuiApplication>
 
@@ -216,21 +217,25 @@ QVariantList SlideOps::moveSlides(const QString &path, const QVariantList &rows,
     struct Block { int first, n; QString group; };
     QVector<Block> blocks;
     rv::data::Presentation::Arrangement *arr = nullptr;
-    for (auto &a : *p->mutable_arrangements()) if (pro::uuid(a.uuid()) == arrangement.toUpper()) arr = &a;
+    const QString shown = arrangement.isEmpty() ? pro::uuid(p->selected_arrangement()) : arrangement.toUpper();
+    for (auto &a : *p->mutable_arrangements()) if (!arr && pro::uuid(a.uuid()) == shown) arr = &a;
+    QSet<QString> cues;
+    for (const auto &c : p->cues()) cues << pro::uuid(c.uuid());
     int at = 0;
-    auto add = [&](const QString &group) {
+    auto add = [&](const rv::data::Presentation::CueGroup &g) {
         int size = 0;
-        for (const auto &g : p->cue_groups())
-            if (pro::uuid(g.group().uuid()) == group) {
-                for (const auto &c : g.cue_identifiers())
-                    for (const auto &cue : p->cues()) if (pro::uuid(cue.uuid()) == pro::uuid(c)) { ++size; break; }
-                break;
-            }
-        blocks.push_back({at, size, group});
+        for (const auto &c : g.cue_identifiers()) size += cues.contains(pro::uuid(c));
+        blocks.push_back({at, size, pro::uuid(g.group().uuid())});
         at += size;
     };
-    if (arr) for (const auto &g : arr->group_identifiers()) add(pro::uuid(g));
-    else for (const auto &g : p->cue_groups()) add(pro::uuid(g.group().uuid()));
+    if (!arr) for (const auto &g : p->cue_groups()) add(g);
+    else for (const auto &id : arr->group_identifiers()) {
+        const rv::data::Presentation::CueGroup *found = nullptr;
+        for (const auto &g : p->cue_groups()) if (pro::uuid(g.group().uuid()) == pro::uuid(id)) found = &g;   // the last one, as slidesInOrder
+        if (found) add(*found);
+        else blocks.push_back({at, 0, {}});
+    }
+    if (at > n) return {};   // never past the rows, whatever the file says
 
     int target = -1, inWhole = 0;
     QVector<int> take, stay;

@@ -2818,6 +2818,18 @@ private slots:
         QVERIFY(!SlideOps().moveSlides(f, {6}, 0, -1, twice).isEmpty());
         QCOMPARE(order(twice), QString("C:d V1:abc C:d V2:ef"));
         QCOMPARE(order(), same);
+        // a damaged file: two groups with one uuid, and an arrangement that names one that is not there
+        auto *d = DocStore::instance()->get(f);
+        *d->mutable_cue_groups(1)->mutable_group()->mutable_uuid() = d->cue_groups(0).group().uuid();
+        d->mutable_arrangements(0)->mutable_group_identifiers(2)->set_string("00000000-0000-0000-0000-000000000000");
+        for (const QString &a : {QString("-"), QString(), twice}) {
+            const int rows = int(pro::slidesInOrder(*d, a).size());
+            for (int r = 0; r < rows; ++r) for (int to = 0; to < rows; ++to) {
+                const auto before = d->cues_size();
+                SlideOps().moveSlides(f, {r}, to, 1, a);
+                QCOMPARE(d->cues_size(), before);           // nothing is lost
+            }
+        }
         app->clearAll();
         QVERIFY(app->deletePresentation(f));
     }
