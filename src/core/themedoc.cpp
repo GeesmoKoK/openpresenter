@@ -75,6 +75,14 @@ static bool takesText(const Slide::Element &e)   // linked boxes bring their own
     for (const auto &l : e.data_links()) if (!l.has_visibility_link()) return false;
     return e.element().has_text();
 }
+// ProPresenter gives pictures and shapes an empty text too: what shows without words is not a text box
+static bool plainBox(const Slide::Element &e)
+{
+    const auto shape = e.element().path().shape().type();
+    return !e.element().fill().enable() && !e.element().stroke().enable()
+        && (shape == rv::data::Graphics::Path::Shape::TYPE_RECTANGLE || shape == rv::data::Graphics::Path::Shape::TYPE_UNKNOWN);
+}
+static bool textBox(const Slide::Element &e) { return takesText(e) && (plainBox(e) || !textOf(e).isEmpty()); }
 
 struct Run { int from, to; QTextCharFormat f; };
 static QVector<Run> runsOf(const QTextDocument &d)
@@ -138,9 +146,18 @@ void apply(const Slide &t, Slide *s)
     for (int k = 0; k < t.elements_size(); ++k)
         for (int i = 0; takesText(t.elements(k)) && !from.contains(k) && i < old.elements_size(); ++i)
             if (eligible(i) && old.elements(i).element().name() == t.elements(k).element().name()) { from[k] = i; used << i; }
-    for (int k = 0; k < t.elements_size(); ++k)
-        for (int i = 0; takesText(t.elements(k)) && !from.contains(k) && i < old.elements_size(); ++i)
-            if (eligible(i)) { from[k] = i; used << i; }
+    auto inOrder = [&](auto takes) {
+        for (int k = 0; k < t.elements_size(); ++k)
+            for (int i = 0; takes(t.elements(k)) && !from.contains(k) && i < old.elements_size(); ++i)
+                if (eligible(i)) { from[k] = i; used << i; }
+    };
+    inOrder(textBox);
+    if (from.isEmpty()) inOrder(takesText);
+
+    // the box of an earlier theme that has no words now, also when it is filled
+    QSet<std::string> names;
+    for (const auto &e : t.elements()) if (takesText(e)) names << e.element().name();
+    auto emptyBox = [&](const Slide::Element &e) { return takesText(e) && (plainBox(e) || (!e.element().fill().has_media() && names.contains(e.element().name()))); };
 
     s->clear_elements();
     s->clear_element_build_order();
@@ -149,7 +166,7 @@ void apply(const Slide &t, Slide *s)
         for (int i = 0; i < old.elements_size(); ++i) {
             const auto &e = old.elements(i);
             const bool words = takesText(e) && !textOf(e).isEmpty();
-            if (used.contains(i) || words != texts || (!words && (placed(e.element().uuid()) || takesText(e)))) continue;
+            if (used.contains(i) || words != texts || (!words && (placed(e.element().uuid()) || emptyBox(e)))) continue;
             *s->add_elements() = e;
         }
     };

@@ -871,13 +871,19 @@ QByteArray exportBundle(const Presentation &src, const QString &proName, const Q
     return zip::write(entries, true);
 }
 
-// writes an archive entry below dir, refusing names that escape it
+// Writes an archive entry below dir, refusing names that escape it. A file that is there and differs stays: something else uses it.
 static QString writeEntry(const QString &dir, const QString &name, const QByteArray &data)
 {
     const QString clean = QDir::cleanPath(QString(name).replace('\\', '/').replace(':', '_'));
     if (clean.startsWith("..") || clean.startsWith('/') || clean.isEmpty()) return {};
-    const QString path = QDir(dir).filePath(clean);
-    QDir().mkpath(QFileInfo(path).absolutePath());
+    const QFileInfo wanted(QDir(dir).filePath(clean));
+    QString path = wanted.filePath();
+    for (int i = 2; QFileInfo::exists(path); ++i) {
+        QFile there(path);
+        if (there.size() == data.size() && there.open(QIODevice::ReadOnly) && there.readAll() == data) return path;
+        path = wanted.dir().filePath(QString("%1 %2.%3").arg(wanted.completeBaseName()).arg(i).arg(wanted.suffix()));
+    }
+    QDir().mkpath(wanted.absolutePath());
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return {};
     f.write(data);
@@ -973,8 +979,26 @@ QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libr
     return zip::write(all, false);
 }
 
+// The song in the library that is the one being imported, "" if none. original: as it is in the file, before its links were changed.
+static QString sameSong(const QString &dir, const QString &name, const std::string &original, const std::string &imported)
+{
+    QString path = QDir(dir).filePath(safeName(name) + ".pro");
+    for (int i = 2; QFileInfo::exists(path); ++i) {
+        Presentation p;
+        if (pro::loadPresentation(path, p)) {
+            const std::string there = p.SerializeAsString();
+            if (there == imported) return path;
+            bool found = there == original;   // with its own links, on the computer that it comes from
+            if (found) forEachUrl(p, [&](URL &u) { if (!urlPath(u).isEmpty() && pro::resolveUrl(u).isEmpty()) found = false; });
+            if (found) return path;
+        }
+        path = QDir(dir).filePath(QString("%1 %2.pro").arg(safeName(name)).arg(i));
+    }
+    return {};
+}
+
 bool importPlaylist(const QByteArray &data, const QString &libraryDir, const QString &mediaDir,
-                    QList<rv::data::Playlist> &out, QStringList *written)
+                    QList<rv::data::Playlist> &out, QStringList *written, const std::function<void(const QString &)> &makeRoom)
 {
     bool ok = false;
     const auto entries = zip::read(data, &ok);
@@ -1001,31 +1025,36 @@ bool importPlaylist(const QByteArray &data, const QString &libraryDir, const QSt
         media.insert(e.name, path);
         media.insert(QFileInfo(e.name).fileName(), path);
     }
+    // by the whole path; by name only when that is not in the file
+    auto place = [&](google::protobuf::Message &m) {
+        forEachUrl(m, [&](URL &u) {
+            QString path = urlPath(u).replace('\\', '/');
+            while (path.startsWith('/')) path.remove(0, 1);
+            const QString hit = media.value(path, media.value(QFileInfo(path).fileName()));
+            if (!hit.isEmpty()) pro::setFileUrl(&u, hit);
+        });
+    };
     for (const auto &e : entries) {
         if (!e.name.endsWith(".pro", Qt::CaseInsensitive) || e.name.contains('/')) continue;
         Presentation p;
         if (!pro::parsePresentation(e.data, p)) continue;
-        forEachUrl(p, [&](URL &u) {
-            QString path = urlPath(u).replace('\\', '/');
-            while (path.startsWith('/')) path.remove(0, 1);
-            QString hit = media.value(path, media.value(QFileInfo(path).fileName()));
-            if (!hit.isEmpty()) pro::setFileUrl(&u, hit);
-        });
-        const QString dst = uniqueFile(libraryDir, QFileInfo(e.name).completeBaseName(), "pro");
+        const std::string original = p.SerializeAsString();
+        place(p);
+        const QString name = QFileInfo(e.name).completeBaseName();
+        if (const QString same = sameSong(libraryDir, name, original, p.SerializeAsString()); !same.isEmpty()) { docs.insert(e.name, same); continue; }
+        if (makeRoom) makeRoom(name);
+        const QString dst = uniqueFile(libraryDir, name, "pro");
         if (!pro::savePresentation(dst, p)) continue;
         docs.insert(e.name, dst);
         if (written) *written << dst;
     }
     walkItems(root, [&](rv::data::PlaylistItem &it) {
         if (it.has_presentation()) {
-            const QString hit = docs.value(urlFileName(it.presentation().document_path()));
+            const URL &u = it.presentation().document_path();   // our local path names the entry; the absolute one is the file's old place
+            const QString hit = docs.value(QString::fromStdString(u.local().path()), docs.value(urlFileName(u)));
             if (!hit.isEmpty()) pro::setFileUrl(it.mutable_presentation()->mutable_document_path(), hit);
         }
-        if (it.has_cue())
-            forEachUrl(*it.mutable_cue(), [&](URL &u) {
-                QString hit = media.value(urlFileName(u));
-                if (!hit.isEmpty()) pro::setFileUrl(&u, hit);
-            });
+        if (it.has_cue()) place(*it.mutable_cue());
     });
     if (root.playlists().playlists_size()) for (const auto &c : root.playlists().playlists()) out << c;
     else out << root;
@@ -1421,10 +1450,10 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
             if (!data.startsWith("PK")) { if (!app()->importPlaylistFile(f)) failed << fi.fileName(); continue; }
             QList<rv::data::Playlist> pls;
             QStringList written;
-            if (!imp::importPlaylist(data, app()->libraryDir(), QDir(mediaRoot).filePath(base), pls, &written)) { failed << fi.fileName(); continue; }
-            auto *dst = app()->playlistDocument().mutable_root_node()->mutable_playlists();
-            for (const auto &pl : pls) *dst->add_playlists() = pl;
-            app()->commitPlaylists();
+            if (!imp::importPlaylist(data, app()->libraryDir(), QDir(mediaRoot).filePath(base), pls, &written, makeRoom)) { failed << fi.fileName(); continue; }
+            pp22::Documents d;
+            for (const auto &pl : pls) *d.library.mutable_root_node()->mutable_playlists()->add_playlists() = pl;
+            pp22::add(d);
             made << written;
             continue;
         }

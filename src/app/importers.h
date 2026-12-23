@@ -46,9 +46,11 @@ bool importBundle(const QByteArray &zipData, const QString &mediaDir, rv::data::
 QByteArray exportPlaylist(const rv::data::Playlist &pl, const QStringList &libraryDirs, const QStringList &mediaDirs,
                           const ExportOptions &opts, ExportReport *report = nullptr);
 // Writes presentations into libraryDir and media under mediaDir; returns the playlists found
-// with document paths pointing at the written files.
+// with document paths pointing at the written files. A song that the library has already is used as it is;
+// makeRoom(name) is called before one is written.
 bool importPlaylist(const QByteArray &zipData, const QString &libraryDir, const QString &mediaDir,
-                    QList<rv::data::Playlist> &out, QStringList *written = nullptr);
+                    QList<rv::data::Playlist> &out, QStringList *written = nullptr,
+                    const std::function<void(const QString &)> &makeRoom = {});
 
 // ProPresenter 6: a folder with .pro6 documents and .pro6pl playlists, one playlist, or a .pro6plx archive of both and
 // media. Writes the documents into libraryDir and the media that they use and that came with them into mediaDir, never over

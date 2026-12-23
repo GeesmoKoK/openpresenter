@@ -3,6 +3,7 @@
 #include "docstore.h"
 #include "editorops.h"
 #include "mediacue.h"
+#include "pp22.h"
 #include "actions.h"
 #include "keymap.h"
 #include "rtf.h"
@@ -549,9 +550,9 @@ bool AppController::importPlaylistFile(const QString &file)
 {
     rv::data::PlaylistDocument doc;
     if (!pro::loadPlaylist(toLocalFile(file), doc)) return false;
-    auto *dst = m_playlists.mutable_root_node()->mutable_playlists();
-    for (const auto &c : doc.root_node().playlists().playlists()) *dst->add_playlists() = c;
-    playlistEdited();
+    pp22::Documents d;
+    d.library = doc;
+    pp22::add(d);
     return true;
 }
 

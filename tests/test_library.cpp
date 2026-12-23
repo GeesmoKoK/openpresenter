@@ -604,6 +604,71 @@ private slots:
         QCOMPARE(pro::resolveUrl(out[0].items().items(1).presentation().document_path()), written[0]);
     }
 
+    void playlistWithTheSameNamesAndTwice()
+    {
+        auto *app = AppController::instance();
+        QTemporaryDir tmp;
+        const QString one = tmp.filePath("a/Same Name.pro"), two = tmp.filePath("b/Same Name.pro");
+        QDir(tmp.path()).mkpath("a");
+        QDir(tmp.path()).mkpath("b");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", one) && QFile::copy(FIXTURES "/pro7/It Is Well.pro", two));
+        QVERIFY(put(tmp.filePath("a/welcome.png"), "first") && put(tmp.filePath("b/welcome.png"), "second"));
+        rv::data::Playlist pl;
+        pro::newUuid(pl.mutable_uuid());
+        pl.set_name("Twice");
+        pl.set_type(rv::data::Playlist::TYPE_PLAYLIST);
+        auto add = [&] { auto *it = pl.mutable_items()->add_items(); pro::newUuid(it->mutable_uuid()); return it; };
+        for (const QString &f : {one, two}) pro::setFileUrl(add()->mutable_presentation()->mutable_document_path(), f);
+        for (const char *f : {"a/welcome.png", "b/welcome.png"}) pro::setFileUrl(add()->mutable_cue()->add_actions()->mutable_media()->mutable_element()->mutable_url(), tmp.filePath(f));
+        auto pack = [&] { return put(tmp.filePath("Twice.proplaylist"), imp::exportPlaylist(pl, {}, {}, {{tmp.path()}})); };
+        auto itemsNow = [&] { return app->itemsOf(app->playlists().last().toMap()["uuid"].toString()); };
+        QVERIFY(pack());
+
+        LibraryOps ops;
+        const int had = int(app->playlists().size());
+        const QVariantList file{QVariant(tmp.filePath("Twice.proplaylist"))};
+        QCOMPARE(ops.importFiles(file).size(), 2);
+        const QVariantList first = itemsNow();
+        QCOMPARE(first.size(), 4);
+        rv::data::Presentation a, b, x;
+        QVERIFY(pro::loadPresentation(one, a) && pro::loadPresentation(first[0].toMap()["path"].toString(), x));
+        QCOMPARE(pro::uuid(x.uuid()), pro::uuid(a.uuid()));
+        QVERIFY(pro::loadPresentation(two, b) && pro::loadPresentation(first[1].toMap()["path"].toString(), x));
+        QCOMPARE(pro::uuid(x.uuid()), pro::uuid(b.uuid()));
+        auto pictures = [&] {
+            QList<QByteArray> out;
+            const auto &all = app->playlistDocument().root_node().playlists().playlists();
+            for (const auto &it : all.Get(all.size() - 1).items().items()) if (it.has_cue()) out << readAll(pro::resolveUrl(it.cue().actions(0).media().element().url()));
+            return out;
+        };
+        QCOMPARE(pictures(), QList<QByteArray>({"first", "second"}));
+
+        // again, with one more item and a changed picture: a playlist of its own, the songs are not copied, the old picture stays
+        add()->mutable_header();
+        QVERIFY(put(tmp.filePath("a/welcome.png"), "newer"));
+        QVERIFY(pack());
+        QVERIFY(ops.importFiles(file).isEmpty());
+        QCOMPARE(app->playlists().size(), had + 2);
+        const QString old = app->playlists()[had].toMap()["uuid"].toString(), now = app->playlists()[had + 1].toMap()["uuid"].toString();
+        QVERIFY(old != now);
+        QCOMPARE(app->itemsOf(old).size(), 4);
+        QCOMPARE(app->itemsOf(now).size(), 5);
+        for (int i : {0, 1}) QCOMPARE(app->itemsOf(now)[i].toMap()["path"], first[i].toMap()["path"]);
+        QCOMPARE(pictures(), QList<QByteArray>({"newer", "second"}));
+        app->deletePlaylist(now);
+        QCOMPARE(app->itemsOf(old).size(), 4);
+        QCOMPARE(pictures(), QList<QByteArray>({"first", "second"}));
+
+        // a changed song does not replace the one in the library
+        QVERIFY(QFile::remove(two) && QFile::copy(FIXTURES "/pro7/v7 - Feature Test.pro", two));
+        QVERIFY(pack());
+        const QStringList changed = ops.importFiles(file);
+        QCOMPARE(changed.size(), 1);
+        QVERIFY(changed[0] != first[1].toMap()["path"].toString());
+        QVERIFY(pro::loadPresentation(first[1].toMap()["path"].toString(), x));
+        QCOMPARE(pro::uuid(x.uuid()), pro::uuid(b.uuid()));
+    }
+
     void reflowKeepsEmptySlides()
     {
         rv::data::Presentation p = imp::fromText("x", "[A]\none\n\n---\n\ntwo\n\n[B]\n---\n\nthree");

@@ -272,6 +272,28 @@ private slots:
         QCOMPARE(s.elements_size(), 2);
         QCOMPARE(pro::slideText(s).trimmed(), QString("plain words bold end"));
 
+        // pictures and shapes of ProPresenter have an empty text and stay, also with a second theme
+        rv::data::Presentation feature;
+        QVERIFY(pro::loadPresentation(FIXTURES "/pro7/v7 - Feature Test.pro", feature));
+        auto &pictures = *pro::mutableSlideOf(feature.mutable_cues(1))->mutable_base_slide();
+        auto &shapes = *pro::mutableSlideOf(feature.mutable_cues(3))->mutable_base_slide();
+        auto names = [](const rv::data::Slide &x) { QStringList n; for (const auto &e : x.elements()) n << QString::fromStdString(e.element().name()); return n; };
+        for (int i = 0; i < 2; ++i) {
+            theme::apply(t, &pictures);
+            theme::apply(t, &shapes);
+            const QStringList a = names(pictures), b = names(shapes);
+            QVERIFY2(a.contains("Divider Line") && a.contains("Background Image") && a.count("Band") == 1, qPrintable(a.join(", ")));
+            QVERIFY2(b.contains("web content") && b.contains("image") && b.contains("shape") && b.contains("a box") && b.count("Band") == 1, qPrintable(b.join(", ")));
+        }
+        // the words go to the theme's text, not to a filled shape before it
+        rv::data::Slide filled = t, sung;
+        *filled.mutable_elements(0)->mutable_element()->mutable_text() = text("Band", "", 60).text();
+        filled.mutable_elements(0)->mutable_element()->mutable_fill()->set_enable(true);
+        *sung.add_elements()->mutable_element() = text("Verse", "sing", 60);
+        theme::apply(filled, &sung);
+        QCOMPARE(names(sung), QStringList({"Band", "Title", "Body"}));
+        QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(sung.elements(1).element().text().rtf_data())), QString("sing"));
+
         // theme file <-> presentation
         QTemporaryDir dir;
         QDir(dir.path()).mkpath("Themes/A");
