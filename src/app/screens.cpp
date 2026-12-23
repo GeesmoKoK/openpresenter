@@ -781,6 +781,45 @@ QString Screens::editMask(const QString &uuid)
     return path;
 }
 
+static QList<std::pair<QString, QRectF>> maskBars(const QString &preset, double a)
+{
+    const double W = 1920, H = 1080, h = H * a, w = W * a;
+    QList<std::pair<QString, QRectF>> r;
+    if (preset == "letterbox" || preset == "frame" || preset == "top") r.append({"Top", {0, 0, W, h}});
+    if (preset == "letterbox" || preset == "frame" || preset == "bottom") r.append({"Bottom", {0, H - h, W, h}});
+    if (preset == "pillarbox" || preset == "frame") { r.append({"Left", {0, 0, w, H}}); r.append({"Right", {W - w, 0, w, H}}); }
+    return r;
+}
+
+QVariantMap Screens::maskPreset(const QString &uuid) const
+{
+    const auto *m = mask(uuid);
+    if (!m) return {};
+    const auto &s = m->base_slide();
+    if (!s.elements_size()) return {{"preset", "blank"}, {"amount", 0.1}};
+    const auto &b = s.elements(0).element().bounds().size();
+    if (s.size().width() == 1920 && s.size().height() == 1080)
+        for (const char *preset : {"frame", "letterbox", "pillarbox", "top", "bottom"}) {
+            const double a = QLatin1String(preset) == "pillarbox" ? b.width() / 1920 : b.height() / 1080;
+            const auto bars = maskBars(preset, a);
+            bool same = bars.size() == s.elements_size();
+            for (int i = 0; same && i < bars.size(); ++i) {
+                const auto &e = s.elements(i).element();
+                // everything but the id and the last digits of the place must be as the preset makes it
+                auto plain = blockElement(bars[i].first, bars[i].second);
+                auto *p = plain.mutable_element();
+                const auto &o = e.bounds();
+                same = std::abs(o.origin().x() - bars[i].second.x()) < 0.5 && std::abs(o.origin().y() - bars[i].second.y()) < 0.5
+                    && std::abs(o.size().width() - bars[i].second.width()) < 0.5 && std::abs(o.size().height() - bars[i].second.height()) < 0.5;
+                *p->mutable_uuid() = e.uuid();
+                *p->mutable_bounds() = o;
+                same = same && p->SerializeAsString() == e.SerializeAsString();
+            }
+            if (same) return {{"preset", preset}, {"amount", a}};
+        }
+    return {{"preset", ""}, {"amount", 0.1}};
+}
+
 void Screens::setMaskPreset(const QString &uuid, const QString &preset, double a)
 {
     for (auto &m : *m_ws.mutable_masks()) {
@@ -788,11 +827,7 @@ void Screens::setMaskPreset(const QString &uuid, const QString &preset, double a
         auto *s = m.mutable_base_slide();
         s->clear_elements();
         s->mutable_size()->set_width(1920); s->mutable_size()->set_height(1080);
-        const double W = 1920, H = 1080, h = H * a, w = W * a;
-        auto add = [&](const QString &n, QRectF r) { *s->add_elements() = blockElement(n, r); };
-        if (preset == "letterbox" || preset == "frame" || preset == "top") add("Top", {0, 0, W, h});
-        if (preset == "letterbox" || preset == "frame" || preset == "bottom") add("Bottom", {0, H - h, W, h});
-        if (preset == "pillarbox" || preset == "frame") { add("Left", {0, 0, w, H}); add("Right", {W - w, 0, w, H}); }
+        for (const auto &[name, r] : maskBars(preset, a)) *s->add_elements() = blockElement(name, r);
     }
     edited();
 }

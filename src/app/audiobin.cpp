@@ -172,18 +172,21 @@ QString AudioPlaylists::behavior() const
     }
 }
 
+static void setItemBehavior(rv::data::PlaylistItem &it, const QString &b)
+{
+    if (!it.has_cue()) return;
+    auto *c = it.mutable_cue();
+    c->set_completion_target_type(b == "next" ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : b == "random" ? rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM
+                                  : b == "repeat" ? rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST : rv::data::Cue::COMPLETION_TARGET_TYPE_NONE);
+    c->set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_ACTION);
+    for (auto &a : *c->mutable_actions()) mediacue::set(&a, "behavior", int(b == "loop" ? MT::PLAYBACK_BEHAVIOR_LOOP : MT::PLAYBACK_BEHAVIOR_STOP));
+}
+
 void AudioPlaylists::setBehavior(const QString &b)
 {
     auto *pl = current();
     if (!pl) return;
-    for (auto &it : *pl->mutable_items()->mutable_items()) {
-        if (!it.has_cue()) continue;
-        auto *c = it.mutable_cue();
-        c->set_completion_target_type(b == "next" ? rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT : b == "random" ? rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM
-                                      : b == "repeat" ? rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST : rv::data::Cue::COMPLETION_TARGET_TYPE_NONE);
-        c->set_completion_action_type(rv::data::Cue::COMPLETION_ACTION_TYPE_AFTER_ACTION);
-        for (auto &a : *c->mutable_actions()) mediacue::set(&a, "behavior", int(b == "loop" ? MT::PLAYBACK_BEHAVIOR_LOOP : MT::PLAYBACK_BEHAVIOR_STOP));
-    }
+    for (auto &it : *pl->mutable_items()->mutable_items()) setItemBehavior(it, b);
     changed();
 }
 
@@ -226,6 +229,9 @@ void AudioPlaylists::addFiles(const QVariantList &urls, int index)
     if (!pl) { createPlaylist(tr("Audio Playlist")); pl = current(); }
     auto *prefs = Prefs::instance();
     QString beh = pl->items().items_size() ? behavior() : prefs->value("import/audioNext").toBool() ? "next" : prefs->value("import/audioPlayback") == "Loop" ? "loop" : "stop";
+    if (beh == "loop")   // the list loops only if all its tracks do; one that loops by itself says nothing about the new ones
+        for (const auto &it : pl->items().items())
+            if (const auto *a = audioAction(it.cue()); a && a->media().audio().playback_behavior() != MT::PLAYBACK_BEHAVIOR_LOOP) beh = "stop";
     for (const auto &u : urls) {
         QString f = AppController::toLocalFile(u.toString());
         if (!AppController::isAudioFile(f)) continue;
@@ -246,11 +252,11 @@ void AudioPlaylists::addFiles(const QVariantList &urls, int index)
         pro::newUuid(m->mutable_element()->mutable_uuid());
         m->mutable_audio()->set_audio_type(MT::Audio::MEDIA_ACTION_AUDIO_TYPE_TUNE);
         mediacue::initAudio(a);
+        if (beh != "stop") setItemBehavior(*it, beh);
         if (index >= 0) for (int k = pl->items().items_size() - 1; k > index; --k) pl->mutable_items()->mutable_items()->SwapElements(k, k - 1);
         if (index >= 0) ++index;
     }
     changed();
-    if (beh != "stop") setBehavior(beh);
 }
 
 void AudioPlaylists::removeTrack(int index)

@@ -29,12 +29,14 @@ MenuBar {
             const it = menu.itemAt(i)
             if (!it) continue
             if (it.subMenu) { if (it.subMenu.fixed !== false) collect(it.subMenu, prefix + it.subMenu.title.replace("&", "") + "/", out) }
-            else if (it.action) out.push({ id: prefix + it.action.text, def: it.action.shortcut ? KeyMap.normalized(String(it.action.shortcut)) : "", action: it.action })
+            else if (it.action) out.push({ id: prefix + it.action.text, def: it.action.shortcut ? KeyMap.normalized(String(it.action.shortcut)) : "", action: it.action, mode: prefix.startsWith(editorMenu.title.replace("&", "") + "/") ? "edit" : it.action.mode || "" })
         }
     }
     function applyKeys() {
         for (const c of commands) { const own = KeyMap.sequence("menu", c.id); c.action.shortcut = own !== undefined ? own : c.def }
     }
+    component EditAction: Action { readonly property string mode: "edit"; enabled: mb.editMode }     // Key Mappings: the two never work at the same time
+    component ShowAction: Action { readonly property string mode: "show"; enabled: !mb.editMode }
     component LiveAction: Action { readonly property bool live: true }   // runs the show: its shortcut works from output windows too
     function press(sequence) {
         const c = commands.find(c => c.action.live === true && c.action.enabled && c.action.shortcut && KeyMap.normalized(String(c.action.shortcut)) === sequence)
@@ -99,10 +101,10 @@ MenuBar {
         MenuSeparator {}
         Action { text: qsTr("Cut"); shortcut: "Ctrl+X"; onTriggered: mb.editCommand("cut") }
         Action { text: qsTr("Copy"); shortcut: "Ctrl+C"; onTriggered: mb.editCommand("copy") }
-        Action { text: qsTr("Copy Text Style"); shortcut: "Alt+Ctrl+C"; enabled: mb.editMode; onTriggered: mb.editCommand("copyTextStyle") }
+        EditAction { text: qsTr("Copy Text Style"); shortcut: "Alt+Ctrl+C"; onTriggered: mb.editCommand("copyTextStyle") }
         Action { text: qsTr("Paste"); shortcut: "Ctrl+V"; onTriggered: mb.editCommand("paste") }
-        Action { text: qsTr("Paste Text Style"); shortcut: "Alt+Shift+V"; enabled: mb.editMode; onTriggered: mb.editCommand("pasteTextStyle") }
-        Action { text: qsTr("Paste and Match Style"); shortcut: "Alt+V"; enabled: mb.editMode; onTriggered: mb.editCommand("pasteMatchStyle") }
+        EditAction { text: qsTr("Paste Text Style"); shortcut: "Alt+Shift+V"; onTriggered: mb.editCommand("pasteTextStyle") }
+        EditAction { text: qsTr("Paste and Match Style"); shortcut: "Alt+V"; onTriggered: mb.editCommand("pasteMatchStyle") }
         Action { text: qsTr("Duplicate"); shortcut: "Ctrl+D"; onTriggered: mb.editCommand("duplicate") }
         Action { text: qsTr("Delete"); onTriggered: mb.editCommand("delete") }
         MenuSeparator {}
@@ -151,7 +153,7 @@ MenuBar {
             Action { text: qsTr("Record"); onTriggered: Timeline.setRecording(App.selectedPath, !Timeline.state(App.selectedPath).recording) }
             Action { text: qsTr("Go to Beginning"); onTriggered: Timeline.seek(App.selectedPath, 0) }
         }
-        Action { text: qsTr("Show Slide on Stage Screens Only"); shortcut: "Ctrl+0"; checkable: true; enabled: !mb.editMode; checked: Screens.stageOnly; onTriggered: { Screens.stageOnly = checked; checked = Qt.binding(() => Screens.stageOnly) } }
+        ShowAction { text: qsTr("Show Slide on Stage Screens Only"); shortcut: "Ctrl+0"; checkable: true; checked: Screens.stageOnly; onTriggered: { Screens.stageOnly = checked; checked = Qt.binding(() => Screens.stageOnly) } }
     }
     Menu {
         id: screensMenu
@@ -189,7 +191,7 @@ MenuBar {
         Action { text: qsTr("Show"); shortcut: "Ctrl+S"; onTriggered: mb.modeRequested("show") }
         Action { text: qsTr("Edit"); shortcut: "Ctrl+E"; onTriggered: mb.modeRequested("edit") }
         Action { text: qsTr("Reflow"); shortcut: "Ctrl+R"; onTriggered: mb.modeRequested("reflow") }
-        Action { text: qsTr("Bible"); shortcut: "Ctrl+Alt+B"; enabled: !mb.editMode; onTriggered: mb.modeRequested("bible") }
+        ShowAction { text: qsTr("Bible"); shortcut: "Ctrl+Alt+B"; onTriggered: mb.modeRequested("bible") }
         MenuSeparator {}
         Action { onTriggered: Actions.showTab("timers"); text: qsTr("Timers"); shortcut: "Ctrl+Shift+C" }
         Action { onTriggered: Actions.showTab("messages"); text: qsTr("Messages"); shortcut: "Ctrl+M" }
@@ -206,12 +208,12 @@ MenuBar {
         }
         Action { text: qsTr("Continuous Playlist"); checkable: true; checked: mb.continuous; onTriggered: { mb.continuousRequested(checked); checked = Qt.binding(() => mb.continuous) } }
         Action { text: qsTr("Media Bin"); shortcut: "Ctrl+Shift+V"; onTriggered: mb.mediaBinToggled() }
-        Action { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; enabled: !mb.editMode; onTriggered: CalendarSchedule.openWindow() }
+        ShowAction { text: qsTr("Calendar"); shortcut: "Ctrl+Alt+C"; onTriggered: CalendarSchedule.openWindow() }
         Action { text: qsTr("Action Palette"); shortcut: "Alt+C"; onTriggered: mb.actionPaletteRequested() }
         Action { text: qsTr("Test Patterns"); onTriggered: Screens.openWindow("testPatterns") }
         Action { text: qsTr("Web Control"); onTriggered: NetworkApi.running ? Qt.openUrlExternally(NetworkApi.url) : mb.networkSettingsRequested() }
     }
-    EditorMenu { enabled: mb.editMode; onCommand: (c) => mb.editCommand(c) }
+    EditorMenu { id: editorMenu; enabled: mb.editMode; onCommand: (c) => mb.editCommand(c) }
     Menu {
         title: qsTr("&Window")
         Action { text: qsTr("Find My Mouse"); shortcut: "Alt+M"; onTriggered: Screens.openWindow("findMouse") }

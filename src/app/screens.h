@@ -99,6 +99,7 @@ public:
     Q_INVOKABLE QString addMask(const QString &name, const QString &preset = "frame", double amount = 0.1);
     Q_INVOKABLE void removeMask(const QString &uuid);
     Q_INVOKABLE void renameMask(const QString &uuid, const QString &name);
+    Q_INVOKABLE QVariantMap maskPreset(const QString &uuid) const;   // {preset, amount} its shapes come from; preset "" = drawn by hand
     Q_INVOKABLE void setMaskPreset(const QString &uuid, const QString &preset, double amount);
     // Opens the mask as a one-slide document for the slide editor and returns its path; edits flow back into the mask.
     Q_INVOKABLE QString editMask(const QString &uuid);

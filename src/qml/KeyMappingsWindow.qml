@@ -17,16 +17,16 @@ ShowControlsWindow {
 
     readonly property var rows: {
         if (KeyMap.revision < 0 || Screens.revision < 0 || StageLayouts.revision < 0 || !visible) return []
-        const out = menu.commands.map(c => ({ kind: "menu", id: c.id, name: c.id.replace(/\//g, " ▸ "), def: c.def }))
+        const out = menu.commands.map(c => ({ kind: "menu", id: c.id, name: c.id.replace(/\//g, " ▸ "), def: c.def, mode: c.mode }))
             .concat(KeyMap.targets().map(t => ({ kind: t.kind, id: t.id, name: t.name, def: "", missing: t.missing === true })))
         const used = {}
         for (const r of out) {
             const own = KeyMap.sequence(r.kind, r.id)
             r.custom = own !== undefined
             r.seq = r.custom ? own : r.def
-            if (r.seq) used[r.seq] = (used[r.seq] || 0) + 1
+            if (r.seq) (used[r.seq] = used[r.seq] || []).push(r)
         }
-        for (const r of out) r.conflict = !!r.seq && used[r.seq] > 1
+        for (const r of out) r.conflict = !!r.seq && used[r.seq].some(o => o !== r && !(o.mode && r.mode && o.mode !== r.mode))
         return out
     }
     readonly property var shown: rows.filter(r => (!customizedOnly || r.custom) && (!conflictsOnly || r.conflict)

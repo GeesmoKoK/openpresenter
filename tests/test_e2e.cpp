@@ -609,6 +609,15 @@ private slots:
         QCOMPARE(d.windows_keymappings_size() + d.macos_keymappings_size(), 1);
     }
 
+    void noKeyConflictsAtFirst()
+    {
+        js("KeyMap.resetAll(); keyMappings.show()");
+        QCOMPARE(js("keyMappings.rows.filter(r => r.conflict).map(r => r.name).join()").toString(), QString());
+        js("KeyMap.assign('menu', 'View/Calendar', 'Calendar', 'Ctrl+P')");
+        const auto put = qScopeGuard([this] { js("KeyMap.resetAll(); keyMappings.close()"); });
+        QCOMPARE(js("keyMappings.rows.filter(r => r.conflict).length").toInt(), 2);
+    }
+
     void keyMappingsWindowRecordsKeys()
     {
         js("keyMappings.show()");

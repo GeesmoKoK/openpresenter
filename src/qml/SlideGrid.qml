@@ -148,13 +148,18 @@ Rectangle {
         anchors.bottomMargin: footer.glass ? 0 : footer.height
         spacing: 0
 
-        Loader {
-            id: view
+        SplitView {
+            id: split
             Layout.fillWidth: true; Layout.fillHeight: true
-            sourceComponent: root.feeding ? feed : single
+            orientation: Qt.Vertical
+            handle: SplitBar {}
+            Loader {
+                id: view
+                SplitView.fillHeight: true; SplitView.minimumHeight: 60
+                sourceComponent: root.feeding ? feed : single
+            }
+            TimelinePanel { SplitView.preferredHeight: Math.max(110, Math.min(190, split.height * 0.42)); SplitView.minimumHeight: 110; visible: root.timelineOpen && root.path.length > 0; path: root.path; slides: slides }
         }
-        TimelinePanel { Layout.fillWidth: true; Layout.preferredHeight: 190; visible: root.timelineOpen && root.path.length > 0; path: root.path; slides: slides }
-
     }
     GlassBar {
         id: footer

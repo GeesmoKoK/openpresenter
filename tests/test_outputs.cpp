@@ -1345,6 +1345,47 @@ private slots:
         s->removeLook(look);
     }
 
+    void maskPresetIsRead()
+    {
+        auto *s = Screens::instance();
+        for (const char *p : {"frame", "letterbox", "pillarbox", "top", "bottom", "blank"}) {
+            const QString m = s->addMask("M", p, 0.23);
+            QCOMPARE(s->maskPreset(m)["preset"].toString(), QString(p));
+            if (QString(p) != "blank") QVERIFY(qAbs(s->maskPreset(m)["amount"].toDouble() - 0.23) < 1e-6);
+            s->removeMask(m);
+        }
+        const QString m = s->addMask("M", "letterbox", 0.2), path = s->editMask(m);
+        auto *slide = pro::mutableSlideOf(DocStore::instance()->get(path)->mutable_cues(0))->mutable_base_slide();
+        slide->mutable_elements(0)->mutable_element()->mutable_bounds()->mutable_size()->set_width(900);
+        DocStore::instance()->touch(path);
+        QCOMPARE(s->maskPreset(m)["preset"].toString(), QString());   // drawn by hand
+        s->removeMask(m);
+    }
+
+    void addedTracksLeaveTheOthers()
+    {
+        auto *ab = AudioPlaylists::instance();
+        const QString before = ab->currentPlaylist();
+        QVariantList f;
+        for (const char *n : {"t1", "t2", "t3"}) { QFile w(g_tmp->filePath(QString(n) + ".wav")); QVERIFY(w.open(QIODevice::WriteOnly)); f << QUrl::fromLocalFile(w.fileName()); }
+        auto state = [&] { QStringList r; for (const auto &t : ab->tracks()) r << t.toMap()["playback"].toString() + t.toMap()["amount"].toString(); return r; };
+        const QString a = ab->createPlaylist("One loops");
+        ab->addFiles({f[0], f[1]});
+        ab->setTrackPlayback(0, "loop");
+        ab->addFiles({f[2]});
+        QCOMPARE(state(), (QStringList{"loop0", "stop0", "stop0"}));
+        const QString b = ab->createPlaylist("Next");
+        ab->addFiles({f[0], f[1]});
+        ab->setBehavior("next");
+        ab->setTrackPlayback(1, "count", 3);
+        ab->addFiles({f[2]});
+        QCOMPARE(state(), (QStringList{"stop0", "count3", "stop0"}));
+        ab->removeTrack(0); ab->removeTrack(0);
+        QCOMPARE(ab->behavior(), QString("next"));   // the new one goes on like the list
+        ab->deletePlaylist(a); ab->deletePlaylist(b);
+        ab->setCurrentPlaylist(before);
+    }
+
     void freeFormMask()
     {
         auto *s = Screens::instance();
