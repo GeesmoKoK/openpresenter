@@ -117,7 +117,7 @@ MenuBar {
     }
     Menu {
         title: qsTr("&Presentation")
-        Action { text: qsTr("New Slide"); shortcut: "Ctrl+Shift+N"; enabled: App.selectedPath.length > 0; onTriggered: SlideOps.addSlide(App.selectedPath, "") }
+        Action { text: qsTr("New Slide"); shortcut: "Ctrl+Shift+N"; enabled: App.selectedPath.length > 0; onTriggered: mb.editCommand("newSlide") }
         LiveAction { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.stepKeys; onTriggered: mb.stepRequested(1) }
         LiveAction { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.stepKeys; onTriggered: mb.stepRequested(-1) }
         LiveAction { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: if (KeyMap.mainFocused || KeyMap.outputFocused) MediaPlaylists.step(1) }

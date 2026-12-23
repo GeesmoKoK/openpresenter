@@ -10,6 +10,7 @@
 #include "macros.h"
 #include "mediaplaylists.h"
 #include "screens.h"
+#include "mediaengine.h"
 #include "messages.h"
 #include "props.h"
 #include "renderer.h"
@@ -377,6 +378,22 @@ private slots:
             QCOMPARE(timers->isRunning(timer), !pressed);
         }
         timers->stop(timer);
+    }
+
+    // Clear Media and Clear Audio also stop what of that layer is still waiting, and only that
+    void clearingALayerStopsItsWaitingAction()
+    {
+        auto *app = AppController::instance();
+        const QString png = QDir(QDir::tempPath()).filePath("op-delayed.png");
+        QImage(8, 8, QImage::Format_RGB32).save(png);
+        const auto restore = qScopeGuard([&] { app->clearAll(); QFile::remove(png); });
+        for (const bool media : {true, false}) {
+            app->clearAll();
+            Actions::instance()->runMaps({QVariantMap{{"type", "media"}, {"file", png}, {"delay", 0.1}, {"enabled", true}}}, false);
+            if (media) app->clearMedia(); else app->clearAudio();
+            QTest::qWait(250);
+            QCOMPARE(MediaEngine::instance()->current()["file"].toString().isEmpty(), media);
+        }
     }
 
     // The time is past already: the message goes each time it is shown, not only the first

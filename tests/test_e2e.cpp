@@ -1872,14 +1872,17 @@ private slots:
         QTRY_VERIFY(item("biblePassage") && item("biblePassage")->isVisible());
         auto type = [&](const char *t) {
             auto *field = item("biblePassage");
+            QTRY_VERIFY(win->isActive());
             field->forceActiveFocus();
+            QTRY_VERIFY(field->hasActiveFocus());
             QMetaObject::invokeMethod(field, "selectAll");
             for (const char *c = t; *c; ++c) QTest::keyClick(win, *c);
+            QCOMPARE(field->property("text").toString(), QString(t));   // failed twice on a busy machine: were the keys lost?
             key(Qt::Key_Return);
         };
         auto verse = [&]() -> QQuickItem * { auto *g = item("bibleGrid"); QQuickItem *t = nullptr; if (g) QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, 0)); return t; };
         type("Psalm 23:1");
-        QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));   // failed once on a busy machine: were the keys lost, or the tile?
+        QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));
         QTRY_VERIFY(verse());
         QTest::qWait(50);
         click(verse());
@@ -3289,6 +3292,42 @@ private slots:
         js("Screens.removeLook('" + look + "')");
         app->deletePlaylist(pl);
         app->deletePlaylist(other);
+    }
+
+    // An arrangement that does not play the last group: a new slide goes where it is seen
+    void newSlidesAreSeen()
+    {
+        const QString f = lib("Amazing Grace"), list = app->createPlaylist("Arranged");
+        const auto restore = qScopeGuard([&, was = DocStore::instance()->get(f)->SerializeAsString()] {
+            app->deletePlaylist(list);
+            app->setCurrentPlaylist({});
+            DocStore::instance()->get(f)->ParseFromString(was);
+            DocStore::instance()->touch(f);
+            DocStore::instance()->save(f);
+        });
+        const auto *p = DocStore::instance()->get(f);
+        QVERIFY(p->cue_groups_size() > 2);
+        const QString g0 = pro::uuid(p->cue_groups(0).group().uuid()), g1 = pro::uuid(p->cue_groups(1).group().uuid());
+        const QString arr = js("LibraryOps.newArrangement('" + f + "', 'Short', false)").toString();
+        js(QString("LibraryOps.setArrangementGroups('%1','%2',['%3','%4'])").arg(f, arr, g1, g0));
+        app->setCurrentPlaylist(list);
+        app->addToPlaylist(f);
+        app->setPlaylistItemArrangement(0, arr);
+        app->setSelectedItem(0);
+        js("grid.viewMode = 'grid'");
+        const int n = p->cue_groups(0).cue_identifiers_size() + p->cue_groups(1).cue_identifiers_size();
+        auto shown = [&] { return item("slideGrid") ? item("slideGrid")->property("count").toInt() : -1; };
+        QTRY_COMPARE(shown(), n);
+        focusSlides();
+        js("grid.command('deselect')");
+        key(Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(shown(), n + 1);
+        QTRY_COMPARE(js("grid.selectedRow").toInt(), n);          // at the end, selected
+        js("grid.command('copy'); grid.command('deselect'); grid.command('paste')");
+        QTRY_COMPARE(shown(), n + 2);
+        js("EditorOps.undo('" + f + "')");
+        js("EditorOps.undo('" + f + "')");
+        QTRY_COMPARE(shown(), n);
     }
 
     // Go to Next and Transition of the slide menu are for the selection; a duplicate has no hot key of its own

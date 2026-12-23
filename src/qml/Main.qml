@@ -48,7 +48,7 @@ ApplicationWindow {
         onToggleStage: Screens.stageEnabled = !Screens.stageEnabled
         editMode: win.mode === "edit" || win.mode === "theme"
         // the shortcuts of the menu bar also arrive from the tool windows: there they must not edit what is behind
-        onEditCommand: (c) => { if (!KeyMap.mainFocused) { const w = KeyMap.focusWindow; if (w && w.editCommand) w.editCommand(c); return } if (win.mode === "show" && mediaBin.focused && mediaBin.command(c)) return; if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c); else if (win.mode === "reflow") reflow.command(c) }
+        onEditCommand: (c) => { if (c === "newSlide") { if (editMode) editor.addSlide(); else grid.addSlide(); return } if (!KeyMap.mainFocused) { const w = KeyMap.focusWindow; if (w && w.editCommand) w.editCommand(c); return } if (win.mode === "show" && mediaBin.focused && mediaBin.command(c)) return; if (editMode) editor.command(c); else if (win.mode === "show") grid.command(c); else if (win.mode === "reflow") reflow.command(c) }
         onRevealRequested: { win.setMode("show"); library.reveal(App.selectedPath) }
         onViewModeRequested: (m) => { win.setMode("show"); grid.viewMode = m }
         continuous: grid.continuous

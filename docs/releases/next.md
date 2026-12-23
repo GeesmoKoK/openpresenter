@@ -31,3 +31,5 @@ Changes after 0.2.3, for the notes of the next version.
 - A message that clears when its timers end also does so when its time is already past and it is shown again.
 - An audio playlist goes on to the next track when a file is missing.
 - Ctrl+Z no longer needs a second press after a field was only visited.
+- Clear Media and Clear Audio also stop a delayed background or sound of the slide that has not started yet.
+- New Slide and Paste in a playlist item with its own arrangement: the slide goes where you see it. Ctrl+Shift+N adds after the selected slide.

@@ -59,6 +59,10 @@ Rectangle {
     readonly property bool groupedGrid: viewMode !== "table" && opt(viewMode, "byGroup", false)
     readonly property int currentCue: { if (slides.count < 0) return -1; return slides.cueAt(selectedRow) }
 
+    // with nothing selected: after the last slide of the view, which is not always the last one of the song
+    readonly property int insertAfter: currentCue >= 0 ? currentCue : slides.count > 0 ? slides.cueAt(slides.count - 1) : -1
+    function addSlide() { slideOp(() => [SlideOps.addSlide(path, "", insertAfter)]) }
+
     // Slide edits go through the editor's undo stack, so Ctrl+Z works in Show mode too. f may return the cues to select.
     function slideOp(f) {
         if (!path) return
@@ -76,7 +80,7 @@ Rectangle {
         else if (c === "redo") EditorOps.redo(path)
         else if (c === "selectAll") { if (slides.count) select(Array.from({ length: slides.count }, (_, i) => i), Math.max(0, selectedRow)) }
         else if (c === "deselect") selectedRow = -1
-        else if (c === "paste") { if (SlideOps.canPaste()) slideOp(() => SlideOps.pasteSlides(path, last)) }
+        else if (c === "paste") { if (SlideOps.canPaste()) slideOp(() => SlideOps.pasteSlides(path, last < 0 ? insertAfter : last)) }
         else if (last < 0) return
         else if (c === "copy") SlideOps.copySlides(path, cues)
         else if (c === "duplicate") slideOp(() => SlideOps.duplicateSlides(path, cues))
@@ -171,7 +175,7 @@ Rectangle {
             anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8
             spacing: 4
             ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; enabled: root.path.length > 0
-                onClicked: root.slideOp(() => [SlideOps.addSlide(root.path, "", root.currentCue)]); ToolTip.text: qsTr("New Slide") }
+                onClicked: root.addSlide(); ToolTip.text: qsTr("New Slide") }
             TransitionButton { objectName: "slideTransition"; which: "slide" }
             Text { textFormat: Text.PlainText; text: Transitions.slide.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
             Item { Layout.fillWidth: true }

@@ -373,7 +373,9 @@ Actions::Actions(QObject *parent) : QObject(parent)
 {
     auto *app = AppController::instance();
     connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue, Screens::instance()->isAnnouncement(path)); scheduleAdvance(path, cue); });
-    connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l != "all" && l != "slide") return;
+    connect(app, &AppController::clearRequested, this, [this](const QString &l) {
+        if (!m_acting) { m_mediaCleared += l == "media"; m_audioCleared += l == "audio"; }
+        if (l != "all" && l != "slide") return;
         cancelAutoAdvance();
         if (l == "all") cancelWaiting();
         else if (!m_acting) ++m_slideCleared;
@@ -533,8 +535,12 @@ void Actions::runMaps(const QVariantList &list, bool ann)
 
 void Actions::run(const Action &a, bool ann)
 {
-    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann, slide = m_ofSlide, all = m_cleared, own = m_slideCleared] {
-        if (all != m_cleared || (slide && !ann && own != m_slideCleared)) return;
+    // of a sound or a picture also the clearing of its own layer counts
+    static int never = 0;
+    const QString type = a.delay_time() > 0 && !ann ? toMap(a)["type"].toString() : QString();
+    int &layer = type == "media" ? m_mediaCleared : type == "audio" ? m_audioCleared : never;
+    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann, slide = m_ofSlide, all = m_cleared, own = m_slideCleared, &layer, was = layer] {
+        if (layer != was || all != m_cleared || (slide && !ann && own != m_slideCleared)) return;
         const QScopedValueRollback of(m_ofSlide, slide); runNow(a, ann);
     });
     else runNow(a, ann);

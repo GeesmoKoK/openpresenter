@@ -84,7 +84,7 @@ private:
     void onMediaEnded(const QString &file, bool audio);
     void scheduleAdvance(const QString &path, int cue);
     bool m_acting = false;    // running an action: what that clears does not cancel its neighbours
-    int m_cleared = 0, m_slideCleared = 0;   // counts; actions still waiting from before the operator cleared do not run
+    int m_cleared = 0, m_slideCleared = 0, m_mediaCleared = 0, m_audioCleared = 0;   // counts; actions still waiting from before the operator cleared do not run
     bool m_ofSlide = false;   // running the actions of a slide, or what those start
     int m_busy = 0;
     int m_depth = 0;   // guard: macros, playlists and presentations that start themselves
