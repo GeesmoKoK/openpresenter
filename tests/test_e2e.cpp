@@ -1,3 +1,4 @@
+#include <QSaveFile>
 #include <QRandomGenerator>
 // End to end: loads the real main window and drives it with clicks and keys on copies of the fixtures.
 // Everything lives in a temporary directory; nothing outside it is read as settings or written.
@@ -29,6 +30,7 @@
 #include "mediaengine.h"
 #include "mediaplaylists.h"
 #include "networkapi.h"
+#include "notifications.h"
 #include "pp22.h"
 #include "settings.h"
 #include "timers.h"
@@ -2262,6 +2264,96 @@ private slots:
         DocStore::instance()->forget(theme);              // as after a restart: in the order of the file
         QCOMPARE(id(js("Messages.themeSlideIndex('" + m + "')").toInt()), last);
         QVERIFY(id(n - 1) != last);
+    }
+
+    // what cannot be read is kept and told, never written over in silence
+    void damagedFilesAreKeptAndTold()
+    {
+        auto *news = Notifications::instance();
+        auto told = [&](const QString &part) { for (const auto &v : news->items()) if (v.toMap()["text"].toString().contains(part)) return true; return false; };
+        news->clear();
+        const auto quiet = qScopeGuard([&] { news->clear(); });
+        QDir lists(QDir(app->proRoot()).filePath("Playlists"));
+        const QString pl = app->createPlaylist("Before the damage"), file = lists.filePath("Library");
+        QFile f(file);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray good = f.readAll();
+        f.close();
+        auto write = [&](const QByteArray &bytes, int later) {   // replaced, as a sync program does: the watcher sees it
+            QSaveFile o(file);
+            QVERIFY(o.open(QIODevice::WriteOnly));
+            o.write(bytes);
+            o.flush();
+            o.setFileTime(QDateTime::currentDateTime().addSecs(later), QFileDevice::FileModificationTime);
+            QVERIFY(o.commit());
+        };
+        write(good.first(good.size() - 5), 10);
+        QTRY_VERIFY(told("was not read"));
+        app->createPlaylist("After");                     // writes the file
+        const QStringList kept = lists.entryList({"Library.damaged-*"});
+        QCOMPARE(kept.size(), 1);
+        QFile k(lists.filePath(kept[0]));
+        QVERIFY(k.open(QIODevice::ReadOnly));
+        QCOMPARE(k.readAll(), good.first(good.size() - 5));
+        k.remove();
+        write(good, 20);
+        QTRY_VERIFY([&] { for (const auto &v : app->playlists()) if (v.toMap()["uuid"].toString() == pl) return true; return false; }());
+        app->deletePlaylist(pl);
+
+        const QString song = QFileInfo(lib("It Is Well")).dir().filePath("Cut.pro");
+        QFile whole(lib("It Is Well")), cut(song);
+        QVERIFY(whole.open(QIODevice::ReadOnly) && cut.open(QIODevice::WriteOnly));
+        cut.write(whole.read(700));
+        cut.close();
+        QVERIFY(!DocStore::instance()->get(song));
+        QTRY_VERIFY(told("Cut.pro"));
+        QVERIFY(cut.remove());
+
+        QFile none(tmp->filePath("root/Media/none.png"));
+        QVERIFY(none.open(QIODevice::WriteOnly));
+        none.write("no picture");
+        none.close();
+        app->triggerMedia(none.fileName());
+        QTRY_VERIFY(told("none.png"));
+        app->clearMedia();
+        none.remove();
+#ifndef Q_OS_WIN
+        const QString dir = QFileInfo(lib("It Is Well")).absolutePath();
+        const auto was = QFile::permissions(dir);
+        QVERIFY(QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        const QString made = app->newPresentation("Nowhere");
+        QFile::setPermissions(dir, was);
+        if (!made.isEmpty()) app->deletePresentation(made);   // root may write anywhere
+        else QTRY_VERIFY(told("Nowhere"));
+#endif
+    }
+
+    // Return closes a box that only tells, and names a group at once
+    void returnWorksInDialogs()
+    {
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(1));
+        focusSlides();
+        js("about.open()");
+        QObject *about = js("about").value<QObject *>();
+        QVERIFY(about);
+        QTRY_VERIFY(about->property("opened").toBool());
+        key(Qt::Key_Return);
+        QTRY_VERIFY(!about->property("visible").toBool());
+        QCOMPARE(app->liveRow(), 1);
+        const QString f = lib("It Is Well");
+        const int cue = cueOf(f, 3);
+        QVERIFY(slideMenu(cue, {"Group", "Other…"}));
+        QObject *field = win->findChild<QObject *>("otherGroup");
+        QVERIFY(field);
+        QTRY_VERIFY(field->property("activeFocus").toBool());
+        for (const char *c = "Vamp"; *c; ++c) QTest::keyClick(win, *c);
+        key(Qt::Key_Return);
+        auto group = [&] { for (const auto &r : pro::slidesInOrder(*DocStore::instance()->get(f), app->arrangementOf(f))) if (r.cueIndex == cue) return r.groupName; return QString(); };
+        QTRY_COMPARE(group(), QString("Vamp"));
+        js("EditorOps.undo('" + f + "')");
+        QVERIFY(group() != "Vamp");
     }
 
     // the keys of an open question are not for the show behind it; the clears stay for an emergency

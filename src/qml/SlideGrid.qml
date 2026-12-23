@@ -331,7 +331,8 @@ Rectangle {
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        TextField { id: groupName; placeholderText: qsTr("Name"); width: 220 }
+        TextField { id: groupName; objectName: "otherGroup"; placeholderText: qsTr("Name"); implicitWidth: 220; onAccepted: newGroup.accept() }
+        onOpened: groupName.forceActiveFocus()
         onAccepted: { root.assignOtherGroup(ctx.cue, groupName.text); groupName.text = "" }
     }
 

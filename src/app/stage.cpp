@@ -193,7 +193,7 @@ void StageLayouts::reload()
         const QByteArray b = f.readAll();
         if (!m_doc.ParseFromArray(b.constData(), int(b.size()))) { // keep the unreadable file, defaults would overwrite it
             m_doc.Clear();
-            QFile::copy(f.fileName(), f.fileName() + QDateTime::currentDateTime().toString(".'damaged'-yyyyMMdd-HHmmss"));
+            Notifications::instance()->loaded(f.fileName(), false);
         }
     }
     if (m_doc.layouts_size() == 0) {

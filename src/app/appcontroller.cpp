@@ -13,6 +13,7 @@
 #include "settings.h"
 #include "slideview.h"
 #include "themes.h"
+#include <QImageReader>
 #include <QDir>
 #include <QDirIterator>
 #include <QSaveFile>
@@ -58,6 +59,7 @@ AppController::AppController(QObject *parent) : QObject(parent)
 void AppController::setupRoot()
 {
     QDir().mkpath(libraryDir());
+    QImageReader::setAllocationLimit(1024);   // MB: a graphic of 12000 x 9000 takes 412
     QDir().mkpath(QDir(m_root).filePath("Playlists"));
     QDir().mkpath(QDir(m_root).filePath("Media"));   // MediaBin lists the cwd if this is missing
     QDir().mkpath(QDir(m_root).filePath("Content"));   // toolbar Content: the Media Bin lists it (FolderListModel shows the cwd if missing)
@@ -170,7 +172,7 @@ QString AppController::newPresentation(const QString &name)
     QString path = uniquePath(libraryDir(), name.isEmpty() ? tr("Untitled") : name);
     auto p = pro::newPresentation(QFileInfo(path).completeBaseName());
     Themes::instance()->styleNew(pro::mutableSlideOf(p.mutable_cues(pro::addTextSlide(p, QString())))->mutable_base_slide());
-    if (!pro::savePresentation(path, p)) return {};
+    if (!Notifications::instance()->created(path, pro::savePresentation(path, p))) return {};
     refreshLibrary();
     return path;
 }
@@ -299,7 +301,7 @@ QString AppController::duplicatePresentation(const QString &path)
     pro::newUuid(copy.mutable_uuid());
     QString dst = uniquePath(QFileInfo(path).absolutePath(), QFileInfo(path).completeBaseName() + " " + tr("copy"));
     copy.set_name(QFileInfo(dst).completeBaseName().toStdString());
-    if (!pro::savePresentation(dst, copy)) return {};
+    if (!Notifications::instance()->created(dst, pro::savePresentation(dst, copy))) return {};
     refreshLibrary();
     return dst;
 }
@@ -312,7 +314,7 @@ void AppController::loadPlaylists()
     m_playlistTime = QFileInfo(playlistFile()).lastModified();
     // earlier OpenPresenter versions named the file after the library
     const QString file = QFileInfo::exists(playlistFile()) ? playlistFile() : QDir(m_root).filePath("Playlists/" + m_library);
-    if (!pro::loadPlaylist(file, m_playlists) || !m_playlists.has_root_node()) {
+    if (!Notifications::instance()->loaded(file, pro::loadPlaylist(file, m_playlists)) || !m_playlists.has_root_node()) {
         m_playlists.Clear();
         m_playlists.set_type(rv::data::PlaylistDocument::TYPE_PRESENTATION);
         auto *root = m_playlists.mutable_root_node();

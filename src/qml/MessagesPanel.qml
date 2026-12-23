@@ -223,7 +223,8 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        ShowControlsField { id: tokenName; width: 200; placeholderText: qsTr("Token name") }
+        ShowControlsField { id: tokenName; implicitWidth: 200; placeholderText: qsTr("Token name"); onAccepted: tokenDialog.accept() }
+        onOpened: tokenName.forceActiveFocus()
         onAccepted: if (tokenName.text.trim().length) msgText.insertToken(tokenName.text.trim())
     }
 }

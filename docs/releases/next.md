@@ -23,3 +23,7 @@ Changes after 0.2.4, for the notes of the next version.
 - Settings ▸ Groups and Labels: the first click after typing a name is no longer lost.
 - While a question is open, the arrow keys, numbers and hot keys no longer move the show behind it. The clear keys (F1 to F7) still work.
 - Network control: showing another song from a remote no longer takes the editor away from the operator. `/v1/presentation/active/next/trigger` and `previous` work.
+- A damaged playlist or settings file is no longer replaced in silence: it is kept under another name and Notifications says so. Damaged presentations and pictures are named there too.
+- New Presentation and Duplicate say so when the library folder cannot be written to.
+- Very large PNG pictures are shown.
+- "Other Group" and "Text Token" can be filled in and accepted with the keyboard, and Return closes boxes that only have OK.

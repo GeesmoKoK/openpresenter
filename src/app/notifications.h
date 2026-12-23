@@ -1,4 +1,7 @@
 #pragma once
+#include <QFileInfo>
+#include <QFile>
+#include <QUrl>
 #include <QDateTime>
 #include <QDir>
 #include <QSet>
@@ -40,6 +43,27 @@ public:
             post("save", tr("Could not save %1. Check the disk and the permissions of its folder: until it is saved, its changes are lost when the program closes.").arg(QDir::toNativeSeparators(file)));
         }
         return ok;
+    }
+    // After reading a file that will be written again: one that cannot be read is copied aside first, what is saved in its place would end it.
+    bool loaded(const QString &file, bool ok)
+    {
+        const QFileInfo f(file);
+        if (ok || !f.size()) return ok;
+        const QString copy = file + f.lastModified().toString(".'damaged'-yyyyMMdd-HHmmss");
+        if (QFileInfo::exists(copy) || QFile::copy(file, copy))
+            post("save", tr("%1 is damaged and was not read. It was kept as %2.").arg(QDir::toNativeSeparators(file), QFileInfo(copy).fileName()));
+        else post("save", tr("%1 cannot be read, and it could not be copied either.").arg(QDir::toNativeSeparators(file)));
+        return ok;
+    }
+    bool created(const QString &file, bool ok)
+    {
+        if (!ok) post("save", tr("Could not create %1. Check the disk and the permissions of its folder.").arg(QDir::toNativeSeparators(file)));
+        return ok;
+    }
+    Q_INVOKABLE void unreadablePicture(const QUrl &url)
+    {
+        const QString file = url.toLocalFile();
+        if (QFileInfo::exists(file)) post("media", tr("The picture %1 cannot be shown: it is damaged or too large.").arg(QDir::toNativeSeparators(file)));
     }
     Q_INVOKABLE void markRead() { if (std::exchange(m_unread, 0)) emit changed(); }
     Q_INVOKABLE void clear() { m_items.clear(); m_unread = 0; emit changed(); }

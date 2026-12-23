@@ -6,6 +6,9 @@ import OpenPresenter
 C.Dialog {
     id: d
     padding: 16; topPadding: 6
+    readonly property bool message: opened && standardButtons === C.Dialog.Ok   // nothing to decide: Return closes it
+    onMessageChanged: KeyMap.message = message
+    Shortcut { sequences: ["Return", "Enter"]; enabled: d.message; onActivated: d.accept() }
     background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
     header: Text {
         visible: d.title.length > 0

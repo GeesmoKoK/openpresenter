@@ -1,3 +1,4 @@
+#include "notifications.h"
 #include "screens.h"
 #include "actions.h"
 #include "appcontroller.h"
@@ -239,7 +240,7 @@ void Screens::reload()
         const QByteArray b = f.readAll();
         if (!m_ws.ParseFromArray(b.constData(), int(b.size()))) { // keep the unreadable file, defaults would overwrite it
             m_ws.Clear();
-            QFile::copy(f.fileName(), f.fileName() + QDateTime::currentDateTime().toString(".'damaged'-yyyyMMdd-HHmmss"));
+            Notifications::instance()->loaded(f.fileName(), false);
         }
     }
     ensureDefaults();

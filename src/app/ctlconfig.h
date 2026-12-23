@@ -36,7 +36,7 @@ template <class M> bool saveFile(const QString &path, const M &m)
     return f.commit();
 }
 
-template <class M> bool load(const QString &name, M &m) { return loadFile(configPath(name), m); }
+template <class M> bool load(const QString &name, M &m) { return Notifications::instance()->loaded(configPath(name), loadFile(configPath(name), m)); }
 template <class M> bool save(const QString &name, const M &m) { return Notifications::instance()->saved(configPath(name), saveFile(configPath(name), m)); }
 
 // Path of an in-memory presentation (held by DocStore, never saved by us) used to render

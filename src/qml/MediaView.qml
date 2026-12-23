@@ -100,6 +100,7 @@ Item {
                     source: view.video || !view.content ? "" : view.c.video ? view.poster : view.c.source || ""
                     asynchronous: true; mipmap: true
                     sourceSize.width: 1920
+                    onStatusChanged: if (status === Image.Error) Notifications.unreadablePicture(source)
                     fillMode: Image.Stretch
                 }
                 VideoOutput {

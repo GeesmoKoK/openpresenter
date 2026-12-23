@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "transitions.h"
 #include "themes.h"
+#include "notifications.h"
 #include <QDir>
 #include <QSet>
 #include <QTextDocument>
@@ -720,7 +721,7 @@ QString Bibles::saveAsPresentation()
     const QString dst = imp::uniqueFile(app->libraryDir(lib.isEmpty() ? QString() : lib), QString::fromStdString(p->name()), "pro");
     rv::data::Presentation copy = *p;
     pro::newUuid(copy.mutable_uuid());
-    if (!pro::savePresentation(dst, copy)) return {};
+    if (!Notifications::instance()->created(dst, pro::savePresentation(dst, copy))) return {};
     app->refreshLibrary();
     return dst;
 }

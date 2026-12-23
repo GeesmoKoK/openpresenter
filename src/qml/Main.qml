@@ -178,7 +178,7 @@ ApplicationWindow {
     Shortcut { sequence: "PgUp"; enabled: win.clicker; onActivated: win.showKey("PgUp") }
     Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: win.showKey("Down") }
     Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: win.showKey("Up") }
-    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: win.showKey("Return") }
+    Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys && !KeyMap.message; onActivated: win.showKey("Return") }
     readonly property bool editing: win.mode === "edit" || win.mode === "reflow"
     Binding { target: App; property: "editing"; value: win.editing }
     function step(by) {

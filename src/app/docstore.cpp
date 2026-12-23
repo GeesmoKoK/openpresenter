@@ -29,7 +29,10 @@ rv::data::Presentation *DocStore::get(const QString &path)
     if (auto it = m_docs.find(path); it != m_docs.end()) return it->get();
     if (ctl::isScratch(path)) return nullptr;   // ours are only in memory; a file with that name in the shared folder is somebody else's
     auto p = std::make_shared<rv::data::Presentation>();
-    if (!(theme::isTheme(path) ? theme::load(path, *p) : pro::loadPresentation(path, *p))) return nullptr;
+    if (!(theme::isTheme(path) ? theme::load(path, *p) : pro::loadPresentation(path, *p))) {
+        if (!theme::isTheme(path) && QFileInfo::exists(path)) Notifications::instance()->post("media", QObject::tr("%1 is damaged and cannot be opened.").arg(QDir::toNativeSeparators(path)));
+        return nullptr;
+    }
     m_docs.insert(path, p);
     m_time[path] = QFileInfo(path).lastModified();
     return p.get();

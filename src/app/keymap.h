@@ -30,6 +30,7 @@ class KeyMap : public QObject {
     Q_PROPERTY(QString number READ number NOTIFY numberChanged)                // slide number being typed: Enter goes to it
     Q_PROPERTY(bool peek MEMBER m_peek NOTIFY peekChanged)                     // ~ held down: Easy view
     // The keyboard is on the main window, not on a tool window (whose `active` says the same for both: one belongs to the other)
+    Q_PROPERTY(bool message MEMBER m_message NOTIFY messageChanged)   // a box with nothing but OK is open: Return is for it
     Q_PROPERTY(bool mainFocused READ mainFocused NOTIFY mainFocusedChanged)
     Q_PROPERTY(QObject *focusWindow READ focusWindow NOTIFY mainFocusedChanged)   // a tool window with editCommand(c) gets the edit commands of the menu bar
     // The keyboard is on an output window: a clicker has to work there too
@@ -66,6 +67,7 @@ public:
 signals:
     void pressed(QPointF scene);   // any mouse press on the main window, before the item under it gets it
     void mainFocusedChanged();
+    void messageChanged();
     void changed();
     void enabledChanged();
     void peekChanged();
@@ -84,5 +86,5 @@ private:
     QString m_number;
     QTimer m_numberTimer;
     int m_rev = 0;
-    bool m_hotKeys = true, m_commands = true, m_peek = false;
+    bool m_hotKeys = true, m_commands = true, m_peek = false, m_message = false;
 };
