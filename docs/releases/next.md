@@ -23,3 +23,4 @@ Changes after 0.2.3, for the notes of the next version.
 - A name that begins with a dot no longer hides a library or a song.
 - Renaming props, macros and audio: the keyboard is in the name field, and Return accepts. An empty name leaves the old one.
 - Screens and stage layouts: a name typed in the list is kept when you click elsewhere, and Escape leaves the old one.
+- Typing in the text of a message or in a number box: a click on a slide or on another tab stores it and gives Space and the arrows back to the show.

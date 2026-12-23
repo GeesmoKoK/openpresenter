@@ -380,12 +380,15 @@ EditorOps::EditorOps(QObject *parent) : QObject(parent)
     qGuiApp->installEventFilter(this);
 }
 
-// A one-line field that is being typed in, not one in a popup: a dialog minds its own fields
+// A field that is being typed in; of a number box the whole box, which has the focus again when only its text gives it away.
+// Not one in a popup: a dialog minds its own fields. Text on a slide (TextEdit) keeps its selection for the inspector, and so
+// do the blocks of Reflow (keepsTyping).
 static QQuickItem *typedField(QQuickWindow *w)
 {
     auto *f = w ? w->activeFocusItem() : nullptr;
-    if (!f || !f->inherits("QQuickTextInput")) return nullptr;
+    if (!f || !(f->inherits("QQuickTextInput") || f->inherits("QQuickTextArea") || f->inherits("QQuickSpinBox")) || f->property("keepsTyping").toBool()) return nullptr;
     for (auto *i = f; i; i = i->parentItem()) if (i->inherits("QQuickOverlay")) return nullptr;
+    if (auto *box = f->parentItem(); box && box->inherits("QQuickSpinBox")) return box;
     return f;
 }
 

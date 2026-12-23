@@ -4524,6 +4524,60 @@ private slots:
         }
     }
 
+    void textAndNumberBoxesGiveTheKeysBack()
+    {
+        app->setCurrentPlaylist({});
+        select("Blank Slides");
+        js("grid.viewMode = 'grid'");
+        const QString id = js("Messages.add('Notice')").toString();
+        js("Messages.setText('" + id + "', 'Welcome')");
+        const double props = js("Props.transitionDuration").toDouble();
+        const auto restore = qScopeGuard([&] { app->clearAll(); js("Messages.remove('" + id + "')"); js(QString("Props.transitionDuration = %1").arg(props)); });
+        auto stored = [&] { return js("Messages.list.find(m => m.uuid === '" + id + "').text").toString(); };
+        // the slide that was clicked goes live, and Space goes on from it
+        auto show = [&](QQuickItem *field) {
+            QVERIFY(field->hasActiveFocus());
+            click(tile(1));
+            QTRY_COMPARE(app->liveRow(), 1);
+            QVERIFY(!field->hasActiveFocus());
+            key(Qt::Key_Space);
+            QTRY_COMPARE(app->liveRow(), 2);
+        };
+        js("Actions.showTab('messages')");
+        auto row = [&] { return labelled("Notice", item("showControls")); };
+        QTRY_VERIFY(row());
+        QVERIFY(settled(row()));
+        click(row());
+        QTRY_VERIFY(settled(item("messageEdit")));
+        if (!item("messageText") || !item("messageText")->isVisible()) click(item("messageEdit"));
+        QTRY_VERIFY(item("messageText") && item("messageText")->isVisible());
+        QQuickItem *text = item("messageText");
+        QTRY_COMPARE(text->property("text").toString(), QString("Welcome"));
+        QVERIFY(settled(text));
+        click(text);
+        key(Qt::Key_End);
+        for (char c : QByteArray(" all")) QTest::keyClick(win, c);
+        show(text);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(stored(), QString("Welcome all"));
+        // another tab
+        click(text);
+        key(Qt::Key_End);
+        QTest::keyClick(win, 'x');
+        click(item("showTab_props"));
+        QCOMPARE(stored(), QString("Welcome allx"));
+        QTRY_VERIFY(item("propsTransition") && item("propsTransition")->isVisible());
+        QQuickItem *box = item("propsTransition");
+        QVERIFY(settled(box));
+        click(box);
+        QTRY_VERIFY(box->hasActiveFocus());
+        key(Qt::Key_A, Qt::ControlModifier);
+        for (char c : QByteArray("2.5")) QTest::keyClick(win, c);
+        show(box);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(js("Props.transitionDuration").toDouble(), 2.5);
+    }
+
     void typingSurvivesOtherMessagesAndTimers()
     {
         const QString other = js("Messages.add('Leaving')").toString(), mine = js("Messages.add('Notice')").toString();

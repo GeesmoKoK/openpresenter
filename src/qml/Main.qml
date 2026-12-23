@@ -166,7 +166,7 @@ ApplicationWindow {
     function openWindowedOutput(kind) { const u = Screens.firstScreen(kind); if (u) Screens.toggleWindowedOutput(u) }
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
-    readonly property bool typing: !!activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")
+    readonly property bool typing: !!activeFocusItem && activeFocusItem.visible && activeFocusItem.hasOwnProperty("cursorPosition")
     // Next and Previous also go through the verses of the Bible view; the other keys are for the slide view alone
     readonly property bool stepKeys: showKeys || (win.mode === "bible" && App.livePath !== "" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused))
     readonly property bool showKeys: win.mode === "show" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused)   // not from a tool window, whose keys also arrive here

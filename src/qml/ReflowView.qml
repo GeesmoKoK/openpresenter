@@ -185,6 +185,7 @@ Rectangle {
                         TextArea {
                             id: edit
                             objectName: "reflowText"
+                            readonly property bool keepsTyping: true
                             anchors.top: divider.bottom
                             width: parent.width
                             height: Math.max(implicitHeight, 40)
