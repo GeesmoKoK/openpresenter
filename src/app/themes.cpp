@@ -104,6 +104,12 @@ QString Themes::add(const QString &name, const QString &copyOf)
     return path;
 }
 
+static const rv::data::Slide *slideAt(const QString &path, int i)
+{
+    const auto *s = DocStore::instance()->slide(path, i);
+    return s ? &s->base_slide() : nullptr;
+}
+
 QString Themes::rename(const QString &path, const QString &name)
 {
     if (!theme::isTheme(path) || name.trimmed().isEmpty() || name == nameOf(path)) return path;
@@ -111,15 +117,15 @@ QString Themes::rename(const QString &path, const QString &name)
     if (DocStore::instance()->isDirty(path)) DocStore::instance()->save(path);
     const QString to = folder ? freeFolder(name) : freeFolder(name + (QFileInfo(path).suffix().isEmpty() ? QString() : "." + QFileInfo(path).suffix()));
     const auto follow = Screens::instance()->themeUsers(path);
-    const QString was = nameOf(path);
+    const QString was = nameOf(path), own = defaultTheme(), inBible = followed("bible/theme", QSettings().value("bible/options").toMap()["theme"].toString());
     if (!QFile::rename(folder ? QFileInfo(path).path() : path, to)) return path;
     DocStore::instance()->forget(path);
     const QString now = folder ? to + "/Theme" : to;
-    if (defaultTheme().startsWith(path + '#')) QSettings().setValue("theme/default", now + defaultTheme().mid(path.size()));
+    if (own.startsWith(path + '#')) { QSettings().setValue("theme/default", now + own.mid(path.size())); defaultTheme(); }
     follow(now);
     Messages::instance()->themeRenamed(was, nameOf(now));
     QVariantMap bible = QSettings().value("bible/options").toMap();
-    if (const QString t = bible["theme"].toString(); t.startsWith(path + '#')) { bible["theme"] = now + t.mid(path.size()); QSettings().setValue("bible/options", bible); }
+    if (inBible.startsWith(path + '#')) { bible["theme"] = now + inBible.mid(path.size()); QSettings().setValue("bible/options", bible); followed("bible/theme", bible["theme"].toString()); }
     emit changed();
     return now;
 }
@@ -130,12 +136,6 @@ bool Themes::remove(const QString &path)
     DocStore::instance()->forget(path);
     emit changed();
     return true;
-}
-
-static const rv::data::Slide *slideAt(const QString &path, int i)
-{
-    const auto *s = DocStore::instance()->slide(path, i);
-    return s ? &s->base_slide() : nullptr;
 }
 
 void Themes::apply(const QString &path, int cue, const QString &themePath, int index, bool media)
@@ -157,11 +157,24 @@ void Themes::apply(const QString &path, int cue, const QString &themePath, int i
     DocStore::instance()->save(path);
 }
 
-QString Themes::defaultTheme() const { return QSettings().value("theme/default").toString(); }
+QString Themes::defaultTheme() const { return followed("theme/default", QSettings().value("theme/default").toString()); }
+
+QString Themes::followed(const QString &setting, const QString &ref)
+{
+    const QString file = ref.section('#', 0, -2), key = setting + "Slide";
+    const auto *doc = file.isEmpty() ? nullptr : DocStore::instance()->get(file);
+    if (!doc) return ref;
+    auto id = [&](int i) { const auto *s = slideAt(file, i); return s ? pro::uuid(s->uuid()) : QString(); };
+    const QStringList known = QSettings().value(key).toStringList();   // {ref, slide}
+    if (known.value(0) != ref || known.value(1).isEmpty()) { QSettings().setValue(key, QStringList{ref, id(ref.section('#', -1).toInt())}); return ref; }
+    for (int i = 0; i < doc->cues_size(); ++i) if (id(i) == known[1]) return file + "#" + QString::number(i);
+    return {};
+}
 
 void Themes::setDefaultTheme(const QString &t, int slide)
 {
     QSettings().setValue("theme/default", t.isEmpty() ? QString() : QString("%1#%2").arg(t).arg(slide));
+    defaultTheme();   // notes which slide it is
     emit changed();
 }
 

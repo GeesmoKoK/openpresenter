@@ -720,6 +720,13 @@ void AppController::trigger(const QString &path, int cue, int row, int item)
     triggerAs(path, cue, row, it ? pro::uuid(it->uuid()) : QString(), itemArrangement(item));
 }
 
+std::pair<QString, QString> AppController::itemFor(const QString &path) const
+{
+    if (path == m_selectedPath) if (const auto *it = itemAt(m_selectedItem)) return {pro::uuid(it->uuid()), itemArrangement(m_selectedItem)};
+    if (path == m_live.path) return {m_liveUuid, m_live.arrangement};
+    return {};
+}
+
 void AppController::startSelected()
 {
     const auto *doc = DocStore::instance()->get(m_selectedPath);

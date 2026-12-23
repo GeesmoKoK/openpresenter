@@ -3637,11 +3637,16 @@ private slots:
         // on the transport row as well
         drop(item("timelinePlay"), &sound);
         QCOMPARE(audio(), QString("backing.wav"));
-        // right click: Replace, Remove
+        // the button with its name takes nothing away: the same menu as a right click on the track
         QTRY_VERIFY(bar->isVisible());
-        click(bar, Qt::RightButton);
         QObject *menu = item("timelinePanel")->findChild<QObject *>("timelineAudioMenu");
         QVERIFY(menu);
+        click(item("timelineAudioButton"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QCOMPARE(audio(), QString("backing.wav"));
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        click(bar, Qt::RightButton);
         QTRY_VERIFY(menu->property("opened").toBool());
         QQuickItem *entry = nullptr;
         QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, entry), Q_ARG(int, 1));

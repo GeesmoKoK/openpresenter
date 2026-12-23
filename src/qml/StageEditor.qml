@@ -229,7 +229,7 @@ ScreensToolWindow {
                                    onActivated: (i) => win.set("timer", i > 0 ? win.timers[i - 1].name : "") }
                     }
                     ScreensField { visible: win.el && ["timer", "videoCountdown", "audioCountdown"].indexOf(win.el.kind) >= 0; label: qsTr("Color Triggers")
-                        TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "1:00 yellow, 0:10 red"; text: win.el ? win.el.triggers || "" : ""; onEditingFinished: win.set("triggers", text) } }
+                        TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "1:00 yellow, 0:10 red"; text: win.el ? win.el.triggers || "" : ""; onEditingFinished: { win.set("triggers", text); text = Qt.binding(() => win.el ? win.el.triggers || "" : "") } } }
                     TimerFormat { visible: !!stageObject.props["link.timerFormat"]; format: stageObject.props["link.timerFormat"]; onChosen: (unit, style) => win.set("timerFormat." + unit, style) }
                     ScreensField { visible: win.el && win.el.kind === "clock"; label: qsTr("Format"); TextField { Layout.fillWidth: true; implicitHeight: 24; placeholderText: "h:mm:ss AP"; text: win.el ? win.el.format || "" : ""; onEditingFinished: win.set("format", text) } }
                     ScreensField {

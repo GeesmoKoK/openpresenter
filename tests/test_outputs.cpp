@@ -7,6 +7,7 @@
 #include <QGuiApplication>
 #include <QTemporaryDir>
 #include <QVideoFrame>
+#include "bible.h"
 #include "messages.h"
 #include "themes.h"
 #include "timers.h"
@@ -1190,6 +1191,38 @@ private slots:
         QCOMPARE(lv->inputs().size(), 1);
     }
 
+    // its slides belong to the playlist item it was started in; its sound starts again with every pass
+    void timelineKeepsItsItemAndItsSound()
+    {
+        auto *tl = Timeline::instance();
+        auto *app = AppController::instance();
+        const QString one = g_tmp->filePath("item1.pro"), two = g_tmp->filePath("item2.pro");
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", one);
+        QFile::copy(FIXTURES "/pro7/It Is Well.pro", two);
+        app->clearAll();
+        const QString was = app->currentPlaylist(), list = app->createPlaylist("With a timeline");
+        app->setCurrentPlaylist(list);
+        app->addToPlaylist(one);
+        app->addToPlaylist(two);
+        app->setSelectedItem(0);
+        tl->set(one, "duration", 1.0);
+        tl->set(one, "loop", true);
+        tl->set(one, "audio", wav("short.wav", 0.3));
+        tl->addSlide(one, 1, 0.4);
+        tl->toggle(one);
+        app->setSelectedItem(1);                      // looking at what comes next
+        QTRY_COMPARE_WITH_TIMEOUT(app->liveCue(), 1, 2000);
+        QCOMPARE(app->liveItem(), 0);
+        auto *me = MediaEngine::instance();
+        QTRY_VERIFY_WITH_TIMEOUT(!me->audioPlaying() && tl->state(one)["position"].toDouble() > 0.6, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(me->audioPlaying(), 2000);
+        QVERIFY(tl->state(one)["position"].toDouble() < 0.5);
+        tl->stop(one);
+        app->clearAll();
+        app->deletePlaylist(list);
+        app->setCurrentPlaylist(was);
+    }
+
     void timeline()
     {
         auto *tl = Timeline::instance();
@@ -1400,6 +1433,23 @@ private slots:
         v.setProperty("theme", s->lookLayers(look, scr)["theme"]);
         QCOMPARE(shot().pixelColor(4, 266), QColor(Qt::red));
         QCOMPARE(DocStore::instance()->get(path)->SerializeAsString(), before);
+        // the default theme and that of the Bible are slides, not places
+        QCOMPARE(pro::addTextSlide(*DocStore::instance()->get(file), "Second"), 1);
+        auto *th = Themes::instance();
+        Bibles bible;
+        th->setDefaultTheme(file, 1);
+        QSettings().setValue("bible/options", QVariantMap{{"theme", file + "#1"}});
+        QCOMPARE(bible.savedOptions()["theme"].toString(), file + "#1");
+        const auto both = *DocStore::instance()->get(file);
+        DocStore::instance()->get(file)->mutable_cues()->DeleteSubrange(0, 1);
+        QCOMPARE(th->defaultTheme(), file + "#0");
+        QCOMPARE(bible.savedOptions()["theme"].toString(), file + "#0");
+        *DocStore::instance()->get(file) = both;
+        QCOMPARE(th->defaultTheme(), file + "#1");
+        DocStore::instance()->get(file)->mutable_cues()->DeleteSubrange(1, 1);
+        QCOMPARE(th->defaultTheme(), QString());
+        th->setDefaultTheme({}, 0);
+
         // another name: Looks, messages and the Bible go on using it
         auto *ms = Messages::instance();
         const QString m = ms->add("With theme");

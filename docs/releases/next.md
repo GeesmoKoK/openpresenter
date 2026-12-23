@@ -4,3 +4,6 @@ Changes after 0.2.4, for the notes of the next version.
 - Media Bin: Ctrl+Z brings back cues that were just deleted. It undid a change in the slides instead.
 - A text file that is empty or damaged is reported when you import it, instead of becoming a song.
 - Stage clock: the format can use "ap" and show the date. The Stage Editor shows the new name of a renamed timer.
+- Timeline: its slides stay in the playlist item it was started from, so Next goes on to the next song. With Loop, its audio plays again in every pass. A click on the name of the audio no longer removes it.
+- The default theme and the Bible theme stay on their slide when other slides of the theme are deleted or added.
+- Color Triggers that cannot be read are reported and the old ones kept.

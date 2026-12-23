@@ -117,17 +117,21 @@ QString triggersText(const Triggers &t)
     return out.join(", ");
 }
 
-void parseTriggers(const QString &text, Triggers *out)
+QString parseTriggers(const QString &text, Triggers *out)
 {
-    out->Clear();
-    for (const QString &part : text.split(',', Qt::SkipEmptyParts)) {
+    static const QRegularExpression between("[,;]"), time("^[\\d:.]+$");
+    Triggers all;
+    for (const QString &part : text.split(between, Qt::SkipEmptyParts)) {
         const QString p = part.simplified();
+        if (p.isEmpty()) continue;
         const QColor c = QColor::fromString(p.section(' ', 1));
-        if (!c.isValid()) continue;
-        auto *t = out->Add();
+        if (!c.isValid() || !time.match(p.section(' ', 0, 0)).hasMatch()) return p;
+        auto *t = all.Add();
         t->set_time(parseDuration(p.section(' ', 0, 0)));
         pro::setColor(t->mutable_color(), c);
     }
+    *out = all;
+    return {};
 }
 
 QString clock(QString format, const QDateTime &now)

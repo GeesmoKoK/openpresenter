@@ -28,6 +28,7 @@ Timeline::Timeline(QObject *parent) : QObject(parent)
     m_timer.setInterval(20);
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &Timeline::advance);
+    connect(MediaEngine::instance(), &MediaEngine::audioEnded, this, [this] { for (Run &r : m_run) r.audioEnded = r.audio; });
 
     connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) { for (Run &r : m_run) if (r.path == from) r.path = to; });
 
@@ -210,9 +211,11 @@ void Timeline::toggle(const QString &path)
     if (!(doc->timeline().duration() > 0)) edit(path, [](TL &t) { t.set_duration(60); });
     if (r.pos >= doc->timeline().duration()) r.pos = 0;
     r.playing = true;
+    r.item = AppController::instance()->itemFor(path);   // whatever is selected later
     if (doc->timeline().has_audio_action()) {
         AudioPlaylists::instance()->playAction(doc->timeline().audio_action());
         r.audio = true;
+        r.audioEnded = false;
         if (r.pos > 0) MediaEngine::instance()->seekAudioCue(r.pos);
     }
     if (!m_timer.isActive()) { m_clock.start(); m_timer.start(); }
@@ -263,7 +266,8 @@ void Timeline::advance()
             if (!r.playing) continue; // a cue stopped it
             if (doc->timeline().loop() && end > 0.1) {
                 r.pos = 0;
-                if (r.audio) MediaEngine::instance()->seekAudioCue(0);
+                if (r.audio && std::exchange(r.audioEnded, false)) { m_firing = true; AudioPlaylists::instance()->playAction(doc->timeline().audio_action()); m_firing = false; }
+                else if (r.audio) MediaEngine::instance()->seekAudioCue(0);
             } else { stop(r.path); r.pos = end; }
             continue;
         }
@@ -285,7 +289,10 @@ void Timeline::fire(Run &r, double from, double to)
         doc = DocStore::instance()->get(path);
         if (!doc || r.path != path || !r.playing) break;
         if (c.has_action()) { if (c.action().isenabled()) Actions::instance()->run(c.action(), &r == &m_run[1]); }
-        else if (const int i = cueIndex(*doc, c); i >= 0) AppController::instance()->trigger(path, i);
+        else if (const int i = cueIndex(*doc, c); i >= 0) {
+            if (r.item.first.isEmpty()) AppController::instance()->trigger(path, i);
+            else AppController::instance()->triggerAs(path, i, -1, r.item.first, r.item.second);
+        }
     }
     m_firing = false;
 }

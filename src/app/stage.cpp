@@ -11,6 +11,7 @@
 #include "renderer.h"
 #include "screens.h"
 #include "timers.h"
+#include "notifications.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -559,10 +560,12 @@ bool StageLayouts::setLinkOption(Slide::Element *se, const QString &key, const Q
         if (!id.isEmpty()) t->mutable_timer_uuid()->set_string(id.toStdString()); else t->clear_timer_uuid();
     }
     else if (key == "triggers") {
+        QString bad;
         for (auto &dl : *se->mutable_data_links())
-            if (dl.has_timer_text()) timermath::parseTriggers(v.toString(), dl.mutable_timer_text()->mutable_color_triggers());
-            else if (dl.has_video_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_video_countdown()->mutable_color_triggers());
-            else if (dl.has_audio_countdown()) timermath::parseTriggers(v.toString(), dl.mutable_audio_countdown()->mutable_color_triggers());
+            if (dl.has_timer_text()) bad = timermath::parseTriggers(v.toString(), dl.mutable_timer_text()->mutable_color_triggers());
+            else if (dl.has_video_countdown()) bad = timermath::parseTriggers(v.toString(), dl.mutable_video_countdown()->mutable_color_triggers());
+            else if (dl.has_audio_countdown()) bad = timermath::parseTriggers(v.toString(), dl.mutable_audio_countdown()->mutable_color_triggers());
+        if (!bad.isEmpty()) Notifications::instance()->post("stage", tr("Color Triggers: “%1” cannot be read, nothing was changed. Write a time and a color, like 1:00 yellow, 0:10 red.").arg(bad));
     }
     else if (key.startsWith("timerFormat.")) {   // timerFormat.minute...: the first choice stores the format that was shown
         auto set = [&](auto *l, const Timer::Format &none) {

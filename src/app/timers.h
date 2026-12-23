@@ -34,7 +34,7 @@ bool setFormatUnit(rv::data::Timer::Format *f, const QString &unit, int style);
 using Triggers = google::protobuf::RepeatedPtrField<rv::data::Slide::Element::DataLink::ColorTrigger>;
 QColor triggerColor(const Triggers &t, double seconds, bool countdown);   // invalid: none passed yet
 QString triggersText(const Triggers &t);
-void parseTriggers(const QString &text, Triggers *out);
+QString parseTriggers(const QString &text, Triggers *out);   // "1:00 yellow, 0:10 red"; a part that cannot be read is returned, and out stays as it was
 QString format(double seconds, const rv::data::Timer::Format &f, bool countdown = true);
 QString clock(const QDateTime &t, const rv::data::Clock::Format &f);
 }

@@ -68,8 +68,8 @@ Rectangle {
                            ToolTip.visible: hovered; ToolTip.text: qsTr("Shows the position as timecode from the offset. Following an incoming timecode signal is not available.") }
                 ShowControlsField { visible: root.st.timecode === true; Layout.preferredWidth: 74; text: { const o = root.st.offset || 0; const p = (n) => ("0" + Math.floor(n)).slice(-2); return p(o / 3600) + ":" + p(o / 60 % 60) + ":" + p(o % 60) }
                                     onEditingFinished: Timeline.set(root.path, "offset", root.seconds(text)) }
-                Button { implicitHeight: 22; font.pixelSize: Theme.small; text: root.st.audio ? "♪ " + Theme.plain(root.st.audio).replace(/&/g, "&&") : qsTr("Audio…"); onClicked: root.st.audio ? root.setAudio("") : audioDialog.open()
-                         ToolTip.visible: hovered; ToolTip.text: root.st.audio ? qsTr("Remove the timeline's audio track") : qsTr("Audio that plays with the timeline") }
+                Button { objectName: "timelineAudioButton"; implicitHeight: 22; font.pixelSize: Theme.small; text: root.st.audio ? "♪ " + Theme.plain(root.st.audio).replace(/&/g, "&&") : qsTr("Audio…"); onClicked: root.st.audio ? audioMenu.popup() : audioDialog.open()
+                         ToolTip.visible: hovered; ToolTip.text: root.st.audio ? qsTr("Replace or remove the audio track") : qsTr("Audio that plays with the timeline") }
                 Item { Layout.fillWidth: true }
                 Slider { implicitWidth: 90; from: 1; to: 20; value: root.zoom; onMoved: root.zoom = value; ToolTip.visible: hovered; ToolTip.text: qsTr("Zoom") }
             }

@@ -6,6 +6,7 @@
 #include "importers.h"
 #include "settings.h"
 #include "transitions.h"
+#include "themes.h"
 #include <QDir>
 #include <QSet>
 #include <QTextDocument>
@@ -612,7 +613,9 @@ void Bibles::setTransition(const QVariantMap &t)
 
 QVariantMap Bibles::savedOptions() const
 {
-    return QSettings().value("bible/options").toMap();
+    QVariantMap m = QSettings().value("bible/options").toMap();
+    if (m.contains("theme")) m["theme"] = Themes::followed("bible/theme", m["theme"].toString());
+    return m;
 }
 
 QStringList Bibles::previewFiles() const { return {QDir(dir()).filePath(".preview.pro"), QDir(dir()).filePath(".preview2.pro")}; }
@@ -636,7 +639,7 @@ Options Bibles::options(const QVariantMap &m) const
 {
     QVariantMap merged = savedOptions();
     for (auto it = m.begin(); it != m.end(); ++it) merged[it.key()] = it.value();
-    if (!m.isEmpty()) QSettings().setValue("bible/options", merged);
+    if (!m.isEmpty()) { QSettings().setValue("bible/options", merged); savedOptions(); }
     Options o;
     o.versesPerSlide = merged.value("versesPerSlide", 1).toInt();
     o.verseNumbers = merged.value("verseNumbers", true).toBool();

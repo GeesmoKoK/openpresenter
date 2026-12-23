@@ -17,6 +17,8 @@ public:
 
     QVariantList themes() const;
     QString defaultTheme() const;
+    // "file#slide" of a setting, following its slide when others are added or taken out before it; "" when that slide is gone
+    static QString followed(const QString &setting, const QString &ref);
     static QString nameOf(const QString &path);
 
     Q_INVOKABLE void refresh() { emit changed(); }                          // the folder may have changed

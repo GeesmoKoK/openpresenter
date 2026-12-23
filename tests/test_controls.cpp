@@ -555,7 +555,9 @@ private slots:
     void timerColorTriggers()
     {
         timermath::Triggers t;
-        timermath::parseTriggers("1:00 yellow, 0:10 #ff0000, nonsense", &t);
+        timermath::parseTriggers("1:00 yellow; 0:10 #ff0000,", &t);
+        QCOMPARE(t.size(), 2);
+        for (const char *bad : {"1:00 yellow, nonsense", "yellow 0:30", "0:30 amarillo"}) QVERIFY(!timermath::parseTriggers(bad, &t).isEmpty());   // and keeps those it had
         QCOMPARE(t.size(), 2);
         QVERIFY(!timermath::triggerColor(t, 61, true).isValid());
         QCOMPARE(timermath::triggerColor(t, 60, true), QColor("yellow"));
