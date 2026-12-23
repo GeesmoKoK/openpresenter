@@ -1,4 +1,5 @@
 #include "actions.h"
+#include <QScopedValueRollback>
 #include <QScopeGuard>
 #include "appcontroller.h"
 #include "audiobin.h"
@@ -501,6 +502,7 @@ double Actions::autoAdvanceRemaining() const
 void Actions::runCue(const QString &path, int cue, bool ann)
 {
     auto *doc = DocStore::instance()->get(path);
+    const QScopedValueRollback of(m_ofSlide, true);
     if (doc && cue >= 0 && cue < doc->cues_size()) runList(doc->cues(cue).actions(), true, ann);
 }
 
@@ -519,7 +521,7 @@ void Actions::runMaps(const QVariantList &list, bool ann)
 
 void Actions::run(const Action &a, bool ann)
 {
-    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann] { runNow(a, ann); });
+    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann, slide = m_ofSlide] { const QScopedValueRollback of(m_ofSlide, slide); runNow(a, ann); });
     else runNow(a, ann);
 }
 
@@ -553,7 +555,11 @@ void Actions::runNow(const Action &a, bool ann)
     auto *app = AppController::instance();
     if (t == "audio") AudioPlaylists::instance()->playAction(a);
     else if (t == "media") {
-        if (QFileInfo::exists(m["file"].toString())) MediaEngine::instance()->playCue(a, ann);
+        if (QFileInfo::exists(m["file"].toString())) {
+            // a Foreground takes the place of the slide, unless it came with one
+            if (!ann && !m_ofSlide && m["foreground"].toBool() && app->liveSlide() >= 0) app->clearSlide();
+            MediaEngine::instance()->playCue(a, ann);
+        }
     } else if (t == "timer") {
         auto *timers = Timers::instance();
         const QString id = timers->resolve(a.timer().timer_identification());

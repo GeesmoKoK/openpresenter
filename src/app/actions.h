@@ -81,6 +81,7 @@ private:
     static bool waitsFor(const QString &path, int cue, const QString &file, bool audio);
     void onMediaEnded(const QString &file, bool audio);
     void scheduleAdvance(const QString &path, int cue);
+    bool m_ofSlide = false;   // running the actions of a slide, or what those start
     int m_busy = 0;
     int m_depth = 0;   // guard: macros, playlists and presentations that start themselves
     QTimer m_advance, m_advanceTick;

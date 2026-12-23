@@ -143,7 +143,7 @@ Item {
                 }
             }
             ToolButtonPP { iconName: "transition"; showLabel: false; implicitWidth: 30; tint: Theme.live; ToolTip.text: qsTr("Transition"); onClicked: { sec.activate(); Screens.openWindow("transitions:presentation") } }
-            ToolButtonPP { iconName: "arrangement"; showLabel: false; implicitWidth: 30; active: strip.visible; onClicked: { sec.activate(); sec.view.stripFor = strip.visible ? "" : sec.key } ToolTip.text: qsTr("Arrangements") }
+            ToolButtonPP { objectName: "arrangementButton"; iconName: "arrangement"; showLabel: false; implicitWidth: 30; active: strip.visible; onClicked: { sec.activate(); sec.view.stripFor = strip.visible ? "" : sec.key } ToolTip.text: qsTr("Arrangements") }
             ToolButtonPP { iconName: "timeline"; showLabel: false; implicitWidth: 30; objectName: sec.active ? "timelineButton" : ""; active: sec.active && sec.view.timelineOpen; ToolTip.text: qsTr("Timeline")
                            onClicked: { const same = sec.active; sec.activate(); sec.view.timelineOpen = !same || !sec.view.timelineOpen } }
         }

@@ -24,7 +24,7 @@ Rectangle {
     }
     readonly property var sequence: { if (rev < 0 || (slides && slides.count < 0)) return []; return path ? LibraryOps.arrangementGroups(path, arrangement) : [] }
     readonly property var palette: { if (rev < 0 || (slides && slides.count < 0)) return []; return path ? LibraryOps.arrangementGroups(path, "") : [] }
-    implicitHeight: 40
+    implicitHeight: rows.implicitHeight + 12
     color: Theme.panelAlt
 
     function setSequence(ids) { LibraryOps.setArrangementGroups(path, arrangement, ids); rev++ }
@@ -79,8 +79,11 @@ Rectangle {
         }
     }
 
-    RowLayout {
-        anchors.fill: parent; anchors.margins: 6
+    ColumnLayout {
+      id: rows
+      anchors.fill: parent; anchors.margins: 6
+      spacing: 6
+      RowLayout {
         spacing: 8
         Button {
             implicitHeight: 28
@@ -93,7 +96,8 @@ Rectangle {
         // sequence
         ListView {
             id: seq
-            Layout.fillWidth: true; Layout.fillHeight: true
+            objectName: "arrangementSequence"
+            Layout.fillWidth: true; Layout.preferredHeight: 28
             orientation: ListView.Horizontal
             spacing: 4; clip: true
             model: root.sequence
@@ -111,16 +115,18 @@ Rectangle {
             Text { anchors.verticalCenter: parent.verticalCenter; x: seq.contentWidth + 10; visible: root.arrangement === ""
                    text: qsTr("Master shows groups in order — create an arrangement to edit"); color: Theme.textDim; font.pixelSize: Theme.small }
         }
-        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator; visible: root.arrangement !== "" }
-        // palette
-        Row {
+      }
+      // palette: a row of its own, a song can have many groups
+      Flow {
+            objectName: "arrangementPalette"
+            Layout.fillWidth: true
             visible: root.arrangement !== ""
             spacing: 4
             Repeater {
                 model: root.palette
                 Token { group: modelData; opacity: 0.85; onTapped: (m) => { if (m.button === Qt.LeftButton) root.insertAt(modelData.uuid, -1, -1) } }
             }
-        }
+      }
     }
 
     Menu {

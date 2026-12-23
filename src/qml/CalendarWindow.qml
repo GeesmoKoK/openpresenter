@@ -64,11 +64,11 @@ ShowControlsWindow {
                 GridLayout {
                     columns: 2; columnSpacing: 8; rowSpacing: 4
                     Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    ShowControlsField { id: nameField; Layout.fillWidth: true; implicitHeight: 24; text: win.ev ? win.ev.name : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: nameField; Layout.fillWidth: true; implicitHeight: 24; owner: win.selected; value: win.ev ? win.ev.name : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Description"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    ShowControlsField { id: descField; Layout.fillWidth: true; implicitHeight: 24; text: win.ev ? win.ev.description : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: descField; Layout.fillWidth: true; implicitHeight: 24; owner: win.selected; value: win.ev ? win.ev.description : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Date & Time"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    ShowControlsField { id: dateField; Layout.preferredWidth: 150; implicitHeight: 24; placeholderText: "yyyy-MM-dd HH:mm"; text: win.ev ? win.fmt(win.ev.date) : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: dateField; Layout.preferredWidth: 150; implicitHeight: 24; placeholderText: "yyyy-MM-dd HH:mm"; owner: win.selected; value: win.ev ? win.fmt(win.ev.date) : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Repeat"); color: Theme.textDim; font.pixelSize: Theme.small }
                     RowLayout {
                         spacing: 0
@@ -81,7 +81,7 @@ ShowControlsWindow {
                     Text { text: qsTr("End Repeat"); color: Theme.textDim; font.pixelSize: Theme.small }
                     RowLayout {
                         ShowControlsCheck { id: hasEnd; checked: win.ev ? win.ev.hasEnd : false; onToggled: win.saveRepeat() }
-                        ShowControlsField { id: endField; enabled: hasEnd.checked; Layout.preferredWidth: 150; implicitHeight: 24; text: win.ev && win.ev.hasEnd ? win.fmt(win.ev.end) : ""; onEditingFinished: win.saveRepeat() }
+                        ShowControlsField { id: endField; enabled: hasEnd.checked; Layout.preferredWidth: 150; implicitHeight: 24; owner: win.selected; value: win.ev && win.ev.hasEnd ? win.fmt(win.ev.end) : ""; onEditingFinished: win.saveRepeat() }
                         Button { implicitHeight: 24; text: qsTr("Skip Next"); font.pixelSize: Theme.small; enabled: win.ev && win.ev.upcoming; onClicked: CalendarSchedule.excludeDate(win.selected, win.ev.next) }
                     }
                 }

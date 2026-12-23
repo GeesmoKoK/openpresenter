@@ -3,6 +3,7 @@
 #include "docstore.h"
 #include "editorops.h"
 #include "mediacue.h"
+#include "mediaengine.h"
 #include "pp22.h"
 #include "actions.h"
 #include "keymap.h"
@@ -679,6 +680,11 @@ void AppController::triggerAs(const QString &path, int cue, int row, const QStri
     m_liveUuid = m_startedUuid = itemUuid;
     m_cueNext = false;
     m_live.show(path, cue, row, arrangement);
+    // a Foreground leaves with the next slide, unless that brings its own media: then there is a transition between both
+    auto brings = [](const rv::data::Action &a) {
+        return a.isenabled() && a.has_media() && !a.media().has_audio() && a.delay_time() <= 0 && QFileInfo::exists(mediacue::toMap(a)["file"].toString());
+    };
+    if (const auto &actions = doc->cues(cue).actions(); MediaEngine::instance()->foreground() && std::none_of(actions.begin(), actions.end(), brings)) m_mediaSource.clear();
     doc->mutable_last_date_used()->set_seconds(QDateTime::currentSecsSinceEpoch());
     emit liveChanged();
     emit layersChanged();

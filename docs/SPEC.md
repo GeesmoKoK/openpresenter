@@ -560,7 +560,10 @@ Default mode. Layout = §1. Purpose: operate live. Behaviour rules:
 6. End of presentation → Next Slide continues into the next playlist item when the presentation was
    opened from a playlist [INF]; from a library it stops on the last slide.
 7. Media cues inside presentations follow their layer type (Background = Media layer; Foreground =
-   Media layer above background with its own end behaviour [PROTO LayerType]).
+   Media layer above background with its own end behaviour [PROTO LayerType]). A Background stays when the
+   slide changes. A Foreground leaves with the next slide, and one that is triggered by itself clears the
+   Slide layer [KB "Backgrounds and Foregrounds", known from search results only]. One that comes with a
+   slide, by its actions or a macro of them, stays under the words of that slide [INF].
 8. Re-triggering the live slide re-fires its actions; media re-trigger follows the Re-Trigger
    setting (Automatic/Always/Never) [KB].
 

@@ -30,10 +30,10 @@ ShowControlsWindow {
                 spacing: 6
                 Button { text: qsTr("New Prop"); font.pixelSize: Theme.small; implicitHeight: 24; onClicked: { const u = Props.add(); editor.cue = Props.indexOf(u) } }
                 Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
-                ShowControlsField { implicitWidth: 180; implicitHeight: 24; font.pixelSize: Theme.small; enabled: !!win.prop; text: win.prop ? win.prop.name : ""; onEditingFinished: Props.rename(win.prop.uuid, text) }
+                ShowControlsField { implicitWidth: 180; implicitHeight: 24; font.pixelSize: Theme.small; enabled: !!win.prop; owner: win.prop ? win.prop.uuid : ""; value: win.prop ? win.prop.name : ""; onEditingFinished: Props.rename(win.prop.uuid, text) }
                 ShowControlsCheck { id: ac; text: qsTr("Auto Clear"); font.pixelSize: Theme.small; enabled: !!win.prop; checked: win.prop ? win.prop.autoClear : false; onToggled: Props.setAutoClear(win.prop.uuid, checked, Number(dur.text)) }
                 ShowControlsField { id: dur; implicitWidth: 50; enabled: ac.checked; validator: DoubleValidator { bottom: 0.1 }
-                        text: win.prop && win.prop.autoClearDuration > 0 ? win.prop.autoClearDuration : 10
+                        owner: win.prop ? win.prop.uuid : ""; value: win.prop && win.prop.autoClearDuration > 0 ? win.prop.autoClearDuration : 10
                         onEditingFinished: Props.setAutoClear(win.prop.uuid, ac.checked, Number(text)) }
                 Text { text: qsTr("sec"); color: Theme.textDim; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }

@@ -21,7 +21,9 @@
 #include "docstore.h"
 #include "keymapping.pb.h"
 #include "livevideo.h"
+#include "importers.h"
 #include "macros.h"
+#include "mediacue.h"
 #include "mediaengine.h"
 #include "mediaplaylists.h"
 #include "networkapi.h"
@@ -3861,6 +3863,123 @@ private slots:
         QCOMPARE(bytes(a), after);
         key(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(bytes(a), before);
+    }
+
+    void foregroundTakesTurnsWithSlides()
+    {
+        const QString f = lib("Holy Holy Holy"), red = tmp->filePath("root/Media/red.png");
+        useMaster(f);
+        app->clearAll();
+        auto *engine = MediaEngine::instance();
+        auto onAir = [&] { return engine->current()["file"].toString(); };
+        auto *cue = DocStore::instance()->get(f)->mutable_cues(cueOf(f, 0));
+        const std::string before = cue->SerializeAsString();
+        for (const bool foreground : {true, false}) {
+            *cue->add_actions() = mediacue::make(red, foreground);
+            app->trigger(f, cueOf(f, 0), 0);
+            QTRY_COMPARE(onAir(), red);
+            QCOMPARE(app->liveRow(), 0);                    // it came with the slide: both stay
+            QVERIFY(app->liveSlide() >= 0);
+            app->next();
+            QCOMPARE(app->liveRow(), 1);
+            if (foreground) QTRY_VERIFY(onAir().isEmpty());
+            else { QTest::qWait(50); QCOMPARE(onAir(), red); }
+            // by itself
+            Actions::instance()->run(mediacue::make(red, foreground));
+            QTRY_COMPARE(onAir(), red);
+            QCOMPARE(app->liveSlide() < 0, foreground);
+            app->next();
+            QVERIFY(app->liveSlide() >= 0);
+            if (foreground) QTRY_VERIFY(onAir().isEmpty());
+            else QCOMPARE(onAir(), red);
+            app->clearAll();
+            QVERIFY(cue->ParseFromString(before));
+        }
+    }
+
+    void typingSurvivesOtherMessagesAndTimers()
+    {
+        const QString other = js("Messages.add('Leaving')").toString(), mine = js("Messages.add('Notice')").toString();
+        js("Messages.setText('" + mine + "', 'old words')");
+        js("Actions.showTab('messages')");
+        auto row = [&](const QString &name) { return labelled(name, item("showControls")); };
+        QTRY_VERIFY(row("Notice"));
+        QVERIFY(settled(row("Notice")));
+        click(row("Notice"));
+        QTRY_VERIFY(settled(item("messageEdit")));
+        if (!item("messageText") || !item("messageText")->isVisible()) click(item("messageEdit"));
+        QTRY_VERIFY(item("messageText") && item("messageText")->isVisible());
+        QQuickItem *text = item("messageText");
+        QTRY_COMPARE(text->property("text").toString(), QString("old words"));
+        auto retype = [&](QQuickItem *field, const QByteArray &words) {
+            field->forceActiveFocus();
+            key(Qt::Key_A, Qt::ControlModifier);
+            for (char c : words) QTest::keyClick(win, c);
+        };
+        retype(text, "new");
+        js("Messages.show('" + other + "')");
+        QTest::qWait(30);
+        js("Messages.hide('" + other + "')");
+        QTest::qWait(30);
+        QCOMPARE(text->property("text").toString(), QString("new"));
+        auto stored = [&](const QString &id) { return js("Messages.list.find(m => m.uuid === '" + id + "').text").toString(); };
+        QVERIFY(settled(row("Leaving")));
+        click(row("Leaving"));                              // another message: this one is saved, that one is shown
+        QCOMPARE(stored(mine), QString("new"));
+        QTRY_COMPARE(text->property("text").toString(), stored(other));
+        click(item("messageEdit"));
+        js("Messages.remove('" + other + "'); Messages.remove('" + mine + "')");
+
+        const QString timer = js("Timers.add()").toString();
+        js("Actions.showTab('timers')");
+        QTRY_VERIFY(item("timerName"));
+        QTest::qWait(50);
+        QPointer<QQuickItem> name = item("timerName");
+        const QString first = js("Timers.list[0].uuid").toString(), was = js("Timers.list[0].name").toString();
+        retype(name, "Doors");
+        js("Timers.setOverrun('" + timer + "', true)");
+        QTest::qWait(30);
+        QVERIFY(name);
+        QCOMPARE(name->property("text").toString(), QString("Doors"));
+        js("win.leaveField()");
+        QCOMPARE(js("Timers.list.find(t => t.uuid === '" + first + "').name").toString(), QString("Doors"));
+        js("Timers.rename('" + first + "', '" + was + "')");
+        if (!timer.isEmpty()) js("Timers.remove('" + timer + "')");
+    }
+
+    void arrangementWithManyGroups()
+    {
+        const QString f = tmp->filePath("root/Libraries/Default/Many Groups.pro");
+        rv::data::Presentation p = imp::fromText("Many Groups", "[Intro]\na\n\n[Verse 1]\nb\n\n[Verse 2]\nc\n\n[Verse 3]\nd\n\n[Pre-Chorus]\ne\n\n[Chorus]\nf\n\n[Bridge]\ng\n\n[Tag]\nh\n\n[Ending]\ni");
+        QCOMPARE(p.cue_groups_size(), 9);
+        QVERIFY(pro::savePresentation(f, p));
+        app->refreshLibrary();
+        const QSize size = win->size();
+        win->resize(1280, 720);
+        select("Many Groups");
+        const QString a = js("LibraryOps.newArrangement('" + f + "', 'Order', true)").toString();
+        DocStore::instance()->get(f)->mutable_selected_arrangement()->set_string(a.toStdString());
+        select("Holy Holy Holy");
+        select("Many Groups");
+        QTRY_VERIFY(item("arrangementButton"));
+        QVERIFY(settled(item("arrangementButton")));
+        click(item("arrangementButton"));
+        QTRY_VERIFY(item("arrangementSequence") && item("arrangementSequence")->isVisible());
+        QQuickItem *palette = item("arrangementPalette");
+        QTRY_VERIFY(palette->isVisible() && palette->childItems().size() >= 9);
+        QTest::qWait(50);
+        shot(win, "arrangement-many");
+        QVERIFY(item("arrangementSequence")->width() >= 200);
+        QQuickItem *strip = palette->parentItem()->parentItem();
+        for (auto *t : palette->childItems()) {
+            const QRectF r = t->mapRectToItem(strip, QRectF(0, 0, t->width(), t->height()));
+            QVERIFY(r.right() <= strip->width() && r.bottom() <= strip->height());
+        }
+        click(item("arrangementButton"));
+        win->resize(size);
+        select("Holy Holy Holy");
+        QVERIFY(QFile::remove(f));
+        app->refreshLibrary();
     }
 
     void quitSavesTheFieldBeingTyped()

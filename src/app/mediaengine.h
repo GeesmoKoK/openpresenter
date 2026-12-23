@@ -47,6 +47,8 @@ public:
     // Puts a media cue on the Media layer with its inspector settings. App.triggerMedia(file) does it with defaults.
     // `announcement`: under the live announcement instead; the Media layer is not touched.
     void playCue(const rv::data::Action &a, bool announcement = false);
+    // The Media layer shows (or is loading) a Foreground cue.
+    bool foreground() const { return !m_media.src.isEmpty() && (m_media.pending >= 0 ? m_media.ch[m_media.pending].cue : m_media.current).value("foreground").toBool(); }
     void clearAnnouncement() { if (!m_ann.src.isEmpty()) show(m_ann, {}, {}); }
     // An audio cue on the Audio layer (its file becomes App.audioSource), or on the effects player over it. Always from the start.
     void playSound(const rv::data::Action &a, bool effect);

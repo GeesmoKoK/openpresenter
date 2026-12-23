@@ -11,7 +11,15 @@ Item {
     property string selectedUuid
     property bool editing: false
     readonly property var msg: Messages.list.find(m => m.uuid === root.selected) || null
-    function addItem() { selectedUuid = Messages.add(); editing = true }
+    readonly property bool typing: msgText.activeFocus || title.activeFocus
+    function leaveField() { if (typing) root.forceActiveFocus() }   // saves it, for its own message
+    // here and not in the row: saving builds the rows again
+    function pick(m, left) {
+        leaveField()
+        selectedUuid = m.uuid
+        if (left && m.active) Messages.hide(m.uuid) // click an active message clears it
+    }
+    function addItem() { leaveField(); selectedUuid = Messages.add(); editing = true }
 
     component Label2: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny }
 
@@ -44,9 +52,8 @@ Item {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (e) => {
-                        root.selectedUuid = row.modelData.uuid
-                        if (e.button === Qt.RightButton) ctx.popup()
-                        else if (row.modelData.active) Messages.hide(row.modelData.uuid) // click an active message clears it
+                        if (e.button === Qt.RightButton && !root.typing) ctx.popup()
+                        root.pick(row.modelData, e.button === Qt.LeftButton)
                     }
                     onDoubleClicked: Messages.toggle(row.modelData.uuid)
                 }
@@ -75,7 +82,7 @@ Item {
                 spacing: 4
                 Item { implicitHeight: 2 }
                 Label2 { text: qsTr("Name") }
-                ShowControlsField { objectName: "messageTitle"; Layout.fillWidth: true; text: root.msg ? root.msg.title : ""; onEditingFinished: Messages.rename(root.selected, text) }
+                ShowControlsField { id: title; objectName: "messageTitle"; Layout.fillWidth: true; owner: root.selected; value: root.msg ? root.msg.title : ""; onEditingFinished: Messages.rename(root.selected, text) }
                 RowLayout {
                     Label2 { text: qsTr("Message"); Layout.fillWidth: true }
                     Button {
@@ -105,7 +112,14 @@ Item {
                     font.pixelSize: Theme.small
                     color: Theme.text
                     selectByMouse: true
-                    text: root.msg ? root.msg.text : ""
+                    // as in ShowControlsField
+                    property var value: root.msg ? root.msg.text : ""
+                    property string shown
+                    function sync() { if (activeFocus && root.selected === shown) return; shown = root.selected; if (text !== value) text = value }
+                    onValueChanged: Qt.callLater(sync)
+                    onActiveFocusChanged: Qt.callLater(sync)
+                    Component.onCompleted: sync()
+                    Connections { target: root; function onSelectedChanged() { Qt.callLater(msgText.sync) } }
                     background: Rectangle { radius: 3; color: Theme.control; border.color: msgText.activeFocus ? Theme.select : "transparent" }
                     onEditingFinished: Messages.setText(root.selected, text)
                     function insertToken(n) { insert(cursorPosition, "{" + n + "}"); Messages.setText(root.selected, text) }
@@ -156,7 +170,7 @@ Item {
                     }
                     ShowControlsField {
                         visible: clearType.currentIndex === 1
-                        Layout.preferredWidth: 44; text: root.msg ? root.msg.timeToRemove : "10"
+                        Layout.preferredWidth: 44; owner: root.selected; value: root.msg ? root.msg.timeToRemove : "10"
                         validator: DoubleValidator { bottom: 0 }
                         onEditingFinished: Messages.setTimeToRemove(root.selected, Number(text))
                     }

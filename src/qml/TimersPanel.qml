@@ -30,7 +30,17 @@ Item {
             id: list
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true
-            model: Timers.list
+            // A new list builds the rows again: not under a field that is being typed in, unless a timer came or went.
+            readonly property bool typing: {
+                let i = list.Window.activeFocusItem
+                if (!i || i.cursorPosition === undefined) return false
+                while (i && i !== list) i = i.parent
+                return i === list
+            }
+            function refresh() { if (!typing || Timers.list.length !== count) model = Timers.list }
+            onTypingChanged: Qt.callLater(refresh)   // the field that is left saves first
+            Connections { target: Timers; function onTimersChanged() { list.refresh() } }
+            Component.onCompleted: refresh()
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 id: row
@@ -62,7 +72,7 @@ Item {
                                 }
                             }
                         }
-                        ShowControlsField { Layout.fillWidth: true; Layout.minimumWidth: 40; Layout.preferredWidth: 80; text: row.modelData.name; onEditingFinished: Timers.rename(row.modelData.uuid, text) }
+                        ShowControlsField { objectName: "timerName"; Layout.fillWidth: true; Layout.minimumWidth: 40; Layout.preferredWidth: 80; text: row.modelData.name; onEditingFinished: Timers.rename(row.modelData.uuid, text) }
                         ShowControlsButton { iconName: "back15"; implicitWidth: 22; implicitHeight: 20; ToolTip.text: qsTr("Reset"); onClicked: Timers.reset(row.modelData.uuid) }
                         Text {
                             objectName: "timerReadout"
