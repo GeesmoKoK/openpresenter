@@ -102,5 +102,7 @@ same distance snaps on a move.
   Test: `spacingAndFitOfTexts`.
 - U2: the edges under a handle snap, unless Alt is held, the object is turned, or a corner keeps the proportions.
   Test: `draggingAndTurnedObjects`.
-- Also new, known since round 2: slides are reordered by dragging (SPEC 1.5). Test: `slidesMoveByDragging`: the start of the drag and
-  the drop are tested apart, since the system's drag cannot be run in the tests.
+- Also new, known since round 2: slides are reordered by dragging (SPEC 1.5). Test: `slidesMoveByDragging`: the start of the drag
+  and the drop apart, since there is no system drag offscreen. The whole drag was run by hand of a script, on a separate Wayland
+  display with a simulated mouse: six in a row, each saved in the right order. The drag belongs to an item that outlives the slides,
+  which are made anew by the drop.

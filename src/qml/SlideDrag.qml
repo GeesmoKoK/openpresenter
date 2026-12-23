@@ -1,19 +1,14 @@
 import QtQuick
 
-// Makes a slide of the slide view draggable to another place, with the mouse only: a finger on it scrolls the slides.
-Item {
+// Lets a slide of the slide view be dragged with the mouse; a finger on it scrolls the slides. The drag itself belongs to `carrier`:
+// a drop makes the slides anew, and Qt must not lose the item of a drag that is still ending.
+DragHandler {
     id: root
     property string payload
-    readonly property bool dragging: mouse.active
-    Drag.dragType: Drag.Automatic
-    Drag.active: dragging
-    Drag.supportedActions: Qt.CopyAction
-    Drag.mimeData: ({ "application/x-openpresenter-slides": payload })
-    DragHandler {
-        id: mouse
-        parent: root.parent
-        target: null
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        grabPermissions: PointerHandler.CanTakeOverFromAnything
-    }
+    required property Item carrier
+    readonly property bool dragging: active
+    target: null
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    grabPermissions: PointerHandler.CanTakeOverFromAnything
+    onActiveChanged: if (active) carrier.carry(payload)
 }

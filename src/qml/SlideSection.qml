@@ -252,7 +252,7 @@ Item {
             live: sec.live && App.liveRow === row
             announced: row >= 0 && sec.announcedRow === row
             selected: sec.active && sec.view.rows.indexOf(row) >= 0
-            SlideDrag { payload: tileCell.row >= 0 ? sec.dragged(tileCell.row) : "" }
+            SlideDrag { carrier: slideCarrier; payload: tileCell.row >= 0 ? sec.dragged(tileCell.row) : "" }
             onClicked: (e) => sec.hit(row, tileCell.cue, e)
             onDoubleClicked: { sec.activate(); sec.view.editSlide(tileCell.cue) }
         }
@@ -331,7 +331,7 @@ Item {
                 text: trow.model.notes; textFormat: Text.PlainText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
                 wrapMode: Text.Wrap; elide: Text.ElideRight
             }
-            SlideDrag { payload: sec.dragged(trow.index) }
+            SlideDrag { carrier: slideCarrier; payload: sec.dragged(trow.index) }
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -339,6 +339,17 @@ Item {
                 onDoubleClicked: (e) => { if (e.button === Qt.LeftButton && !(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) { sec.activate(); sec.view.editSlide(trow.model.cue) } }
             }
         }
+    }
+
+    Item {
+        id: slideCarrier
+        property string payload
+        function carry(what) { payload = what; Qt.callLater(go) }   // not from inside the slide's own event
+        function go() { Drag.active = true }
+        Drag.onDragFinished: Drag.active = false
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.mimeData: ({ "application/x-openpresenter-slides": payload })
     }
 
     // Drops on the slides: media, video inputs, items of Show Controls, actions of the palette, files of the file manager

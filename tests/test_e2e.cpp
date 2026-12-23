@@ -495,7 +495,8 @@ private slots:
             for (char c : QByteArray("44")) QTest::keyClick(win, c);
             key(Qt::Key(leave));
             QTRY_VERIFY(item("canvasTextEdit")->hasActiveFocus());
-            QCOMPARE(js("EditorOps.props['font.size']").toDouble() == 44, leave == Qt::Key_Return);
+            const double size = js("EditorOps.props['font.size']").toDouble();
+            QVERIFY2((size == 44) == (leave == Qt::Key_Return), qPrintable(QString("%1, field %2, selection %3-%4").arg(size).arg(item("num-font.size")->property("text").toString()).arg(item("canvasTextEdit")->property("selectionStart").toInt()).arg(item("canvasTextEdit")->property("selectionEnd").toInt())));
         }
         const bool bold = js("EditorOps.props.bold").toBool();
         click(item("style-bold"));                          // the button does not take the keyboard
@@ -2010,7 +2011,7 @@ private slots:
     static bool settled(QQuickItem *i)
     {
         QPointer<QQuickItem> held(i);   // a row may be made anew meanwhile
-        return QTest::qWaitFor([&] { if (!held) return true; const QRectF r = i->mapRectToScene(i->boundingRect()); QTest::qWait(150); return held && !r.isEmpty() && r == i->mapRectToScene(i->boundingRect()); });
+        return QTest::qWaitFor([&] { if (!held) return false; const QRectF r = i->mapRectToScene(i->boundingRect()); QTest::qWait(150); return held && !r.isEmpty() && r == i->mapRectToScene(i->boundingRect()); });
     }
 
     // F3: the button of the panel opens the transition window, and what is chosen there plays on the layer
@@ -2699,6 +2700,12 @@ private slots:
         QVERIFY(app->deletePresentation(f));
     }
 
+    static QObject *slideDrag(QQuickItem *tile)
+    {
+        for (QObject *o : tile->findChildren<QObject *>()) if (QByteArray(o->metaObject()->className()).startsWith("SlideDrag")) return o;
+        return nullptr;
+    }
+
     // slides are put in another order with the mouse; a whole group stays a group
     void slidesMoveByDragging()
     {
@@ -2725,8 +2732,17 @@ private slots:
         app->refreshLibrary();
         app->setSelectedPath(f);
         js("win.setMode('show'); grid.viewMode = 'grid'");
+        auto calm = [&] {                                   // the slides are made anew after a change: wait for the last ones
+            return QTest::qWaitFor([&] {
+                const QPointer<QQuickItem> t = tile(5);
+                if (!t) return false;
+                const QRectF r = t->mapRectToScene(t->boundingRect());
+                QTest::qWait(150);
+                return t && t == tile(5) && !r.isEmpty() && r == t->mapRectToScene(t->boundingRect());
+            });
+        };
         QTRY_VERIFY(tile(5));
-        QVERIFY(settled(tile(5)));
+        QVERIFY(calm());
         auto order = [&](const QString &a = "-") {          // V1:abc C:d V2:ef
             QString s, last;
             const auto *d = DocStore::instance()->get(f);
@@ -2734,11 +2750,11 @@ private slots:
             return s;
         };
         auto drag = [&](int from, int to, int side) {
-            QVERIFY(settled(tile(5)));
+            QVERIFY(calm());
             QQuickItem *t = tile(from);
             QTest::mousePress(win, Qt::LeftButton, {}, t->mapToScene(QPointF(t->width() / 2, 20)).toPoint());
             QByteArray data;
-            for (QQuickItem *c : t->childItems()) if (c->property("payload").isValid()) data = c->property("payload").toByteArray();
+            data = slideDrag(t)->property("payload").toByteArray();
             // outside of it: neither a click nor, as in one step, a drag of the system
             QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
             QVERIFY(!data.isEmpty());
@@ -2747,6 +2763,7 @@ private slots:
             drop(edge(tile(to), side), &mime);
         };
         QCOMPARE(order(), QString("V1:abc C:d V2:ef"));
+        QVERIFY(calm());
         click(tile(1));                                     // b is on air
         QCOMPARE(app->liveRow(), 1);
         drag(0, 2, 1);                                      // inside its group
@@ -2768,6 +2785,7 @@ private slots:
         QCOMPARE(order(), QString("V1:abc V2:edf"));
         js("EditorOps.undo('" + f + "')");
         QCOMPARE(order(twice), QString("V1:abc C:d V2:ef C:d"));
+        QVERIFY(calm());
         clickWith(tile(0), {});                             // several at once, from the selection
         clickWith(tile(2), Qt::ControlModifier);
         drag(2, 5, 1);
@@ -2779,11 +2797,13 @@ private slots:
         drag(1, 0, 1);                                      // to where it is: nothing, no step to undo
         QCOMPARE(order(), same);
         QCOMPARE(js("EditorOps.canUndo").toBool(), undo);
-        // moving the mouse with the button down starts it (the drag of the system itself does not exist offscreen, and cannot be driven on Wayland)
+        // moving the mouse with the button down starts it (the drag of the system itself does not exist offscreen)
         if (QGuiApplication::platformName() == "offscreen") {
-            QQuickItem *t = tile(0), *start = nullptr;
-            for (QQuickItem *c : t->childItems()) if (c->property("payload").isValid()) start = c;
-            QVERIFY(start && settled(t));
+            js("grid.select([0], 0)");
+            QVERIFY(calm());                      // the slides were made anew
+            QQuickItem *t = tile(0);
+            QObject *start = slideDrag(t);
+            QVERIFY(start);
             const QPoint from = t->mapToScene(QPointF(t->width() / 2, 20)).toPoint();
             const int live = app->liveRow();
             QTest::mouseMove(win, from);
