@@ -38,6 +38,7 @@ public:
 
     Q_INVOKABLE void runMap(const QVariantMap &m) { run(fromMap(m)); }
     Q_INVOKABLE void runMaps(const QVariantList &list, bool announcement = false);
+    void cancelWaiting() { if (!m_acting) ++m_cleared; }   // delayed actions that have not run yet
     Q_INVOKABLE void clearTarget(int target, bool announcements = false);
     Q_INVOKABLE void cancelAutoAdvance();
     bool busy() const { return m_busy > 0; }   // inside an action: what it triggers is not the operator (timeline recording)
@@ -81,6 +82,8 @@ private:
     static bool waitsFor(const QString &path, int cue, const QString &file, bool audio);
     void onMediaEnded(const QString &file, bool audio);
     void scheduleAdvance(const QString &path, int cue);
+    bool m_acting = false;    // running an action: what that clears does not cancel its neighbours
+    int m_cleared = 0, m_slideCleared = 0;   // counts; actions still waiting from before the operator cleared do not run
     bool m_ofSlide = false;   // running the actions of a slide, or what those start
     int m_busy = 0;
     int m_depth = 0;   // guard: macros, playlists and presentations that start themselves

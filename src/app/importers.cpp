@@ -625,7 +625,7 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
     Sheet out;
     QVector<Group> groups{{}};
     Shape s;
-    QStringList paras;
+    QStringList paras, rows, cells;
     QString para;
     QColor styleFill, styleLine, styleText;
     enum { None, Fill, Line, Font } ref = None;   // inside <p:style>
@@ -636,10 +636,12 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
         const auto n = x.name();
         if (tok == QXmlStreamReader::StartElement) {
             const auto a = x.attributes();
-            if (n == u"sp" || n == u"pic") {
+            if (n == u"sp" || n == u"pic" || n == u"graphicFrame") {   // the last: a table, or a chart, which has no text here
+                rows.clear(); cells.clear();
                 s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear();
                 styleFill = styleLine = styleText = QColor();   // {} would be Qt::color0
             }
+            else if (n == u"tcPr" || n == u"tblPr") x.skipCurrentElement();   // borders and fills of cells
             else if (n == u"effectLst" || n == u"effectDag" || n == u"scene3d" || n == u"sp3d" || n == u"extLst") x.skipCurrentElement();   // a shadow has colours too
             else if (n == u"transition") { const QVariantMap t = readTransition(x); if (out.transition.isEmpty()) out.transition = t; }   // else its fallback
             else if (n == u"bg") inBackground = true;
@@ -698,9 +700,11 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
                 }
             }
             else if (n == u"grpSp" && groups.size() > 1) groups.removeLast();
-            else if (n == u"sp" || n == u"pic") {
+            else if (n == u"tc") { cells << paras.join(' ').simplified(); paras.clear(); }
+            else if (n == u"tr") { cells.removeAll({}); rows << cells.join("   "); cells.clear(); }
+            else if (n == u"sp" || n == u"pic" || n == u"graphicFrame") {
                 inShape = false;
-                s.text = paras.join('\n').trimmed();
+                s.text = (n == u"graphicFrame" ? rows : paras).join('\n').trimmed();   // ponytail: a table is one text box, a line for each row
                 if (!s.fill.isValid()) s.fill = styleFill;
                 if (!s.line.isValid()) s.line = styleLine;
                 if (!s.color.isValid()) s.color = styleText;

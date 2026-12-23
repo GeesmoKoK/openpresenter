@@ -1,5 +1,7 @@
 #pragma once
 #include <QDateTime>
+#include <QDir>
+#include <QSet>
 #include <QObject>
 #include <QQmlEngine>
 #include <QVariantList>
@@ -16,7 +18,7 @@ public:
     static Notifications *instance() { static Notifications n; return &n; }
     static Notifications *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
 
-    // kind: "media" | "import" | "output" | "capture" | "network" | "video"; safe to call from property getters (queued)
+    // kind: "media" | "import" | "output" | "capture" | "network" | "video" | "save"; safe to call from property getters (queued)
     Q_INVOKABLE void post(const QString &kind, const QString &text)
     {
         if (text.isEmpty()) return;
@@ -29,6 +31,16 @@ public:
             emit changed();
         }, Qt::QueuedConnection);
     }
+    // After every attempt to save a file: says so when it starts to fail, not at each try.
+    bool saved(const QString &file, bool ok)
+    {
+        if (ok) m_unsaved.remove(file);
+        else if (!m_unsaved.contains(file)) {
+            m_unsaved.insert(file);
+            post("save", tr("Could not save %1. Check the disk and the permissions of its folder: until it is saved, its changes are lost when the program closes.").arg(QDir::toNativeSeparators(file)));
+        }
+        return ok;
+    }
     Q_INVOKABLE void markRead() { if (std::exchange(m_unread, 0)) emit changed(); }
     Q_INVOKABLE void clear() { m_items.clear(); m_unread = 0; emit changed(); }
     QVariantList items() const { return m_items; }
@@ -40,5 +52,6 @@ signals:
 private:
     Notifications() = default;   // one instance: QML gets it through create()
     QVariantList m_items;
+    QSet<QString> m_unsaved;
     int m_unread = 0;
 };

@@ -49,3 +49,5 @@ The audience output window was not checked. Wide walls (e.g. 3840 × 1080) would
 - F2: in the theme of a message, further text boxes that still hold their placeholder are empty; words of the theme itself stay.
   Test: `messageThemeWithTwoBoxes`.
 - U1: a slide of another shape than its frame keeps its proportions in thumbnails, preview, outputs and printouts. Same test as F1.
+- From the list of known faults: Clear All also stops delayed actions that are still waiting; clearing the slide stops those of the slide. A clear that
+  is itself an action leaves its neighbours alone. Test: `clearingStopsWhatIsStillWaiting`.

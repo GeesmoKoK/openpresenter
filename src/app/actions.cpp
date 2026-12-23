@@ -365,7 +365,11 @@ Actions::Actions(QObject *parent) : QObject(parent)
 {
     auto *app = AppController::instance();
     connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue, Screens::instance()->isAnnouncement(path)); scheduleAdvance(path, cue); });
-    connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l == "all" || l == "slide") cancelAutoAdvance(); });
+    connect(app, &AppController::clearRequested, this, [this](const QString &l) { if (l != "all" && l != "slide") return;
+        cancelAutoAdvance();
+        if (l == "all") cancelWaiting();
+        else if (!m_acting) ++m_slideCleared;
+    });
     connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) { if (m_advancePath == from) m_advancePath = to; });
     m_advance.setSingleShot(true);
     connect(&m_advance, &QTimer::timeout, this, &Actions::advance);
@@ -521,7 +525,10 @@ void Actions::runMaps(const QVariantList &list, bool ann)
 
 void Actions::run(const Action &a, bool ann)
 {
-    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann, slide = m_ofSlide] { const QScopedValueRollback of(m_ofSlide, slide); runNow(a, ann); });
+    if (a.delay_time() > 0) QTimer::singleShot(int(a.delay_time() * 1000), this, [this, a, ann, slide = m_ofSlide, all = m_cleared, own = m_slideCleared] {
+        if (all != m_cleared || (slide && !ann && own != m_slideCleared)) return;
+        const QScopedValueRollback of(m_ofSlide, slide); runNow(a, ann);
+    });
     else runNow(a, ann);
 }
 
@@ -543,6 +550,7 @@ void Actions::clearTarget(int target, bool ann)
 
 void Actions::runNow(const Action &a, bool ann)
 {
+    const QScopedValueRollback acting(m_acting, true);
     QVariantMap m = toMap(a);
     const QString t = m["type"].toString();
     const int nested = t == "macro" || t == "libraryPlaylist" || t == "presentation";

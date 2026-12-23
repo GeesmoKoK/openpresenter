@@ -4,8 +4,17 @@
 #include "mediathumbs.h"
 #include "slidemedia.h"
 #include "themedoc.h"
+#include "notifications.h"
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QImageReader>
+
+DocStore::DocStore(QObject *parent) : QObject(parent)
+{
+    auto again = [this] { for (const QString &p : QSet<QString>(m_unsaved)) if (!m_docs.contains(p) || save(p)) m_unsaved.remove(p); if (m_unsaved.isEmpty()) m_retry.stop(); };
+    connect(&m_retry, &QTimer::timeout, this, again);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, again);
+}
 
 DocStore *DocStore::instance()
 {
@@ -54,7 +63,12 @@ bool DocStore::save(const QString &path)
     auto *p = get(path);
     if (!p) return false;
     p->mutable_last_modified_date()->set_seconds(QDateTime::currentSecsSinceEpoch());
-    if (!(theme::isTheme(path) ? theme::save(path, *p) : pro::savePresentation(path, *p))) return false;
+    if (!Notifications::instance()->saved(path, theme::isTheme(path) ? theme::save(path, *p) : pro::savePresentation(path, *p))) {
+        m_unsaved.insert(path);   // the disk may have room again later
+        if (!m_retry.isActive()) m_retry.start(10000);
+        return false;
+    }
+    m_unsaved.remove(path);
     m_dirty.remove(path);
     m_time[path] = QFileInfo(path).lastModified();
     return true;

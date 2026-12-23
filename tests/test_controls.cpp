@@ -328,6 +328,25 @@ private slots:
         QCOMPARE(app->liveCue(), -1);                                         // cleared slides do not come back
     }
 
+    void clearingStopsWhatIsStillWaiting()
+    {
+        auto *app = AppController::instance();
+        auto *timers = Timers::instance();
+        const QString timer = timers->uuidByName("Count");
+        QVariantMap a = Actions::newAction("macro"), c = Actions::newAction("clear");
+        a["targetName"] = "Start Count";
+        a["delay"] = 0.1;
+        c["layer"] = int(rv::data::Action::ClearType::CLEAR_TARGET_LAYER_ALL);
+        for (const auto &[pressed, button] : {std::pair{true, true}, {true, false}, {false, false}}) {   // by the operator (the button, F1), and by an action of the same list
+            timers->stop(timer);
+            Actions::instance()->runMaps(pressed ? QVariantList{a} : QVariantList{a, c}, false);
+            if (pressed) button ? ClearGroups::instance()->trigger(ClearGroups::instance()->list()[0].toMap()["uuid"].toString()) : app->clearAll();
+            QTest::qWait(250);
+            QCOMPARE(timers->isRunning(timer), !pressed);
+        }
+        timers->stop(timer);
+    }
+
     void messageDismissAndClearGroupTrigger()
     {
         auto *ms = Messages::instance();

@@ -1,4 +1,5 @@
 #pragma once
+#include <QTimer>
 #include <QCache>
 #include <QDateTime>
 #include <QHash>
@@ -85,14 +86,15 @@ signals:
     void mediaDirsChanged();
 
 private:
-    explicit DocStore(QObject *parent = nullptr) : QObject(parent) {}
+    explicit DocStore(QObject *parent = nullptr);
     void changed(const QString &path) { followPins(path); emit documentChanged(path); }
     QHash<QString, std::shared_ptr<rv::data::Presentation>> m_docs;
     QList<std::weak_ptr<Pin>> m_pins;
     QList<PinRef> m_recent;             // a slide that goes off air is still seen during its transition
     int m_nextPin = Pin::First;
     QHash<QString, int> m_rev;
-    QSet<QString> m_dirty, m_heldTouch, m_heldSave;
+    QSet<QString> m_dirty, m_heldTouch, m_heldSave, m_unsaved;   // unsaved: writing them failed
+    QTimer m_retry;
     bool m_held = false;
     QHash<QString, QDateTime> m_time;   // file time of the version in memory
     QStringList m_mediaDirs;

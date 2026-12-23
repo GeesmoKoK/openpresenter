@@ -280,7 +280,7 @@ void AppController::loadPlaylists()
 bool AppController::savePlaylists()
 {
     QDir().mkpath(QFileInfo(playlistFile()).absolutePath());
-    const bool ok = pro::savePlaylist(playlistFile(), m_playlists);
+    const bool ok = Notifications::instance()->saved(playlistFile(), pro::savePlaylist(playlistFile(), m_playlists));
     m_playlistTime = QFileInfo(playlistFile()).lastModified();
     return ok;
 }

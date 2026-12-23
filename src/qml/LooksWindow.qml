@@ -89,7 +89,7 @@ ScreensToolWindow {
                     columns: win.audience.length + 1
                     columnSpacing: 16; rowSpacing: 8
                     Item { Layout.preferredWidth: 110 }
-                    Repeater { model: win.audience; Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.bold: true; Layout.preferredWidth: 170 } }
+                    Repeater { model: win.audience; Text { textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.bold: true; elide: Text.ElideRight; Layout.preferredWidth: 170; Layout.maximumWidth: 170 } }
                     Repeater {
                         model: win.rows.length * (win.audience.length + 1)
                         Loader {

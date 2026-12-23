@@ -159,6 +159,7 @@ void ClearGroups::trigger(const QString &uuid)
 {
     auto *g = mfind(uuid);
     if (!g) return;
+    if (std::all_of(std::begin(kElems), std::end(kElems), [&](const auto &e) { return hasElement(*g, e.key); })) Actions::instance()->cancelWaiting();   // the Clear All button
     for (const auto &t : g->layer_targets())
         Actions::instance()->clearTarget(t.target_layer(), t.content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS);
     for (int d : g->timeline_targets())

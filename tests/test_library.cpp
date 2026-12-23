@@ -11,6 +11,7 @@
 #include "transitions.h"
 #include <QSettings>
 #include "importers.h"
+#include "notifications.h"
 #include "platform.h"
 #include "docstore.h"
 #include "editorops.h"
@@ -315,6 +316,37 @@ private slots:
         QCOMPARE(p.cues_size(), 2);
         QCOMPARE(firstText(p.cues(0)), QString("Title\nBody\nmore"));
         QVERIFY(firstText(p.cues(1)).startsWith("Ten"));
+    }
+
+    void pptxTableIsText()
+    {
+        const QString cell = "<a:tc><a:txBody><a:p><a:r><a:t>%1</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></a:tcPr></a:tc>";
+        auto row = [&](const QString &a, const QString &b) { return "<a:tr h=\"1\">" + cell.arg(a) + cell.arg(b) + "</a:tr>"; };
+        const QString slide = "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><p:cSld><p:spTree>"
+            "<p:sp><p:txBody><a:p><a:r><a:t>Times</a:t></a:r></a:p></p:txBody></p:sp><p:graphicFrame><p:xfrm><a:off x=\"635000\" y=\"1270000\"/><a:ext cx=\"6350000\" cy=\"1270000\"/></p:xfrm>"
+            "<a:graphic><a:graphicData><a:tbl>" + row("Sunday", "10:00") + row("Friday", "19:00") + "</a:tbl></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>";
+        rv::data::Presentation p;
+        QVERIFY(imp::fromPptx(zip::write({{"[Content_Types].xml", "<Types/>"}, {"ppt/slides/slide1.xml", slide.toUtf8()}}, true), "Deck", p));
+        const QString text = pro::slideText(pro::slideOf(p.cues(0))->base_slide());
+        QVERIFY2(text.contains("Sunday   10:00\nFriday   19:00") && text.contains("Times"), qPrintable(text));
+        for (const auto &e : pro::slideOf(p.cues(0))->base_slide().elements()) QVERIFY(!e.element().fill().enable());
+    }
+
+    void failedSavesAreTold()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("Song.pro");
+        QVERIFY(pro::savePresentation(path, imp::fromText("Song", "one")));
+        auto *store = DocStore::instance();
+        QVERIFY(store->get(path));
+        auto told = [&] { int n = 0; for (const auto &v : Notifications::instance()->items()) n += v.toMap()["text"].toString().contains("Song.pro"); return n; };
+        QVERIFY(QDir(dir.path()).rename("Song.pro", "away") && QDir(dir.path()).mkdir("Song.pro"));   // nothing can be written there, on any system
+        for (int i = 0; i < 2; ++i) { store->touch(path); QVERIFY(!store->save(path)); }
+        QTRY_COMPARE(told(), 1);
+        QVERIFY(store->isDirty(path));
+        QVERIFY(QDir(dir.path()).rmdir("Song.pro"));
+        QTRY_VERIFY_WITH_TIMEOUT(!store->isDirty(path), 12000);   // tried again by itself
+        QVERIFY(QFileInfo(path).isFile());
     }
 
     void pptxPicturesAndPlaces()
