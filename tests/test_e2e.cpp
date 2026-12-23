@@ -2008,6 +2008,40 @@ private slots:
         app->deletePlaylist(pl);
     }
 
+    // a date that is none does not take the other changes with it, nor does a click on another event
+    void calendarKeepsWhatIsTyped()
+    {
+        auto *cal = CalendarSchedule::instance();
+        const QString a = cal->add(), b = cal->add();
+        const auto gone = qScopeGuard([&] { cal->remove(a); cal->remove(b); });
+        const QDateTime day(QDate(2031, 2, 3), QTime(10, 30));
+        cal->setInfo(a, "A", "", day);
+        cal->setInfo(b, "B", "", day);
+        auto get = [&](const QString &id, const char *k) { return js(QString("CalendarSchedule.events.find(e => e.uuid === '%1').%2").arg(id, k)); };
+        js("CalendarSchedule.openWindow()");
+        QTRY_VERIFY(titled("Calendar"));
+        QQuickWindow *w = titled("Calendar");
+        const auto shut = qScopeGuard([&] { w->close(); });
+        w->setProperty("pick", a);
+        QQuickItem *date = item("calendarDate", w->contentItem()), *name = item("calendarName", w->contentItem());
+        QTRY_COMPARE(name->property("text").toString(), QString("A"));
+        name->setProperty("text", "Renamed");
+        date->setProperty("text", "2031-02-31 10:30");
+        QVERIFY(QMetaObject::invokeMethod(w, "saveInfo"));
+        QCOMPARE(get(a, "name").toString(), QString("Renamed"));
+        QCOMPARE(get(a, "date").toDateTime(), day);
+        QCOMPARE(date->property("text").toString(), QString("2031-02-03 10:30"));
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        name->forceActiveFocus();
+        name->setProperty("text", "Typed");
+        QTRY_VERIFY(labelled("B", w->contentItem()));
+        clickOn(w, labelled("B", w->contentItem()));
+        QTRY_COMPARE(name->property("text").toString(), QString("B"));
+        QCOMPARE(get(a, "name").toString(), QString("Typed"));
+        QCOMPARE(get(b, "name").toString(), QString("B"));
+    }
+
     // a countdown that ran out starts again from its duration
     void startAfterTheEndStartsAgain()
     {

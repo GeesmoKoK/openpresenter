@@ -75,3 +75,5 @@ overrun after the target is really crossed. At least 12:00 AM must mean the comi
 - U2: Start on a countdown that ran out starts it again. Test: `startAfterTheEndStartsAgain`.
 - From the list of known faults: Delete and Distribute leave locked objects alone (`lockedObjectsStay`), and the playlist scrolls to the item that Next
   moves to (`thePlaylistFollowsTheLiveItem`).
+- From a minor point of round 14: a wrong date in the Calendar is put back without losing the name and description typed with it, and a click on
+  another event saves the field being typed in. Test: `calendarKeepsWhatIsTyped`.

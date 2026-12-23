@@ -16,12 +16,20 @@ ShowControlsWindow {
     readonly property var ev: CalendarSchedule.events.find(e => e.uuid === selected) || null
     readonly property var dayNames: [qsTr("Sun"), qsTr("Mon"), qsTr("Tue"), qsTr("Wed"), qsTr("Thu"), qsTr("Fri"), qsTr("Sat")]
     function fmt(d) { return d && !isNaN(d) ? Qt.formatDateTime(d, "yyyy-MM-dd HH:mm") : "" }
-    function parse(s) { const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null }
-    function saveInfo() { const d = parse(dateField.text); if (d) CalendarSchedule.setInfo(selected, nameField.text, descField.text, d) }
+    function parse(s) { const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})/); if (!m) return null
+        const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+        return d.getMonth() === m[2] - 1 && d.getDate() === +m[3] && d.getHours() === +m[4] ? d : null }   // 31 February is not 3 March
+    function saveInfo() {
+        if (!ev) return
+        const d = parse(dateField.text)
+        CalendarSchedule.setInfo(selected, nameField.text, descField.text, d || ev.date)
+        if (!d) dateField.text = fmt(ev.date)   // not a date: the one that counts is shown again
+    }
     function saveRepeat() {
         const days = []
         for (let i = 0; i < 7; ++i) if (dayRep.itemAt(i).checked) days.push(i + 1)
-        CalendarSchedule.setRepeat(selected, days, hasEnd.checked, parse(endField.text) || new Date())
+        CalendarSchedule.setRepeat(selected, days, hasEnd.checked, parse(endField.text) || (ev.hasEnd ? ev.end : new Date(Math.max(ev.date, new Date()) + 30 * 86400000)))   // at first a month; ending now would end the event
+        if (ev && ev.hasEnd) endField.text = fmt(ev.end)
     }
 
     ColumnLayout {
@@ -52,7 +60,7 @@ ShowControlsWindow {
                             Text { textFormat: Text.PlainText; text: modelData.name; color: modelData.upcoming ? Theme.text : Theme.textDisabled; font.pixelSize: Theme.body }
                             Text { text: modelData.upcoming ? qsTr("Next: ") + win.fmt(modelData.next) : qsTr("Past"); color: Theme.textDim; font.pixelSize: Theme.tiny }
                         }
-                        MouseArea { anchors.fill: parent; onClicked: win.pick = modelData.uuid }
+                        MouseArea { anchors.fill: parent; onClicked: { const w = win, id = modelData.uuid; list.forceActiveFocus(); w.pick = id } }   // the field being typed in saves first, which makes these rows anew
                     }
                     Text { anchors.centerIn: parent; visible: list.count === 0; text: qsTr("No events"); color: Theme.textDisabled }
                 }
@@ -64,11 +72,11 @@ ShowControlsWindow {
                 GridLayout {
                     columns: 2; columnSpacing: 8; rowSpacing: 4
                     Text { text: qsTr("Name"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    ShowControlsField { id: nameField; Layout.fillWidth: true; implicitHeight: 24; owner: win.selected; value: win.ev ? win.ev.name : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: nameField; objectName: "calendarName"; Layout.fillWidth: true; implicitHeight: 24; owner: win.selected; value: win.ev ? win.ev.name : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Description"); color: Theme.textDim; font.pixelSize: Theme.small }
                     ShowControlsField { id: descField; Layout.fillWidth: true; implicitHeight: 24; owner: win.selected; value: win.ev ? win.ev.description : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Date & Time"); color: Theme.textDim; font.pixelSize: Theme.small }
-                    ShowControlsField { id: dateField; Layout.preferredWidth: 150; implicitHeight: 24; placeholderText: "yyyy-MM-dd HH:mm"; owner: win.selected; value: win.ev ? win.fmt(win.ev.date) : ""; onEditingFinished: win.saveInfo() }
+                    ShowControlsField { id: dateField; objectName: "calendarDate"; Layout.preferredWidth: 150; implicitHeight: 24; placeholderText: "yyyy-MM-dd HH:mm"; owner: win.selected; value: win.ev ? win.fmt(win.ev.date) : ""; onEditingFinished: win.saveInfo() }
                     Text { text: qsTr("Repeat"); color: Theme.textDim; font.pixelSize: Theme.small }
                     RowLayout {
                         spacing: 0
