@@ -115,10 +115,11 @@ public:
 
     // ---- announcements layer (presentations whose destination is Announcements)
     Q_INVOKABLE bool isAnnouncement(const QString &path) const;
-    Q_INVOKABLE void setDestination(const QString &path, bool announcements);
+    Q_INVOKABLE void setDestination(const QString &path, bool announcements, int item = -1);   // item: of the open playlist, only that one
     Q_INVOKABLE void triggerAnnouncement(const QString &path, int cue, const QString &itemUuid = {}, const QString &arrangement = {}, int row = -1);
     Q_INVOKABLE bool nextAnnouncement() { return stepAnnouncement(1); }   // false: it was the last slide
     Q_INVOKABLE void previousAnnouncement() { stepAnnouncement(-1); }
+    bool goToAnnouncement(int row);   // of the announcement on air
     void advanceAnnouncement();   // Go To Next of the live announcement is due
     Q_INVOKABLE void clearAnnouncements();
 

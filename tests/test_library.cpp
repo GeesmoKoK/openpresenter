@@ -2,6 +2,7 @@
 #include <QtTest>
 #include <QDirIterator>
 #include <QImage>
+#include <QTextBlock>
 #include <QTextDocument>
 #include <QTextCursor>
 #include <QTemporaryDir>
@@ -322,6 +323,47 @@ private slots:
         QCOMPARE(p.cues_size(), 2);
         QCOMPARE(firstText(p.cues(0)), QString("Title\nBody\nmore"));
         QVERIFY(firstText(p.cues(1)).startsWith("Ten"));
+    }
+
+    // every run and paragraph keeps its own look
+    void pptxRunsKeepTheirLook()
+    {
+        const QString slide = "<p:sld xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"><p:cSld><p:spTree>"
+            "<p:sp><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"6096000\" cy=\"3429000\"/></a:xfrm></p:spPr><p:txBody><a:bodyPr>%1</a:bodyPr>"
+            "<a:p/>"
+            "<a:p><a:pPr algn=\"ctr\"><a:lnSpc><a:spcPct val=\"200000\"/></a:lnSpc><a:spcBef><a:spcPct val=\"50000\"/></a:spcBef></a:pPr><a:r><a:rPr sz=\"6000\" b=\"1\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></a:rPr><a:t>Heading</a:t></a:r></a:p>"
+            "<a:p><a:pPr algn=\"l\"/><a:r><a:rPr sz=\"2000\"/><a:t>Small </a:t></a:r><a:r><a:rPr sz=\"2000\" i=\"1\"><a:highlight><a:srgbClr val=\"00FF00\"/></a:highlight></a:rPr><a:t>slanted</a:t></a:r></a:p>"
+            "<a:p><a:r><a:t>Plain</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>";
+        auto read = [&](const QString &fit, QTextDocument &doc) {
+            rv::data::Presentation p;
+            if (!imp::fromPptx(zip::write({{"[Content_Types].xml", "<Types/>"}, {"ppt/slides/slide1.xml", slide.arg(fit).toUtf8()}}, true), "Deck", p)) return false;
+            rtf::setSlideMetrics(&doc);
+            rtf::toDocument(QByteArray::fromStdString(pro::slideOf(p.cues(0))->base_slide().elements(0).element().text().rtf_data()), &doc);
+            return true;
+        };
+        auto at = [](QTextDocument &doc, const QString &word) { return doc.find(word).charFormat(); };
+        QTextDocument doc;
+        QVERIFY(read({}, doc));
+        QCOMPARE(doc.toPlainText(), QString("Heading\nSmall slanted\nPlain"));
+        QCOMPARE(at(doc, "Heading").fontPointSize(), 120.0);
+        QCOMPARE(at(doc, "Small").fontPointSize(), 40.0);
+        QCOMPARE(at(doc, "slanted").fontPointSize(), 40.0);
+        QCOMPARE(at(doc, "Plain").fontPointSize(), 36.0);              // PowerPoint's 18
+        QVERIFY(at(doc, "Heading").fontWeight() >= QFont::Bold && at(doc, "Small").fontWeight() < QFont::Bold);
+        QVERIFY(at(doc, "slanted").fontItalic() && !at(doc, "Small").fontItalic());
+        QCOMPARE(at(doc, "Heading").foreground().color(), QColor(Qt::red));
+        QCOMPARE(at(doc, "Small").foreground().color(), QColor(Qt::white));
+        QCOMPARE(at(doc, "slanted").foreground().color(), QColor(Qt::white));   // the marker is not its colour
+        QCOMPARE(doc.begin().blockFormat().lineHeight(), 200.0);
+        QVERIFY(doc.begin().blockFormat().alignment() & Qt::AlignHCenter);
+        QVERIFY(doc.begin().next().blockFormat().lineHeightType() != QTextBlockFormat::ProportionalHeight || doc.begin().next().blockFormat().lineHeight() == 100);
+        QVERIFY(!(doc.begin().next().blockFormat().alignment() & Qt::AlignHCenter));
+        // text that PowerPoint made smaller to fit
+        QTextDocument fit;
+        QVERIFY(read("<a:normAutofit fontScale=\"50000\" lnSpcReduction=\"20000\"/>", fit));
+        QCOMPARE(at(fit, "Heading").fontPointSize(), 60.0);
+        QCOMPARE(at(fit, "Small").fontPointSize(), 20.0);
+        QVERIFY(std::abs(fit.begin().blockFormat().lineHeight() - 180) < 1);
     }
 
     void pptxTableIsText()

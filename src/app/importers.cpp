@@ -535,7 +535,12 @@ struct Shape {
     QString text, embed, holder, index, align, geometry;
     QHash<QString, double> adjust;   // of the geometry: "adj" -> value
     double size = 0, lineWidth = 0, rotation = 0;
-    QColor color, fill, line;
+    QColor color, fill, line, styleText;
+    struct Run { int from, size; double points = 0; bool bold = false, italic = false, underline = false; QColor color; };   // what a run says itself
+    struct Para { int from, size; QString align; double spacing = 0; };                                                      // 1 = single
+    QVector<Run> runs;
+    QVector<Para> paras;
+    double scale = 1, tighter = 0;   // the text was made smaller to fit
 };
 struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; QVariantMap transition; };   // images are relationship ids
 constexpr int kMaxShapes = 400;                                                                                // per slide
@@ -624,6 +629,8 @@ QVariantMap readTransition(QXmlStreamReader &x)
     return out;
 }
 
+double percent(QStringView v) { return v.endsWith(u'%') ? v.chopped(1).toDouble() / 100 : v.toDouble() / 100000; }
+
 Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
 {
     static const QString relNs = QStringLiteral("http://schemas.openxmlformats.org/officeDocument/2006/relationships");
@@ -633,6 +640,8 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
     Shape s;
     QStringList paras, rows, cells;
     QString para;
+    int before = 0;                  // characters of the paragraphs before this one
+    Shape::Run run{}; Shape::Para look{};
     QColor styleFill, styleLine, styleText;
     enum { None, Fill, Line, Font } ref = None;   // inside <p:style>
     bool inShape = false, inBackground = false, inRun = false, inLine = false, inText = false, inStyle = false, groupProps = false;
@@ -644,7 +653,7 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
             const auto a = x.attributes();
             if (n == u"sp" || n == u"pic" || n == u"graphicFrame") {   // the last: a table, or a chart, which has no text here
                 rows.clear(); cells.clear();
-                s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear();
+                s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear(); before = 0;
                 styleFill = styleLine = styleText = QColor();   // {} would be Qt::color0
             }
             else if (n == u"tcPr" || n == u"tblPr") x.skipCurrentElement();   // borders and fills of cells
@@ -674,19 +683,29 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
                 else if (groupProps) (n == u"ext" ? groups.last().outer : groups.last().inner).setSize(z);
             }
             else if (n == u"blip") { const QString id = a.value(relNs, "embed").toString(); if (inBackground) out.backgroundImage = id; else if (inShape) s.embed = id; }
-            else if (n == u"r") inRun = true;
-            else if (n == u"rPr" && inRun) { if (s.size <= 0) { s.size = a.value("sz").toDouble() / 100; s.bold = a.value("b") == u"1"; } }
-            else if (n == u"pPr" && s.align.isEmpty()) s.align = a.value("algn").toString();
+            else if (n == u"r") { inRun = true; run = {}; }
+            else if (n == u"p" && inText) look = {};
+            else if (n == u"normAutofit" && inShape) { if (a.hasAttribute("fontScale")) s.scale = std::clamp(percent(a.value("fontScale")), 0.1, 1.0); s.tighter = std::clamp(percent(a.value("lnSpcReduction")), 0.0, 0.8); }
+            else if (n == u"lnSpc" && inText) while (x.readNextStartElement()) { if (x.name() == u"spcPct") look.spacing = percent(x.attributes().value("val")); x.skipCurrentElement(); }
+            else if (n == u"highlight") x.skipCurrentElement();   // not the colour of the letters
+            else if (n == u"rPr" && inRun) { if (s.size <= 0) { s.size = a.value("sz").toDouble() / 100; s.bold = a.value("b") == u"1"; }
+                run.points = a.value("sz").toDouble() / 100; run.bold = isTrue(a.value("b")); run.italic = isTrue(a.value("i")); run.underline = a.hasAttribute("u") && a.value("u") != u"none"; }
+            else if (n == u"pPr") { look.align = a.value("algn").toString(); if (s.align.isEmpty()) s.align = look.align; }
             else if (isColor(n)) {
                 const bool plain = n == u"srgbClr";
                 const QColor c = readColor(x, theme);
                 auto first = [&c](QColor &to) { if (!to.isValid()) to = c; };   // of a gradient, its first colour
                 if (inBackground) { if (plain) out.background = c; }
-                else if (inText) { if (inRun && !inLine) first(s.color); }
+                else if (inText) { if (inRun && !inLine) { first(s.color); first(run.color); } }
                 else if (inStyle) { if (ref != None) first(ref == Fill ? styleFill : ref == Line ? styleLine : styleText); }
                 else if (inShape) first(inLine ? s.line : s.fill);
             }
-            else if (n == u"t") para += x.readElementText();
+            else if (n == u"t") {
+                run.from = before + int(para.size());
+                para += x.readElementText();
+                run.size = before + int(para.size()) - run.from;
+                if (inRun && run.size) s.runs << run;
+            }
             else if (n == u"br") para += '\n';
         } else if (tok == QXmlStreamReader::EndElement) {
             if (n == u"r") inRun = false;
@@ -694,7 +713,12 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
             else if (n == u"bg") inBackground = false;
             else if (n == u"txBody") inText = false;
             else if (n == u"style") { inStyle = false; ref = None; }
-            else if (n == u"p" && x.namespaceUri().endsWith(u"drawingml/2006/main")) { paras << para; para.clear(); }
+            else if (n == u"p" && x.namespaceUri().endsWith(u"drawingml/2006/main")) {
+                look.from = before; look.size = int(para.size());
+                s.paras << look;
+                before += look.size + 1;
+                paras << para; para.clear();
+            }
             else if (n == u"grpSpPr" && groupProps) {
                 groupProps = false;
                 Group &g = groups.last();
@@ -710,7 +734,13 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
             else if (n == u"tr") { cells.removeAll({}); rows << cells.join("   "); cells.clear(); }
             else if (n == u"sp" || n == u"pic" || n == u"graphicFrame") {
                 inShape = false;
-                s.text = (n == u"graphicFrame" ? rows : paras).join('\n').trimmed();   // ponytail: a table is one text box, a line for each row
+                const QString all = (n == u"graphicFrame" ? rows : paras).join('\n');
+                s.text = all.trimmed();   // ponytail: a table is one text box, a line for each row
+                if (n == u"graphicFrame") { s.runs.clear(); s.paras.clear(); }
+                const int cut = int(std::find_if_not(all.begin(), all.end(), [](QChar c) { return c.isSpace(); }) - all.begin());
+                for (auto &r : s.runs) r.from -= cut;
+                for (auto &r : s.paras) r.from -= cut;
+                s.styleText = styleText;
                 if (!s.fill.isValid()) s.fill = styleFill;
                 if (!s.line.isValid()) s.line = styleLine;
                 if (!s.color.isValid()) s.color = styleText;
@@ -903,17 +933,36 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
                 rtf::toDocument(QByteArray::fromStdString(e.text().rtf_data()), &doc);
                 QTextCursor c(&doc);
                 c.select(QTextCursor::Document);
-                QTextCharFormat cf;
                 const bool title = sh.holder.contains("itle") && sh.holder != "subTitle";
-                cf.setFontPointSize((sh.size > 0 ? sh.size : title ? 44 : sh.holder.isEmpty() && sh.index.isEmpty() ? 18 : 28) * 12700 * k);
-                cf.setFontWeight(sh.bold ? QFont::Bold : QFont::Normal);
-                // without a known background the slide is black here: dark text would disappear
-                if (sh.color.isValid() && (background || under.isValid() || sh.color.lightnessF() > 0.35)) cf.setForeground(sh.color);
-                else if (under.isValid() && under.lightnessF() > 0.6) cf.setForeground(QColor(Qt::black));   // and white text on a light shape
-                c.mergeCharFormat(cf);
-                QTextBlockFormat bf;
-                bf.setAlignment(sh.align == "ctr" || (sh.align.isEmpty() && title) ? Qt::AlignHCenter : sh.align == "r" ? Qt::AlignRight : Qt::AlignLeft);
-                c.mergeBlockFormat(bf);
+                auto format = [&](double points, bool bold, const QColor &color) {
+                    QTextCharFormat cf;
+                    cf.setFontPointSize((points > 0 ? points : title ? 44 : sh.holder.isEmpty() && sh.index.isEmpty() ? 18 : 28) * 12700 * k * sh.scale);
+                    cf.setFontWeight(bold ? QFont::Bold : QFont::Normal);
+                    // without a known background the slide is black here: dark text would disappear
+                    if (color.isValid() && (background || under.isValid() || color.lightnessF() > 0.35)) cf.setForeground(color);
+                    else if (under.isValid() && under.lightnessF() > 0.6) cf.setForeground(QColor(Qt::black));   // and white text on a light shape
+                    return cf;
+                };
+                c.mergeCharFormat(sh.runs.isEmpty() ? format(sh.size, sh.bold, sh.color) : format(0, false, sh.styleText));
+                auto side = [&](const QString &a) { QTextBlockFormat bf; bf.setAlignment(a == "ctr" || (a.isEmpty() && title) ? Qt::AlignHCenter : a == "r" ? Qt::AlignRight : Qt::AlignLeft); return bf; };
+                c.mergeBlockFormat(side(sh.align));
+                const int end = doc.characterCount() - 1;
+                auto range = [&](int from, int size) { c.setPosition(std::clamp(from, 0, end)); c.setPosition(std::clamp(from + size, 0, end), QTextCursor::KeepAnchor); };
+                for (const auto &run : sh.runs) {
+                    range(run.from, run.size);
+                    QTextCharFormat cf = format(run.points, run.bold, run.color.isValid() ? run.color : sh.styleText);
+                    if (run.italic) cf.setFontItalic(true);
+                    if (run.underline) cf.setFontUnderline(true);
+                    if (c.hasSelection()) c.mergeCharFormat(cf);
+                }
+                for (const auto &para : sh.paras) {
+                    if (para.from + para.size < 0 || para.from > end) continue;   // empty lines at the ends are left out
+                    range(para.from, para.size);
+                    QTextBlockFormat bf = side(para.align.isEmpty() ? sh.align : para.align);
+                    const double spacing = (para.spacing > 0 ? para.spacing : 1) - sh.tighter;
+                    if (std::abs(spacing - 1) > 0.001) bf.setLineHeight(std::clamp(spacing, 0.2, 10.0) * 100, QTextBlockFormat::ProportionalHeight);
+                    c.mergeBlockFormat(bf);
+                }
                 e.mutable_text()->set_rtf_data(rtf::fromDocument(&doc).toStdString());
             }
             *below.Add()->mutable_element() = e;

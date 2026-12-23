@@ -2807,6 +2807,72 @@ private slots:
         app->setCurrentPlaylist(before);
     }
 
+    // the same song on both layers: the arrows, a remote and the button above the slides mean the item
+    void announcementItemOfTheSameSong()
+    {
+        const QString before = app->currentPlaylist();
+        app->setCurrentPlaylist(app->createPlaylist("Twice"));
+        for (const char *s : {"Holy Holy Holy", "Holy Holy Holy", "It Is Well"}) app->addToPlaylist(lib(s));
+        js("win.setMode('show')");
+        auto *scr = Screens::instance();
+        app->setSelectedItem(1);
+        // the button above the slides sets the item, not the song
+        js("Screens.setDestination(App.selectedPath, true, App.selectedItem)");
+        QVERIFY(!scr->isAnnouncement(lib("Holy Holy Holy")));
+        QTRY_VERIFY(item("destination") && item("destination")->property("ann").toBool());
+        QVERIFY(!app->playlistItems().at(0).toMap()["announcements"].toBool());
+        app->setSelectedItem(0);
+        QTRY_VERIFY(item("destination") && !item("destination")->property("ann").toBool());
+        app->startSelected();
+        app->setSelectedItem(1);
+        app->startSelected();
+        QCOMPARE(app->liveRow(), 0);
+        QCOMPARE(scr->announcementRow(), 0);
+        focusSlides();
+        for (int i = 1; i < 4; ++i) { key(Qt::Key_Right); QCOMPARE(scr->announcementRow(), i); QCOMPARE(app->liveRow(), 0); }
+        key(Qt::Key_Left);
+        QCOMPARE(scr->announcementRow(), 2);
+        QCOMPARE(app->liveRow(), 0);
+        // a remote
+        QTcpServer probe;
+        QVERIFY(probe.listen(QHostAddress::LocalHost));
+        const int port = probe.serverPort();
+        probe.close();
+        Prefs::instance()->setValue("network/port", port);
+        Prefs::instance()->setValue("network/enabled", true);
+        QVERIFY(NetworkApi::instance()->running());
+        auto value = [&](const QByteArray &path) { const QByteArray r = get(path); return QJsonDocument::fromJson("[" + r.mid(r.indexOf("\r\n\r\n") + 4) + "]").array().at(0); };
+        auto done = [&](const QByteArray &path) { return get(path).startsWith("HTTP/1.1 204"); };
+        QVERIFY(done("/v1/presentation/focused/next/trigger"));
+        QCOMPARE(scr->announcementRow(), 3);
+        QVERIFY(done("/v1/presentation/focused/previous/trigger"));
+        QCOMPARE(scr->announcementRow(), 2);
+        QVERIFY(done("/v1/announcement/active/next/trigger"));
+        QCOMPARE(value("/v1/announcement/slide_index")["announcement_index"]["index"].toInt(), 3);
+        QVERIFY(done("/v1/announcement/active/previous/trigger") && done("/v1/announcement/active/previous/trigger"));
+        QCOMPARE(scr->announcementRow(), 1);
+        QVERIFY(done("/v1/announcement/active/4/trigger"));
+        QCOMPARE(scr->announcementRow(), 4);
+        QVERIFY(done("/v1/announcement/active/trigger"));
+        QCOMPARE(scr->announcementRow(), 0);
+        QCOMPARE(value("/v1/announcement/active")["announcement"]["id"]["name"].toString(), QString("holy-holy-holy"));
+        for (const char *bad : {"99/trigger", "-1/trigger", "x/trigger", "next", "x"}) QVERIFY(get("/v1/announcement/active/" + QByteArray(bad)).startsWith("HTTP/1.1 404"));
+        QCOMPARE(app->liveRow(), 0);
+        // the main item again
+        app->setSelectedItem(0);
+        key(Qt::Key_Right);
+        QCOMPARE(scr->announcementRow(), 0);
+        scr->clearAnnouncements();
+        QVERIFY(value("/v1/announcement/active")["announcement"].isNull());
+        QVERIFY(get("/v1/announcement/active/next/trigger").startsWith("HTTP/1.1 404"));
+        Prefs::instance()->setValue("network/enabled", false);
+        app->setSelectedItem(1);
+        js("Screens.setDestination(App.selectedPath, false, App.selectedItem)");
+        QTRY_VERIFY(item("destination") && !item("destination")->property("ann").toBool());
+        app->clearAll();
+        app->setCurrentPlaylist(before);
+    }
+
     // the item on air is removed: at its end what followed it comes, not the first song again
     void nextAfterTheItemOnAirWasRemoved()
     {

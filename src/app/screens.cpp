@@ -1,5 +1,6 @@
 #include "notifications.h"
 #include "screens.h"
+#include "importers.h"
 #include "actions.h"
 #include "appcontroller.h"
 #include "docstore.h"
@@ -904,8 +905,12 @@ bool Screens::isAnnouncement(const QString &path) const
     return d && d->content_destination() == Action::CONTENT_DESTINATION_ANNOUNCEMENTS;
 }
 
-void Screens::setDestination(const QString &path, bool ann)
+void Screens::setDestination(const QString &path, bool ann, int item)
 {
+    if (item >= 0) {
+        LibraryOps().setItemDestination(item, ann);
+        if (ann || !isAnnouncement(path)) return;   // a presentation that goes there by itself has to be told, too
+    }
     auto *d = DocStore::instance()->get(path);
     if (!d) return;
     d->set_content_destination(ann ? Action::CONTENT_DESTINATION_ANNOUNCEMENTS : Action::CONTENT_DESTINATION_GLOBAL);
@@ -941,6 +946,15 @@ void Screens::fireAnnouncement(int cue, int row)
         triggerAnnouncement(on.path, cue, m_annItem, on.arrangement, row);
         Actions::instance()->runCue(on.path, cue, true);
     }
+}
+
+bool Screens::goToAnnouncement(int row)
+{
+    m_ann.follow();
+    const auto order = m_ann.order();
+    if (!m_ann.slide || row < 0 || row >= order.size()) return false;
+    fireAnnouncement(order.at(row), row);
+    return true;
 }
 
 bool Screens::stepAnnouncement(int delta)

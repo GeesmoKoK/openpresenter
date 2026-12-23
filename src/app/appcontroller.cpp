@@ -766,6 +766,11 @@ bool AppController::announces(const QString &path, const QString &itemUuid) cons
     return !itemUuid.isEmpty() && look(m_playlists.root_node());
 }
 
+bool AppController::movesAnnouncement() const
+{
+    return announces(m_selectedPath, m_selectedUuid) && (m_live.path != m_selectedPath || (!m_selectedUuid.isEmpty() && m_liveUuid != m_selectedUuid));
+}
+
 void AppController::startSelected()
 {
     const auto *doc = DocStore::instance()->get(m_selectedPath);
@@ -810,8 +815,8 @@ void AppController::next(bool within)
 {
     if (!within && m_cueNext) { triggerItem(m_selectedItem); return; }
     bool passed = false;   // the last slide of an announcement of the playlist: the next item follows
-    if (auto *scr = Screens::instance(); !within && announces(m_selectedPath, m_selectedUuid) && m_live.path != m_selectedPath) {
-        if (scr->announcementPath() != m_selectedPath || scr->announcementSlide() < 0) { startSelected(); return; }
+    if (auto *scr = Screens::instance(); !within && movesAnnouncement()) {
+        if (scr->announcementPath() != m_selectedPath || scr->announcementSlide() < 0 || (!m_selectedUuid.isEmpty() && !scr->announcementItem().isEmpty() && scr->announcementItem() != m_selectedUuid)) { startSelected(); return; }
         if (scr->nextAnnouncement() || m_selectedItem < 0) return;
         passed = true;
     }
@@ -849,7 +854,7 @@ void AppController::next(bool within)
 
 void AppController::previous(bool within)
 {
-    if (auto *scr = Screens::instance(); !within && announces(m_selectedPath, m_selectedUuid) && m_live.path != m_selectedPath) {   // the layer that next() moves
+    if (auto *scr = Screens::instance(); !within && movesAnnouncement()) {   // the layer that next() moves
         if (scr->announcementPath() == m_selectedPath) scr->previousAnnouncement();
         return;
     }

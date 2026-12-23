@@ -18,3 +18,7 @@ Changes after 0.2.5, for the notes of the next version.
 - Undo in the stage editor shows the layout it changes.
 - A playlist item whose destination is Announcements now really goes to the announcements layer and leaves the song on screen; Next goes on with the following item after its last slide.
 - Removing the item on air from the playlist, or starting a song from the library, no longer makes Next begin the playlist from the top.
+- With the same song in the announcements layer and on screen, the arrow keys move the one that is selected.
+- Remote control: the announcement on air can be read and stepped (`/v1/announcement/...`).
+- PowerPoint import keeps the size, colour and style of every part of a text, line spacing and alignment by paragraph, and texts that PowerPoint had made smaller to fit.
+- The destination button above the slides works on the playlist item.

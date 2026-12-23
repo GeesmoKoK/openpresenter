@@ -405,11 +405,30 @@ Reply NetworkApi::route(const QByteArray &method, const QStringList &p, const QB
         if (n == 2) return json(QJsonObject{{"presentation", presentationJson(path)}});
         if (n == 3 && c == "trigger") return trigger(path, 0);
         if (n == 4 && d == "trigger" && (c == "next" || c == "previous")) {   // inside the presentation, never on to another
+            auto *scr = Screens::instance();
+            if (path == scr->announcementPath() && scr->announcementSlide() >= 0 && (b == "focused" ? app->movesAnnouncement() : path != app->livePath())) { if (c == "next") scr->nextAnnouncement(); else scr->previousAnnouncement(); return kDone; }
             if (path == app->livePath()) { if (c == "next") app->next(true); else app->previous(true); return kDone; }
             return c == "next" ? trigger(path, 0) : missing;
         }
         if (n == 4 && d == "trigger") return trigger(path, number(c));
         return missing;
+    }
+
+    if (get && a == "announcement") {   // the one on air
+        auto *scr = Screens::instance();
+        const QString path = scr->announcementSlide() >= 0 ? scr->announcementPath() : QString();
+        if (b == "slide_index" && n == 2) {
+            if (path.isEmpty()) return json(QJsonObject{{"announcement_index", QJsonValue()}});
+            return json(QJsonObject{{"announcement_index", QJsonObject{{"index", scr->announcementRow()}, {"presentation_id", presentationJson(path)["id"]}}}});
+        }
+        if (b != "active") return missing;
+        if (n == 2) return json(QJsonObject{{"announcement", path.isEmpty() ? QJsonValue() : QJsonValue(presentationJson(path))}});
+        if (path.isEmpty()) return missing;
+        if (n == 3 && c == "trigger") return scr->goToAnnouncement(0) ? kDone : missing;
+        if (n != 4 || d != "trigger") return missing;
+        if (c == "next") { scr->nextAnnouncement(); return kDone; }
+        if (c == "previous") { scr->previousAnnouncement(); return kDone; }
+        return scr->goToAnnouncement(number(c)) ? kDone : missing;
     }
 
     if (get && a == "playlists" && n == 1)

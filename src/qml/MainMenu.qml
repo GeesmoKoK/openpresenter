@@ -144,8 +144,8 @@ MenuBar {
         Menu {
             title: qsTr("Destination")
             enabled: App.selectedPath.length > 0
-            Action { text: qsTr("Presentation"); onTriggered: Screens.setDestination(App.selectedPath, false) }
-            Action { text: qsTr("Announcements"); onTriggered: Screens.setDestination(App.selectedPath, true) }
+            Action { text: qsTr("Presentation"); onTriggered: Screens.setDestination(App.selectedPath, false, App.selectedItem) }
+            Action { text: qsTr("Announcements"); onTriggered: Screens.setDestination(App.selectedPath, true, App.selectedItem) }
         }
         Menu {
             title: qsTr("Timeline")

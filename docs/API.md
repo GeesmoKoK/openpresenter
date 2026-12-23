@@ -20,6 +20,7 @@ All of them are `GET` unless noted.
 | `/v1/library/{id}/{presentation}/trigger`, `…/{presentation}/{slide}/trigger` | |
 | `/v1/presentation/active`, `focused`, `{uuid}`, `slide_index` | |
 | `/v1/presentation/{active, focused or uuid}/{slide}/trigger` | |
+| `/v1/announcement/active`, `slide_index`, `/v1/announcement/active/trigger`, `…/active/{next, previous or slide}/trigger` | the announcement on air |
 | `/v1/playlists`, `/v1/playlist/{id}`, `/v1/playlist/{id}/trigger`, `/v1/playlist/{id}/{item}/trigger` | |
 | `/v1/clear/layer/{layer}` | `slide` `media` `props` `messages` `announcements` `audio` `video_input` |
 | `/v1/clear/groups`, `/v1/clear/group/{id}/trigger` | |

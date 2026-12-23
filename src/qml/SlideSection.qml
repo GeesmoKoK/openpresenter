@@ -152,16 +152,17 @@ Item {
             ToolButtonPP {
                 id: destBtn
                 objectName: sec.active ? "destination" : ""
-                property bool ann: Screens.isAnnouncement(sec.path)
-                Connections { target: DocStore; function onDocumentChanged() { destBtn.ann = Screens.isAnnouncement(sec.path) } }
-                Connections { target: sec; function onPathChanged() { destBtn.ann = Screens.isAnnouncement(sec.path) } }
+                property bool own: Screens.isAnnouncement(sec.path)
+                readonly property bool ann: own || !!(sec.item && sec.item.announcements)
+                Connections { target: DocStore; function onDocumentChanged() { destBtn.own = Screens.isAnnouncement(sec.path) } }
+                Connections { target: sec; function onPathChanged() { destBtn.own = Screens.isAnnouncement(sec.path) } }
                 iconName: "target"; showLabel: false; implicitWidth: 30; tint: ann ? Theme.announce : Theme.text
                 ToolTip.text: qsTr("Destination: %1").arg(ann ? qsTr("Announcements") : qsTr("Presentation"))
                 onClicked: { sec.activate(); destMenu.popup() }
                 Menu {
                     id: destMenu
-                    MenuItem { text: qsTr("Presentation"); onTriggered: Screens.setDestination(sec.path, false) }
-                    MenuItem { text: qsTr("Announcements"); onTriggered: Screens.setDestination(sec.path, true) }
+                    MenuItem { text: qsTr("Presentation"); onTriggered: Screens.setDestination(sec.path, false, sec.itemIndex) }
+                    MenuItem { text: qsTr("Announcements"); onTriggered: Screens.setDestination(sec.path, true, sec.itemIndex) }
                 }
             }
             ToolButtonPP { iconName: "transition"; showLabel: false; implicitWidth: 30; tint: Theme.live; ToolTip.text: qsTr("Transition"); onClicked: { sec.activate(); Screens.openWindow("transitions:presentation") } }

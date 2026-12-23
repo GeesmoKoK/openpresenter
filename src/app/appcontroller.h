@@ -86,6 +86,7 @@ public:
     Q_INVOKABLE void addPlaceholder(const QString &name, int index = -1);
     Q_INVOKABLE void removePlaylistItem(int index);
     bool announces(const QString &path, const QString &itemUuid) const;   // for the announcements layer: the presentation itself, or this item of a playlist
+    bool movesAnnouncement() const;      // Next and Previous move the announcements layer: the selected item belongs there and is not on the main one
     bool announced() const { return m_announced; }                        // the slide triggered last went there
     Q_INVOKABLE void movePlaylistItem(int from, int to);
     Q_INVOKABLE void copyPlaylistItem(int index, const QString &playlist);   // to the end of another one, with its arrangement
