@@ -918,6 +918,20 @@ void EditorOps::setProp(const QString &key, const QVariant &value)
     auto *s = slide();
     auto idx = selIdx();
     if (!s || idx.isEmpty()) return;
+    static const QSet<QString> place = {"x", "y", "w", "h", "rotation"};
+    if (place.contains(key)) {
+        const QPointF from = rectOf(s->elements(idx.first()).element()).topLeft();   // the values in the inspector
+        const bool several = idx.size() > 1;
+        idx.removeIf([&](int i) { return s->elements(i).element().locked(); });
+        if (idx.isEmpty()) return;
+        if (several && (key == "x" || key == "y")) {   // together, as they stand
+            const double d = value.toDouble() - (key == "x" ? from.x() : from.y());
+            snap(key + QString::number(m_cue));
+            for (int i : idx) { auto *e = s->mutable_elements(i)->mutable_element(); setRect(e, rectOf(*e).translated(key == "x" ? d : 0, key == "y" ? d : 0)); }
+            edited();
+            return;
+        }
+    }
     snap(key + QString::number(m_cue));
     const QVariantMap all = key == "textStyle" ? value.toMap() : QVariantMap{{key, value}};
     for (int i : idx) for (auto v = all.begin(); v != all.end(); ++v) setElementProp(*s, *s->mutable_elements(i), v.key(), v.value());

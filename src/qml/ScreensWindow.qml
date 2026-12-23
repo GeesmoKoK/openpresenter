@@ -7,7 +7,7 @@ import OpenPresenter
 ScreensToolWindow {
     id: win
     width: 1120; height: 680
-    minimumWidth: 900; minimumHeight: 520
+    minimumWidth: 1040; minimumHeight: 520
     title: qsTr("Screens")
     property string sel: Screens.firstScreen("audience")
     property int outIdx: 0
@@ -174,7 +174,7 @@ ScreensToolWindow {
                     Button { implicitHeight: 26; text: win.cur.windowed ? qsTr("Close Windowed Output") : qsTr("Open Windowed Output"); enabled: !!win.sel; onClicked: Screens.toggleWindowedOutput(win.sel) }
                     Item { Layout.fillWidth: true }
                     Text { text: Screens.screens.length > 16 ? qsTr("More than 16 screens may affect performance") : ""; color: Theme.warn; font.pixelSize: Theme.small }
-                    Button { implicitHeight: 26; text: qsTr("Done"); onClicked: win.close() }
+                    Button { implicitHeight: 26; objectName: "screensDone"; text: qsTr("Done"); onClicked: win.close() }
                 }
             }
         }

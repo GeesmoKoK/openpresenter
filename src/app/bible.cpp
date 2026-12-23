@@ -303,6 +303,7 @@ bool load(const QString &file, Translation &t)
     t.file = file;
     bool ok = loadData(f.readAll(), t);
     if (t.name.isEmpty()) t.name = QFileInfo(file).completeBaseName();
+    if (t.abbreviation.isEmpty()) t.abbreviation = t.name.left(6).toUpper();
     return ok;
 }
 
@@ -494,7 +495,12 @@ void Bibles::scan()
     m_list.clear();
     for (const QFileInfo &fi : QDir(dir()).entryInfoList({"*.xml", "*.osis", "*.json", "*.usfm", "*.sfm"}, QDir::Files, QDir::Name)) {
         Translation t;
-        if (load(fi.absoluteFilePath(), t)) m_list << t;
+        if (!load(fi.absoluteFilePath(), t)) continue;
+        // translations are chosen by it, so no two are the same
+        auto taken = [&](const QString &a) { return std::any_of(m_list.cbegin(), m_list.cend(), [&](const auto &x) { return x.abbreviation == a; }); };
+        const QString base = t.abbreviation;
+        for (int n = 2; taken(t.abbreviation); ++n) t.abbreviation = base + QString::number(n);
+        m_list << t;
     }
     m_current = qBound(0, m_current, qMax(0, int(m_list.size()) - 1));
     emit translationsChanged();

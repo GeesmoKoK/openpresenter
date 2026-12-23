@@ -79,10 +79,13 @@ Rectangle {
         property int decimals: 0
         property real factor: 1      // display = value * factor (e.g. opacity as %)
         property string suffix
+        // a locked object keeps its place
+        readonly property bool frozen: ["x", "y", "w", "h", "rotation"].includes(key) && !!ed.selection && ed.selection.length > 0 && Array.from(ed.selection).every(i => ed.elements[i] && ed.elements[i].locked)
         Layout.fillWidth: true
         Lbl { text: num.label; visible: num.label.length > 0 }
         TextField {
             id: tf
+            objectName: "num-" + num.key
             Layout.fillWidth: true
             implicitHeight: 24
             font.pixelSize: Theme.small
@@ -91,16 +94,20 @@ Rectangle {
             horizontalAlignment: Text.AlignRight
             background: Rectangle { color: Theme.field; border.color: tf.activeFocus ? Theme.select : "transparent" }
             readonly property real value: Number(num.ed.props[num.key] || 0) * num.factor
-            text: value.toFixed(num.decimals) + num.suffix
+            readonly property string shown: value.toFixed(num.decimals) + num.suffix
+            text: shown
+            enabled: !num.frozen
+            opacity: enabled ? 1 : 0.4
             function commit(v) {
                 v = Math.max(num.from, Math.min(num.to, v))
                 num.ed.setProp(num.key, v / num.factor)
-                text = Qt.binding(() => tf.value.toFixed(num.decimals) + num.suffix)
+                text = Qt.binding(() => tf.shown)
             }
-            onEditingFinished: { const v = parseFloat(text); if (!isNaN(v)) commit(v); else text = Qt.binding(() => tf.value.toFixed(num.decimals) + num.suffix) }
+            // passing through the field changes nothing: several objects may have different values
+            onEditingFinished: { const v = parseFloat(text); if (!isNaN(v) && text !== shown) commit(v); else text = Qt.binding(() => tf.shown) }
             Keys.onUpPressed: commit(value + num.step)
             Keys.onDownPressed: commit(value - num.step)
-            WheelHandler { onWheel: (w) => tf.commit(tf.value + (w.angleDelta.y > 0 ? num.step : -num.step)) }
+            WheelHandler { enabled: tf.activeFocus; onWheel: (w) => tf.commit(tf.value + (w.angleDelta.y > 0 ? num.step : -num.step)) }
         }
     }
     component Tick: Rectangle {
@@ -180,7 +187,7 @@ Rectangle {
             placeholderText: tx.placeholder
             background: Rectangle { color: Theme.field; border.color: tfield.activeFocus ? Theme.select : "transparent" }
             text: tx.ed.props[tx.key] || ""
-            onEditingFinished: { tx.ed.setProp(tx.key, text); text = Qt.binding(() => tx.ed.props[tx.key] || "") }
+            onEditingFinished: { if (text !== (tx.ed.props[tx.key] || "")) tx.ed.setProp(tx.key, text); text = Qt.binding(() => tx.ed.props[tx.key] || "") }
         }
     }
     component Seg: RowLayout {          // icon/text segmented buttons for an int key

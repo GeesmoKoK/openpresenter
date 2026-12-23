@@ -4171,6 +4171,79 @@ private slots:
         for (const QString &id : {a, b, folder}) app->deletePlaylist(id);
     }
 
+    void inspectorFieldsLeaveObjectsAlone()
+    {
+        const QString f = lib("Plain Song");
+        select("Plain Song");
+        auto *doc = DocStore::instance()->get(f);
+        const auto before = *doc;
+        auto *ed = EditorOps::instance();
+        const auto restore = qScopeGuard([&] { js("win.setMode('show')"); *DocStore::instance()->get(f) = before; DocStore::instance()->touch(f); DocStore::instance()->save(f); });
+        auto *s = pro::mutableSlideOf(doc->mutable_cues(cueOf(f, 0)))->mutable_base_slide();
+        while (s->elements_size() < 3) { const auto e = s->elements(0); auto *n = s->add_elements(); *n = e; pro::newUuid(n->mutable_element()->mutable_uuid()); }
+        DocStore::instance()->touch(f);
+        js("win.setMode('edit')");
+        QTRY_COMPARE(ed->property("path").toString(), f);
+        ed->setProperty("cue", cueOf(f, 0));
+        const QList<QRectF> at{{100, 100, 400, 200}, {600, 300, 300, 200}, {1300, 700, 200, 100}};
+        for (int i = 0; i < 3; ++i) ed->setGeometry(i, at[i].x(), at[i].y(), at[i].width(), at[i].height());
+        auto rects = [&] { QList<QRectF> l; for (const auto &v : ed->property("elements").toList()) { const auto m = v.toMap(); l << QRectF(m["x"].toDouble(), m["y"].toDouble(), m["w"].toDouble(), m["h"].toDouble()); } return l.mid(0, 3); };
+        QCOMPARE(rects(), at);
+        ed->setProperty("selection", QVariantList{0, 1, 2});
+        QTRY_VERIFY(item("inspectorTab1") && item("inspectorTab1")->property("text").toString() == "Shape");   // not the slide's tabs
+        QTest::qWait(100);                        // the panel has its place
+        click(item("inspectorTab1"));
+        shot(win, "inspector-several");
+        QTRY_VERIFY(item("num-x") && item("num-x")->isVisible());
+        QTest::qWait(50);
+        for (const char *k : {"num-x", "num-y", "num-w", "num-h"}) { click(item(k)); QTRY_VERIFY(item(k)->hasActiveFocus()); }
+        key(Qt::Key_Tab);
+        QCOMPARE(rects(), at);                    // only looked at
+        auto type = [&](const char *field, const QByteArray &text) {
+            click(item(field));
+            key(Qt::Key_A, Qt::ControlModifier);
+            for (char c : text) QTest::keyClick(win, c);
+            key(Qt::Key_Return);
+        };
+        type("num-x", "150");                     // together, as they stand
+        QTRY_COMPARE(rects()[0].x(), 150.0);
+        QCOMPARE(rects()[1].x(), 650.0);
+        QCOMPARE(rects()[2].x(), 1350.0);
+        ed->setElementFlag(1, "locked", true);
+        type("num-w", "250");
+        QTRY_COMPARE(rects()[0].width(), 250.0);
+        QCOMPARE(rects()[1], QRectF(650, 300, 300, 200));
+        QVERIFY(item("num-x")->isEnabled());
+        ed->setProperty("selection", QVariantList{1});
+        QTRY_VERIFY(!item("num-x")->isEnabled());
+        js("EditorOps.setProp('rotation', 45)");
+        QCOMPARE(ed->property("elements").toList()[1].toMap()["rotation"].toDouble(), 0.0);
+    }
+
+    void smallWindowsReachTheirLastControl()
+    {
+        js("Screens.openWindow('screens')");
+        QTRY_VERIFY(titled("Screens"));
+        QQuickWindow *w = titled("Screens");
+        w->resize(w->minimumSize());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_COMPARE(w->width(), w->minimumWidth());
+        QTest::qWait(50);
+        clickOn(w, item("screensDone", w->contentItem()));
+        QTRY_VERIFY(!w->isVisible());
+        js("settingsWindow.openTab('groups')");
+        auto *page = item("settingsPage", js("settingsWindow.contentItem").value<QQuickItem *>());
+        QVERIFY(page);
+        QTRY_VERIFY(page->property("contentHeight").toReal() > 100);
+        for (auto *p : page->parentItem()->childItems()) {
+            const auto c = p->property("contentItem").value<QQuickItem *>()->property("contentItem").value<QQuickItem *>()->childItems();
+            for (auto *col : c) QVERIFY(p->property("contentHeight").toReal() >= col->y() + col->height() + 8);
+        }
+        js("settingsWindow.close()");
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
     void quickEditFollowsARenamedSong()
     {
         const QString from = tmp->filePath("root/Libraries/Default/Quick One.pro"), to = tmp->filePath("root/Libraries/Default/Quick Two.pro");

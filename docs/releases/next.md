@@ -13,3 +13,7 @@ Changes after 0.2.3, for the notes of the next version.
 - A slide with a transition of its own shows an icon for it.
 - An outline on one word stays on that word when the slide is saved. It used to spread to all the text after it.
 - Next and Previous Background follow the media playlist that is playing, not the one you are looking at.
+- Edit mode: clicking through the position and size fields with several objects selected no longer piles them up. X and Y now move them together.
+- A locked object can no longer be moved or resized from the inspector.
+- Bibles in USFM format: the second translation shown is the one you chose, and the reference names it.
+- The Screens window and the Settings pages show all their controls at their smallest size.

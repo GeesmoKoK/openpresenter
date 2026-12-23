@@ -61,8 +61,10 @@ ScreensToolWindow {
                   value: { if (win.prefsRev < 0) return 0; return Prefs.value(parent.key, parent.def) } }
     }
     component Page: ScrollView {
+        objectName: "settingsPage"
         default property alias content: col.data
         contentWidth: availableWidth
+        contentHeight: col.height + 2 * col.y
         ColumnLayout { id: col; width: parent.width - 40; x: 20; y: 16; spacing: 6 }
     }
     // name + colour list editor for Groups and Labels

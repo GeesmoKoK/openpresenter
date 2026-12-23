@@ -1162,6 +1162,30 @@ private slots:
         t->setGlobal("slide", global);
     }
 
+    // USFM has no name for the translation, and names can begin alike
+    void bibleTranslationsAreToldApart()
+    {
+        QTemporaryDir tmp;
+        QDir().mkpath(tmp.filePath("Bibles"));
+        for (const char *n : {"Kings A", "Kings B", "Third"}) {
+            QFile f(tmp.filePath(QString("Bibles/%1.usfm").arg(n)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray("\\id JHN\n\\c 1\n\\p\n\\v 1 Text of ") + n + "\n");
+        }
+        AppController::instance()->setProRoot(tmp.path());
+        QSettings().remove("bible/options");
+        Bibles b;
+        QStringList abbr;
+        for (const auto &t : b.translations()) abbr << t.toMap()["abbreviation"].toString();
+        QCOMPARE(abbr, (QStringList{"KINGS ", "KINGS 2", "THIRD"}));
+        b.setCurrent(0);
+        QVERIFY(b.show("John 1:1", {{"secondary", QStringList{"THIRD"}}}));
+        QString text;
+        for (const auto &e : pro::slideOf(DocStore::instance()->get(b.previewPath())->cues(0))->base_slide().elements())
+            text += rtf::toPlainText(QByteArray::fromStdString(e.element().text().rtf_data())) + '\n';
+        QVERIFY2(text.contains("Text of Kings A") && text.contains("Text of Third") && !text.contains("Kings B"), qPrintable(text));
+    }
+
     // a lookup is only a preview: the passage on air stays, until a slide of the new one is clicked
     void bibleLookupLeavesTheLivePassage()
     {
