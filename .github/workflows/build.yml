@@ -105,7 +105,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DOPENPRESENTER_BUNDLED_PROTOBUF=ON -DOPENPRESENTER_DEPLOY=ON -DOPENPRESENTER_PP22=ON
       - run: cmake --build build -- -k 0
-      - run: ctest --test-dir build --output-on-failure -j3
+      - run: ctest --test-dir build --output-on-failure -j1   # three slow cores: tests with sound and animations need them for themselves
       - run: packaging/macos/package.sh build dist
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: dist/*, if-no-files-found: error }

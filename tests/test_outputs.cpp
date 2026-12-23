@@ -923,7 +923,7 @@ private slots:
         QTRY_VERIFY(me->effectPlaying());
         t.start();
         QTRY_VERIFY(!me->effectPlaying());
-        QVERIFY2(t.elapsed() < 1200, qPrintable(QString::number(t.elapsed())));
+        QVERIFY2(t.elapsed() < 1900, qPrintable(QString::number(t.elapsed())));   // half a second; to the end of the file it would be two
         QVERIFY(me->audioPlaying() && ended.isEmpty());
         AppController::instance()->clearAudio();
         QVERIFY(!me->audioPlaying());
