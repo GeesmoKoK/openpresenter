@@ -206,7 +206,7 @@ QString AudioPlaylists::createPlaylist(const QString &name, bool folder, const Q
 
 void AudioPlaylists::renamePlaylist(const QString &uuid, const QString &name)
 {
-    if (auto *pl = find(uuid)) { pl->set_name(name.toStdString()); changed(); }
+    if (auto *pl = find(uuid)) { if (!name.trimmed().isEmpty()) pl->set_name(name.toStdString()); changed(); }
 }
 
 void AudioPlaylists::deletePlaylist(const QString &uuid)

@@ -105,12 +105,15 @@ ScreensToolWindow {
             }
             TextField {
                 id: renameField
+                objectName: "renameBox"
                 visible: false
                 property string target
                 width: parent.width - 12; x: 6; y: parent.height - height - 6
                 function start(u) { target = u; text = Screens.screen(u).name; visible = true; forceActiveFocus(); selectAll() }
-                onAccepted: { Screens.setScreen(target, "name", text); visible = false }
-                onActiveFocusChanged: if (!activeFocus) visible = false
+                function done() { if (visible) { visible = false; if (text.trim()) Screens.setScreen(target, "name", text) } }
+                onAccepted: done()
+                onActiveFocusChanged: if (!activeFocus) done()
+                Keys.onEscapePressed: visible = false
             }
         }
         Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }

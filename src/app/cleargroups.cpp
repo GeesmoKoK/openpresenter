@@ -148,7 +148,7 @@ void ClearGroups::move(int from, int to)
     changed();
 }
 
-void ClearGroups::rename(const QString &uuid, const QString &name) { if (auto *g = mfind(uuid)) { g->set_name(name.toStdString()); changed(); } }
+void ClearGroups::rename(const QString &uuid, const QString &name) { if (auto *g = mfind(uuid)) { if (!name.trimmed().isEmpty()) g->set_name(name.toStdString()); changed(); } }
 void ClearGroups::setIcon(const QString &uuid, int t) { if (auto *g = mfind(uuid); g && CG::ImageType_IsValid(t)) { g->set_image_type(CG::ImageType(t)); changed(); } }
 void ClearGroups::setTint(const QString &uuid, bool on, const QColor &c) { if (auto *g = mfind(uuid)) { g->set_is_icon_tinted(on); pro::setColor(g->mutable_icon_tint_color(), c); changed(); } }
 void ClearGroups::setHidden(const QString &uuid, bool h) { if (auto *g = mfind(uuid)) { g->set_is_hidden_in_preview(h); changed(); } }

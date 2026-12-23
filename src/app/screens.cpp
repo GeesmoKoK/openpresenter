@@ -480,7 +480,8 @@ void Screens::setScreen(const QString &uuid, const QString &key, const QVariant 
     auto *s = find(uuid);
     if (!s) return;
     bool o = false;
-    if (key == "name") s->set_name(v.toString().toStdString());
+    if (key == "name" && v.toString().trimmed().isEmpty()) {}   // no name: the old one stays
+    else if (key == "name") s->set_name(v.toString().toStdString());
     else if (key == "color") pro::setColor(s->mutable_background_color(), v.value<QColor>());
     else if (key == "colorEnabled") s->set_background_color_enabled(v.toBool());
     else if (key == "enabled") { s->set_rendering_enabled(v.toBool()); o = true; }
@@ -640,8 +641,8 @@ void Screens::removeLook(const QString &uuid)
 
 void Screens::renameLook(const QString &uuid, const QString &name)
 {
-    if (auto *l = findLook(uuid)) l->set_name(name.toStdString());
-    if (liveLook() == uuid.toUpper()) m_ws.mutable_live_audience_look()->set_name(name.toStdString());
+    if (auto *l = findLook(uuid)) if (!name.trimmed().isEmpty()) l->set_name(name.toStdString());
+    if (liveLook() == uuid.toUpper()) if (!name.trimmed().isEmpty()) m_ws.mutable_live_audience_look()->set_name(name.toStdString());
     edited();
 }
 
@@ -761,7 +762,7 @@ void Screens::removeMask(const QString &uuid)
 
 void Screens::renameMask(const QString &uuid, const QString &name)
 {
-    for (auto &m : *m_ws.mutable_masks()) if (pro::uuid(m.base_slide().uuid()) == uuid.toUpper()) m.set_name(name.toStdString());
+    for (auto &m : *m_ws.mutable_masks()) if (pro::uuid(m.base_slide().uuid()) == uuid.toUpper()) if (!name.trimmed().isEmpty()) m.set_name(name.toStdString());
     edited();
 }
 

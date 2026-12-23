@@ -432,7 +432,7 @@ Rectangle {
     Menu {
         id: plusMenu
         MenuItem { text: qsTr("New Presentation…"); onTriggered: newPresDialog.open() }
-        MenuItem { text: qsTr("New Library"); onTriggered: root.rename(qsTr("New Library"), "", t => { if (App.createLibrary(t)) { App.currentLibrary = t; root.selection = "library:" + t } }) }
+        MenuItem { text: qsTr("New Library"); onTriggered: root.rename(qsTr("New Library"), "", t => { const n = App.createLibrary(t); if (n) { App.currentLibrary = n; root.selection = "library:" + n } }) }
         MenuItem { text: qsTr("New Playlist"); onTriggered: root.selectPlaylist(App.createPlaylist(qsTr("Untitled Playlist"))) }
         MenuItem { text: qsTr("New Playlist Folder"); onTriggered: App.createPlaylist(qsTr("New Folder"), true) }
         Menu {
@@ -461,7 +461,7 @@ Rectangle {
     Menu {
         id: libraryMenu
         property string name
-        MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Library"), libraryMenu.name, t => LibraryOps.renameLibrary(libraryMenu.name, t)) }
+        MenuItem { text: qsTr("Rename"); onTriggered: root.rename(qsTr("Rename Library"), libraryMenu.name, t => { if (!LibraryOps.renameLibrary(libraryMenu.name, t)) root.fail(qsTr("The library was not renamed. There may already be one called “%1”.").arg(t)) }) }
         MenuItem { text: qsTr("Delete"); enabled: App.libraries.length > 1; onTriggered: { deleteLib.name = libraryMenu.name; deleteLib.open() } }
         MenuItem { text: qsTr("Reveal in File Manager"); onTriggered: LibraryOps.reveal(App.libraryDir(libraryMenu.name)) }
         MenuSeparator {}

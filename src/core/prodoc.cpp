@@ -65,7 +65,11 @@ bool loadPresentation(const QString &path, rv::data::Presentation &out)
     QFile f(path);
     return f.open(QIODevice::ReadOnly) && parsePresentation(f.readAll(), out);
 }
-bool trash(const QString &path) { return QFile::moveToTrash(path) && !QFileInfo::exists(path); }
+bool trash(const QString &path)
+{
+    QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));   // Qt makes the trash in it, but not the folder itself
+    return QFile::moveToTrash(path) && !QFileInfo::exists(path);
+}
 
 bool savePresentation(const QString &path, const rv::data::Presentation &doc) { return saveMsg(path, doc); }
 bool loadPlaylist(const QString &path, rv::data::PlaylistDocument &out) { return loadMsg(path, out); }

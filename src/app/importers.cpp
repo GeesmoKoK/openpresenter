@@ -37,8 +37,7 @@ namespace imp {
 
 static QString safeName(const QString &base)
 {
-    QString safe = base.trimmed().isEmpty() ? QStringLiteral("Untitled") : base.trimmed();
-    return safe.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-");
+    return pp22::cleanName(base);
 }
 
 QString uniqueFile(const QString &dir, const QString &base, const QString &suffix)
@@ -1720,7 +1719,7 @@ QString LibraryOps::duplicateArrangement(const QString &path, const QString &arr
 void LibraryOps::renameArrangement(const QString &path, const QString &arrangement, const QString &name)
 {
     auto *p = DocStore::instance()->get(path);
-    if (auto *a = p ? findArr(p, arrangement) : nullptr) { a->set_name(name.toStdString()); commit(path); }
+    if (auto *a = p && !name.trimmed().isEmpty() ? findArr(p, arrangement) : nullptr) { a->set_name(name.toStdString()); commit(path); }
 }
 
 void LibraryOps::deleteArrangement(const QString &path, const QString &arrangement)
@@ -1768,9 +1767,12 @@ QVariantMap LibraryOps::docInfo(const QString &path)
     return m;
 }
 
-bool LibraryOps::renameLibrary(const QString &from, const QString &to)
+bool LibraryOps::renameLibrary(const QString &from, const QString &wanted)
 {
-    if (to.trimmed().isEmpty() || to.contains('/') || QFileInfo::exists(app()->libraryDir(to))) return false;
+    if (wanted.trimmed().isEmpty()) return false;
+    const QString to = pp22::cleanName(wanted);
+    if (to == from) return true;
+    if (QFileInfo::exists(app()->libraryDir(to))) return false;
     if (!QDir().rename(app()->libraryDir(from), app()->libraryDir(to))) return false;
     app()->folderRenamed(app()->libraryDir(from), app()->libraryDir(to));
     if (app()->currentLibrary() == from) app()->setCurrentLibrary(to);

@@ -194,7 +194,7 @@ void Props::remove(const QString &uuid)
 
 void Props::rename(const QString &uuid, const QString &name)
 {
-    if (int i = indexOf(uuid); i >= 0) { m_doc.mutable_cues(i)->set_name(name.toStdString()); changed(); }
+    if (int i = indexOf(uuid); i >= 0) { if (!name.trimmed().isEmpty()) m_doc.mutable_cues(i)->set_name(name.toStdString()); changed(); }
 }
 
 void Props::setAutoClear(const QString &uuid, bool enabled, double seconds)
@@ -272,7 +272,7 @@ void Props::removeCollection(const QString &uuid)
 
 void Props::renameCollection(const QString &uuid, const QString &name)
 {
-    if (auto *c = mcollection(uuid)) { c->set_name(name.toStdString()); changed(); }
+    if (auto *c = mcollection(uuid)) { if (!name.trimmed().isEmpty()) c->set_name(name.toStdString()); changed(); }
 }
 
 void Props::setSingleProp(const QString &collection, bool on)

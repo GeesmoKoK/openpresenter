@@ -133,7 +133,7 @@ QString Macros::duplicate(const QString &uuid)
 
 void Macros::rename(const QString &uuid, const QString &name)
 {
-    if (auto *m = mfind(uuid)) { m->set_name(name.toStdString()); changed(); }
+    if (auto *m = mfind(uuid)) { if (!name.trimmed().isEmpty()) m->set_name(name.toStdString()); changed(); }
 }
 
 void Macros::setColor(const QString &uuid, const QColor &c)
@@ -206,7 +206,7 @@ void Macros::removeCollection(const QString &uuid)
 
 void Macros::renameCollection(const QString &uuid, const QString &name)
 {
-    if (auto *c = mcollection(uuid)) { c->set_name(name.toStdString()); changed(); }
+    if (auto *c = mcollection(uuid)) { if (!name.trimmed().isEmpty()) c->set_name(name.toStdString()); changed(); }
 }
 
 void Macros::addToCollection(const QString &macro, const QString &collection)

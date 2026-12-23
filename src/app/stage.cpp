@@ -334,7 +334,7 @@ void StageLayouts::removeLayout(const QString &uuid)
 
 void StageLayouts::renameLayout(const QString &uuid, const QString &name)
 {
-    if (auto *l = layout(uuid)) { l->set_name(name.toStdString()); edited(); }
+    if (auto *l = layout(uuid)) { if (!name.trimmed().isEmpty()) l->set_name(name.toStdString()); edited(); }
 }
 
 QString StageLayouts::layoutName(const QString &uuid) const

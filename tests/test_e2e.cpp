@@ -42,6 +42,7 @@
 #include "timeline.h"
 #include "prodoc.h"
 #include "rtf.h"
+#include "props.h"
 #include "screens.h"
 #include "transitions.h"
 #include "editorops.h"
@@ -3111,7 +3112,7 @@ private slots:
         auto *cal = CalendarSchedule::instance();
         const QString before = app->currentLibrary(), old = cal->events()[0].toMap()["uuid"].toString();
         const QString song = lib("It Is Well"), loop = lib("Holy Holy Holy"), image = tmp->filePath("root/Media/blue.png");
-        QVERIFY(app->createLibrary("Other"));
+        QCOMPARE(app->createLibrary("Other"), QString("Other"));
         app->setCurrentLibrary("Other");
         QCOMPARE(app->documents().size(), 0);
         const QString pl = app->createPlaylist("Loop"), empty = app->createPlaylist("Nothing");
@@ -4250,6 +4251,78 @@ private slots:
             QTRY_COMPARE(count(one), put);
             QCOMPARE(count(two), 0);
         }
+    }
+
+    void namesDoNotHideThings()
+    {
+        const QString was = app->currentLibrary();
+        auto listed = [&] { QStringList l; for (const auto &d : app->documents()) l << d.toMap()["name"].toString(); return l; };
+        QCOMPARE(app->createLibrary(".Hidden"), QString("Hidden"));
+        QVERIFY(app->libraries().contains("Hidden"));
+        QVERIFY(js("LibraryOps.renameLibrary('Hidden', '.Dots 1/2')").toBool());
+        QVERIFY(app->libraries().contains("Dots 1-2"));
+        QVERIFY(!js("LibraryOps.renameLibrary('Dots 1-2', '" + was + "')").toBool());
+        app->setCurrentLibrary("Dots 1-2");
+        QString song = app->newPresentation(".Hello");
+        QCOMPARE(listed(), QStringList{"Hello"});
+        QVERIFY(app->renamePresentation(song, ".Grace"));
+        QCOMPARE(listed(), QStringList{"Grace"});
+        app->setCurrentLibrary(was);
+        QVERIFY(js("LibraryOps.deleteLibrary('Dots 1-2')").toBool());
+    }
+
+    void renameBoxes()
+    {
+        auto type = [](QQuickWindow *w, const QByteArray &text) { QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier); QTest::keyClick(w, Qt::Key_Backspace); for (char c : text) QTest::keyClick(w, c); };
+        const QString macro = Macros::instance()->add("First"), prop = Props::instance()->add("Logo");
+        const auto restore = qScopeGuard([&] { Macros::instance()->remove(macro); Props::instance()->remove(prop); });
+        auto macroName = [&] { for (const auto &m : Macros::instance()->list()) if (m.toMap()["uuid"] == macro) return m.toMap()["name"].toString(); return QString(); };
+        auto propName = [&] { for (const auto &m : Props::instance()->list()) if (m.toMap()["uuid"] == prop) return m.toMap()["name"].toString(); return QString(); };
+        const std::pair<QString, QString> dialogs[] = {{"macroRename", macro}, {"propRename", prop}};
+        for (const auto &[name, target] : dialogs) {
+            click(item(name == "macroRename" ? "showTab_macros" : "showTab_props"));
+            QTRY_VERIFY(win->findChild<QObject *>(name));
+            auto *d = win->findChild<QObject *>(name);
+            d->setProperty("target", target);
+            QVERIFY(QMetaObject::invokeMethod(d, "open"));
+            QTRY_VERIFY(d->property("opened").toBool());
+            type(win, "Typed");
+            key(Qt::Key_Return);
+            QTRY_VERIFY(!d->property("visible").toBool());
+            QCOMPARE(name == "macroRename" ? macroName() : propName(), QString("Typed"));
+        }
+        Macros::instance()->rename(macro, " ");
+        QCOMPARE(macroName(), QString("Typed"));
+        click(item("showTab_stage"));
+        const QString layout = js("StageLayouts.addLayout('blank', 'Boxed')").toString(), screen = js("Screens.firstScreen('audience')").toString();
+        const QString screenWas = js("Screens.screen('" + screen + "').name").toString();
+        struct Case { const char *open, *title; QString id, get; };
+        for (const Case &c : {Case{"stageEditor", "Stage Editor", layout, "StageLayouts.layoutName('" + layout + "')"}, Case{"screens", "Screens", screen, "Screens.screen('" + screen + "').name"}}) {
+            js(QString("Screens.openWindow('%1')").arg(c.open));
+            QTRY_VERIFY(titled(c.title));
+            QQuickWindow *w = titled(c.title);
+            QVERIFY(QTest::qWaitForWindowExposed(w));
+            w->requestActivate();
+            QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+            auto *box = item("renameBox", w->contentItem());
+            QVERIFY(box);
+            auto start = [&] { QVERIFY(QMetaObject::invokeMethod(box, "start", Q_ARG(QVariant, c.id))); QTRY_VERIFY(box->hasActiveFocus()); QTest::qWait(30); };
+            const QString was = js(c.get).toString();
+            start(); type(w, ""); QTest::keyClick(w, Qt::Key_Return);
+            QVERIFY(!box->isVisible());
+            QCOMPARE(js(c.get).toString(), was);
+            start(); type(w, "Gone"); QTest::keyClick(w, Qt::Key_Escape);
+            QVERIFY(!box->isVisible());
+            QCOMPARE(js(c.get).toString(), was);
+            start(); type(w, "Kept"); QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(w->width() / 2, 60));
+            QVERIFY(!box->isVisible());
+            QCOMPARE(js(c.get).toString(), QString("Kept"));
+            w->close();
+        }
+        js("StageLayouts.removeLayout('" + layout + "')");
+        js("Screens.setScreen('" + screen + "', 'name', '" + screenWas + "')");
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
     }
 
     void inspectorFieldsLeaveObjectsAlone()

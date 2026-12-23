@@ -102,12 +102,15 @@ ScreensToolWindow {
                 }
                 TextField {
                     id: renameField
+                    objectName: "renameBox"
                     visible: false
                     property string target
                     Layout.fillWidth: true
                     function start(u) { target = u; text = StageLayouts.layoutName(u); visible = true; forceActiveFocus(); selectAll() }
-                    onAccepted: { StageLayouts.renameLayout(target, text); visible = false }
-                    onActiveFocusChanged: if (!activeFocus) visible = false
+                    function done() { if (visible) { visible = false; if (text.trim()) StageLayouts.renameLayout(target, text) } }
+                    onAccepted: done()
+                    onActiveFocusChanged: if (!activeFocus) done()
+                    Keys.onEscapePressed: visible = false
                 }
             }
         }

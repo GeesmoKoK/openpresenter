@@ -67,7 +67,7 @@ Rectangle {
                 proxy.uuid = tok.group.uuid; proxy.from = tok.seqIndex; proxy.text = tok.group.name
             }
             onPositionChanged: if (drag.active && !proxy.Drag.active) proxy.Drag.active = true
-            onReleased: if (proxy.Drag.active) { proxy.Drag.drop(); proxy.Drag.active = false }
+            onReleased: { const p = proxy; if (p.Drag.active) { p.Drag.drop(); p.Drag.active = false } }   // the drop makes the groups anew, this one too
             onClicked: (m) => tok.tapped(m)
         }
         DropArea {

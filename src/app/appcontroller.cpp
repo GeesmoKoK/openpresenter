@@ -139,11 +139,12 @@ QString AppController::findPresentation(const QString &name, const QString &uuid
     return named.value(0);
 }
 
-bool AppController::createLibrary(const QString &name)
+QString AppController::createLibrary(const QString &wanted)
 {
-    bool ok = QDir().mkpath(libraryDir(name));
+    const QString name = pp22::cleanName(wanted);
+    const bool ok = QDir().mkpath(libraryDir(name));
     emit librariesChanged();
-    return ok;
+    return ok ? name : QString();
 }
 
 void AppController::refreshLibrary()
@@ -155,11 +156,9 @@ void AppController::refreshLibrary()
     emit documentsChanged();
 }
 
-static QString safeName(QString name) { return name.replace(QRegularExpression("[/\\\\:*?\"<>|]"), "-"); }
-
 static QString uniquePath(const QString &dir, const QString &base)
 {
-    const QString safe = safeName(base);
+    const QString safe = pp22::cleanName(base);   // not hidden, on no system
     QString p = QDir(dir).filePath(safe + ".pro");
     for (int i = 2; QFileInfo::exists(p); ++i) p = QDir(dir).filePath(QString("%1 %2.pro").arg(safe).arg(i));
     return p;
@@ -259,7 +258,7 @@ bool AppController::renamePresentation(const QString &path, const QString &newNa
         if (f.open(QIODevice::ReadOnly) && pl->ParseFromString(f.readAll().toStdString()) && collect(*pl)) templates.emplace_back(fi.filePath(), std::move(pl));
     }
 
-    const QString same = QDir(QFileInfo(path).absolutePath()).filePath(safeName(name) + ".pro");   // the same name, or only other capitals
+    const QString same = QDir(QFileInfo(path).absolutePath()).filePath(pp22::cleanName(name) + ".pro");   // the same name, or only other capitals
     const QString dst = same.compare(path, Qt::CaseInsensitive) ? uniquePath(QFileInfo(path).absolutePath(), name) : same;
     if (dst != path && !QFile::rename(path, dst)) return false;
     for (auto *it : std::as_const(items)) {

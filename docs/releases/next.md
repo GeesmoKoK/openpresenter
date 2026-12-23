@@ -20,3 +20,6 @@ Changes after 0.2.3, for the notes of the next version.
 - After typing in a field, a click on a slide gives the keyboard back to the show. Space and the arrows did nothing until then.
 - A song dragged to a playlist goes to the one under the mouse. It could land in the one below, or nowhere.
 - Names typed in the Looks, Masks and Macros windows are kept when you click another entry or close the window.
+- A name that begins with a dot no longer hides a library or a song.
+- Renaming props, macros and audio: the keyboard is in the name field, and Return accepts. An empty name leaves the old one.
+- Screens and stage layouts: a name typed in the list is kept when you click elsewhere, and Escape leaves the old one.

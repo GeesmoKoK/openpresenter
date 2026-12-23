@@ -189,17 +189,25 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        ShowControlsField { id: loopField; width: 220; selectByMouse: true; validator: IntValidator { bottom: 1; top: 86400 } }
+        ShowControlsField {
+            id: loopField
+            width: 220; selectByMouse: true
+            validator: IntValidator { bottom: 1; top: 86400 }
+            onAccepted: loopDialog.accept()
+        }
+        onOpened: { loopField.selectAll(); loopField.forceActiveFocus() }
         onAccepted: AudioPlaylists.setTrackPlayback(track, mode, Number(loopField.text) || 1)
     }
     Dialog {
         id: renameDialog
+        objectName: "audioRename"
         property string target
         title: qsTr("Rename")
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        ShowControlsField { id: renameField; width: 220; selectByMouse: true }
+        ShowControlsField { id: renameField; objectName: "renameField"; width: 220; selectByMouse: true; onAccepted: renameDialog.accept() }
+        onOpened: { renameField.selectAll(); renameField.forceActiveFocus() }
         onAccepted: target.startsWith("track:") ? AudioPlaylists.renameTrack(Number(target.slice(6)), renameField.text) : AudioPlaylists.renamePlaylist(target, renameField.text)
     }
 }

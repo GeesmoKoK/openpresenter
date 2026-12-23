@@ -157,12 +157,14 @@ Item {
 
     Dialog {
         id: renameDialog
+        objectName: "macroRename"
         property string target
         title: qsTr("Rename")
         anchors.centerIn: Overlay.overlay
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
-        ShowControlsField { id: renameField; width: 220; selectByMouse: true }
+        ShowControlsField { id: renameField; objectName: "renameField"; width: 220; selectByMouse: true; onAccepted: renameDialog.accept() }
+        onOpened: { renameField.selectAll(); renameField.forceActiveFocus() }
         onAccepted: target === "collection" ? Macros.renameCollection(Macros.currentCollection, renameField.text) : Macros.rename(target, renameField.text)
     }
 }

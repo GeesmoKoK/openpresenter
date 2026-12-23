@@ -58,7 +58,7 @@ public:
     QString documentOf(const rv::data::URL &url) const;
     void folderRenamed(const QString &from, const QString &to);
     QString findPresentation(const QString &name, const QString &uuid = {}) const;   // in every library, the open one first; "" = none
-    Q_INVOKABLE bool createLibrary(const QString &name);
+    Q_INVOKABLE QString createLibrary(const QString &name);   // the name it got, "" = it could not be made
     Q_INVOKABLE QString newPresentation(const QString &name);
     Q_INVOKABLE QString importFile(const QString &fileOrUrl);   // copies a .pro into the current library
     Q_INVOKABLE bool renamePresentation(const QString &path, const QString &name);
