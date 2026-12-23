@@ -130,6 +130,23 @@ private slots:
         QVERIFY(r.contains("\\fs120"));
     }
 
+    void anOutlineStaysOnItsWord()
+    {
+        QTextDocument d, back;
+        QTextCursor c(&d);
+        QTextCharFormat plain, lined;
+        plain.setFontPointSize(60);
+        lined = plain;
+        lined.setTextOutline(QPen(Qt::red, 3));
+        c.insertText("one ", plain); c.insertText("two", lined); c.insertText(" three", plain);
+        c.insertBlock(); c.insertText("four", plain);
+        rtf::toDocument(rtf::fromDocument(&d), &back);
+        QString outlined;
+        for (auto b = back.begin(); b.isValid(); b = b.next())
+            for (auto it = b.begin(); !it.atEnd(); ++it) if (it.fragment().charFormat().textOutline().style() != Qt::NoPen) outlined += it.fragment().text();
+        QCOMPARE(outlined, QString("two"));
+    }
+
     void strokeWidthIsTwentyTimesPercent()
     {
         auto outline = [](const char *head) {

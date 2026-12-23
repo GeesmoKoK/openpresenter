@@ -51,7 +51,7 @@ public:
     Q_INVOKABLE void setItem(int index, const QString &key, const QVariant &value);   // see mediacue.h; key "file" relinks
     Q_INVOKABLE void trigger(int index);
     Q_INVOKABLE void playPlaylist(const QString &playlist, const QString &item = {}, bool announcement = false);
-    Q_INVOKABLE void step(int delta);                                 // Next / Previous Background
+    Q_INVOKABLE void step(int delta);                                 // Next / Previous Background, in the playlist of the cue on air
     Q_INVOKABLE void addToSlide(const QString &path, int cue, int index);     // replaces the slide's media action of that layer
     // Drops on the slide view, one undo step each. side -1 / 1: before / after the slide (cue -1: at the end), a new slide per
     // cue or file, as Foreground; side 0: the (first) file becomes the Background of the slide. slidesAdded follows for new slides.
@@ -84,6 +84,7 @@ private:
     void save();
     rv::data::Playlist *find(const QString &uuid, rv::data::Playlist *node = nullptr);
     rv::data::PlaylistItem *item(int index);
+    void fire(rv::data::PlaylistItem *it);
     static rv::data::Action *mediaAction(rv::data::PlaylistItem *it);
     static void fillItem(rv::data::PlaylistItem *it, const rv::data::Action &a);
     bool rescan(rv::data::Playlist *smart);
@@ -94,6 +95,7 @@ private:
     void insert(const QStringList &files, const QString &playlist, int index, bool foreground);
     rv::data::PlaylistDocument m_doc;
     QString m_current, m_root;
+    struct { QString cue, playlist; int at = 0; } m_gone;   // the cue on air, when it was removed: where it was
     QFileSystemWatcher m_watcher;
     int m_importing = 0;
 };

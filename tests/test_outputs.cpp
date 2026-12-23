@@ -1025,6 +1025,45 @@ private slots:
         ab->deletePlaylist(one); ab->deletePlaylist(empty);
     }
 
+    void backgroundsStepInThePlaylistOnAir()
+    {
+        auto *b = MediaPlaylists::instance();
+        auto fill = [&](const QString &name, const QByteArray &letters) {
+            const QString pl = b->createPlaylist(name);
+            QVariantList files;
+            for (char c : letters) { const QString f = g_tmp->filePath(QString("s_%1.png").arg(c)); QImage(8, 8, QImage::Format_RGB32).save(f); files << QUrl::fromLocalFile(f); }
+            b->addFiles(files);
+            return pl;
+        };
+        const QString one = fill("Playing", "abcd");
+        QTRY_COMPARE(b->items().size(), 4);
+        const QString two = fill("Preparing", "xy");
+        QTRY_COMPARE(b->items().size(), 2);
+        const auto restore = qScopeGuard([&] { AppController::instance()->clearAll(); b->deletePlaylist(one); b->deletePlaylist(two); });
+        auto live = [] { return QFileInfo(MediaEngine::instance()->current()["file"].toString()).completeBaseName().right(1); };
+        b->setCurrent(one); b->trigger(0);
+        QTRY_COMPARE(live(), QString("a"));
+        b->setCurrent(two);                 // looking at another one
+        b->step(1);
+        QTRY_COMPARE(live(), QString("b"));
+        QCOMPARE(b->current(), two);
+        b->step(-1); b->step(-1);
+        QTRY_COMPARE(live(), QString("d")); // round the end
+        b->setCurrent(one); b->trigger(2);
+        b->removeItems({0, 2});             // a, and c which is on air
+        b->setCurrent(two);
+        b->step(1);
+        QTRY_COMPARE(live(), QString("d"));
+        b->setCurrent(one); b->trigger(1);
+        b->removeItems({1});
+        b->step(-1);
+        QTRY_COMPARE(live(), QString("b"));
+        AppController::instance()->clearAll();
+        b->setCurrent(two);
+        b->step(1);                         // nothing on air: the one in view
+        QTRY_COMPARE(live(), QString("x"));
+    }
+
     void mediaItemsTogether()
     {
         auto *b = MediaPlaylists::instance();

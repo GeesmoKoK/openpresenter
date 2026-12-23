@@ -382,7 +382,12 @@ void MediaPlaylists::removeItems(const QList<int> &indexes)
     const auto l = valid(indexes);
     auto *pl = find(m_current);
     if (l.isEmpty() || pl->type() == Playlist::TYPE_SMART) return; // a smart one follows the folder
-    for (auto i = l.crbegin(); i != l.crend(); ++i) pl->mutable_items()->mutable_items()->DeleteSubrange(*i, 1);
+    const QString live = MediaEngine::instance()->current().value("uuid").toString();
+    for (auto i = l.crbegin(); i != l.crend(); ++i) {
+        if (const auto *a = mediaAction(item(*i)); a && !live.isEmpty() && pro::uuid(a->uuid()) == live) m_gone = {live, m_current, *i};
+        else if (m_gone.playlist == m_current && *i < m_gone.at) --m_gone.at;
+        pl->mutable_items()->mutable_items()->DeleteSubrange(*i, 1);
+    }
     save();
 }
 
@@ -463,9 +468,11 @@ bool MediaPlaylists::setOne(int index, const QString &key, const QVariant &value
     return true;
 }
 
-void MediaPlaylists::trigger(int index)
+void MediaPlaylists::trigger(int index) { fire(item(index)); }
+
+void MediaPlaylists::fire(rv::data::PlaylistItem *it)
 {
-    const auto *a = mediaAction(item(index));
+    const auto *a = mediaAction(it);
     if (!a) return;
     const rv::data::Action copy = *a;
     emit triggered(copy);
@@ -483,13 +490,16 @@ void MediaPlaylists::playPlaylist(const QString &playlist, const QString &uuid, 
 
 void MediaPlaylists::step(int delta)
 {
-    auto *pl = find(m_current);
-    const int n = pl ? pl->items().items_size() : 0;
-    if (!n) return;
     const QString live = MediaEngine::instance()->current().value("uuid").toString();
-    int at = -1;
-    for (int i = 0; i < n; ++i) if (const auto *a = mediaAction(item(i)); a && !live.isEmpty() && pro::uuid(a->uuid()) == live) at = i;
-    trigger(at < 0 ? (delta > 0 ? 0 : n - 1) : (at + delta + n) % n);
+    auto fireAt = [&](Playlist *pl, int i) { const int n = pl->items().items_size(); if (n) fire(pl->mutable_items()->mutable_items((i % n + n) % n)); };
+    if (!live.isEmpty()) {
+        for (const auto &v : list(true))   // another playlist may be in view
+            if (auto *pl = find(v.toMap()["uuid"].toString()))
+                for (int i = 0; i < pl->items().items_size(); ++i)
+                    if (const auto *a = mediaAction(pl->mutable_items()->mutable_items(i)); a && pro::uuid(a->uuid()) == live) { fireAt(pl, i + delta); return; }
+        if (auto *pl = m_gone.cue == live ? find(m_gone.playlist) : nullptr) { fireAt(pl, delta > 0 ? m_gone.at + delta - 1 : m_gone.at + delta); return; }
+    }
+    if (auto *pl = find(m_current)) fireAt(pl, delta > 0 ? 0 : -1);
 }
 
 void MediaPlaylists::addToSlide(const QString &path, int cue, int index)

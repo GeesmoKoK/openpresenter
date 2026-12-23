@@ -11,3 +11,5 @@ Changes after 0.2.3, for the notes of the next version.
 - Quick Edit keeps what you typed when the presentation is renamed while its window is open.
 - The announcement on air is outlined in green in the slide view.
 - A slide with a transition of its own shows an icon for it.
+- An outline on one word stays on that word when the slide is saved. It used to spread to all the text after it.
+- Next and Previous Background follow the media playlist that is playing, not the one you are looking at.

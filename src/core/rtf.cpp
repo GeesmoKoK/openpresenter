@@ -406,7 +406,7 @@ QByteArray fromDocument(const QTextDocument *doc)
     };
 
     QString body;
-    bool kernUsed = false, hlUsed = false, ulcUsed = false, strikecUsed = false, smallUsed = false, scriptUsed = false;
+    bool kernUsed = false, hlUsed = false, strokeUsed = false, ulcUsed = false, strikecUsed = false, smallUsed = false, scriptUsed = false;
     for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
         QTextBlockFormat bf = b.blockFormat();
         Qt::Alignment a = bf.alignment();
@@ -467,7 +467,10 @@ QByteArray fromDocument(const QTextDocument *doc)
             hlUsed |= hl;
             QColor fg = f.foreground().color();
             body += QString("\\cf%1").arg(colorIdx(fg));
-            if (f.textOutline().style() != Qt::NoPen && f.fontPointSize() > 0) {
+            const bool stroke = f.textOutline().style() != Qt::NoPen && f.fontPointSize() > 0;
+            if (!stroke && strokeUsed) body += "\\strokewidth0";
+            strokeUsed |= stroke;
+            if (stroke) {
                 int pct = qRound(f.textOutline().widthF() / f.fontPointSize() * 2000);
                 body += QString("\\strokewidth%1\\strokec%2").arg(fg.alpha() ? -pct : pct).arg(colorIdx(f.textOutline().color()));
             }
