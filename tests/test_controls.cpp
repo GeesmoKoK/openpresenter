@@ -8,6 +8,8 @@
 #include "docstore.h"
 #include "ctlconfig.h"
 #include "macros.h"
+#include "mediaplaylists.h"
+#include "screens.h"
 #include "messages.h"
 #include "props.h"
 #include "renderer.h"
@@ -340,6 +342,22 @@ private slots:
             Actions::instance()->run(Actions::fromMap(m));
             QTRY_VERIFY2(told(), type);
         }
+        // what other parts of the program run
+        Screens::instance(); MediaPlaylists::instance();
+        QTest::qWait(20);
+        const QVariantMap gone{{"target", "NOT-THERE"}, {"targetName", "Gone layout"}};
+        const QList<std::pair<QString, QVariantMap>> others{{"Gone look", {{"type", "look"}, {"target", "NOT-THERE"}, {"targetName", "Gone look"}}},
+            {"Gone mask", {{"type", "mask"}, {"target", "NOT-THERE"}, {"targetName", "Gone mask"}}},
+            {"Gone layout", {{"type", "stageLayout"}, {"assignments", QVariantList{QVariantMap{{"screen", gone}, {"layout", gone}}}}}},
+            {"Gone media", {{"type", "mediaBinPlaylist"}, {"playlist", "NOT-THERE"}, {"playlistName", "Gone media"}}},
+            {"Gone audio", {{"type", "audioBinPlaylist"}, {"playlist", "NOT-THERE"}, {"playlistName", "Gone audio"}}}};
+        for (const auto &[name, action] : others) {
+            QVariantMap m = Actions::newAction(action["type"].toString());
+            m.insert(action);
+            Actions::instance()->run(Actions::fromMap(m));
+            auto told = [&] { for (const auto &v : Notifications::instance()->items()) if (v.toMap()["text"].toString().contains(name)) return true; return false; };
+            QTRY_VERIFY2(told(), qPrintable(name));
+        }
     }
 
     void clearingStopsWhatIsStillWaiting()
@@ -429,6 +447,14 @@ private slots:
         e.mutable_date()->set_seconds(base.toSecsSinceEpoch());
         QVERIFY(calmath::occursBetween(e, base.addSecs(-5), base));
         QVERIFY(!calmath::occursBetween(e, base, base.addDays(30)));
+        {   // skipped, and given another time
+            auto once = e;
+            once.add_recurrence_excluded_dates_v2()->set_seconds(base.toSecsSinceEpoch());
+            QVERIFY(!calmath::occursBetween(once, base.addSecs(-5), base));
+            QVERIFY(!calmath::nextOccurrence(once, base.addSecs(-5)).isValid());
+            once.mutable_date()->set_seconds(base.addSecs(60).toSecsSinceEpoch());
+            QCOMPARE(calmath::nextOccurrence(once, base), base.addSecs(60));
+        }
         e.add_recurrence_days(rv::data::Calendar::Event::DAY_OF_WEEK_SUNDAY);
         QDateTime next = base.addDays(7);
         QVERIFY(calmath::occursBetween(e, next.addSecs(-1), next));

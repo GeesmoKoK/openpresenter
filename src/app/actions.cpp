@@ -301,6 +301,8 @@ QVariantMap Actions::newAction(const QString &type)
     return toMap(fromMap(m));
 }
 
+void Actions::notFound(const QVariantMap &action) { Notifications::instance()->post("media", tr("Not found, nothing was started: %1").arg(describe(action))); }
+
 QString Actions::describe(const QVariantMap &m)
 {
     const QString t = m.value("type").toString();
@@ -320,6 +322,12 @@ QString Actions::describe(const QVariantMap &m)
     else if (t == "prop") detail = (m.value("clear").toBool() ? tr("Clear ") : QString()) + target;
     else if (t.endsWith("Playlist")) detail = QStringList{m.value("playlistName").toString(), m.value("itemName").toString()}.filter(QRegularExpression(".")).join(" ▸ ");
     else if (t == "transport") detail = m.value("command").toString();
+    else if (t == "stageLayout") {
+        QStringList names;
+        for (const auto &v : m.value("assignments").toList())
+            if (const QString n = v.toMap()["layout"].toMap()["targetName"].toString(); !n.isEmpty() && !names.contains(n)) names << n;
+        detail = names.join(", ");
+    }
     else if (t == "capture") detail = m.value("start").toBool() ? tr("Start") : tr("Stop");
     else detail = target;
     return detail.isEmpty() ? typeName : typeName + ": " + detail;
@@ -558,7 +566,7 @@ void Actions::runNow(const Action &a, bool ann)
     ++m_busy;
     m_depth += nested;
     const auto done = qScopeGuard([this, nested] { --m_busy; m_depth -= nested; });
-    auto notFound = [&m] { Notifications::instance()->post("media", tr("Not found, nothing was started: %1").arg(describe(m))); };
+    auto notFound = [&m] { Actions::notFound(m); };
     auto found = [&notFound](const QString &id) { if (id.isEmpty()) notFound(); return !id.isEmpty(); };
     emit actionRun(m);
     auto *app = AppController::instance();
@@ -601,7 +609,9 @@ void Actions::runNow(const Action &a, bool ann)
         QString pl = m["playlist"].toString();
         if (pl.isEmpty())
             for (const auto &p : ab->playlists()) if (p.toMap()["name"] == m["playlistName"]) pl = p.toMap()["uuid"].toString();
-        ab->playPlaylist(pl, m["item"].toString());
+        const QVariantList all = ab->playlists();
+        if (std::none_of(all.cbegin(), all.cend(), [&](const QVariant &p) { return p.toMap()["uuid"].toString() == pl.toUpper(); })) notFound();
+        else ab->playPlaylist(pl, m["item"].toString());
     } else if (t == "libraryPlaylist") {
         const QVariantMap to = startOf(m);
         const QString pl = to["playlist"].toString();

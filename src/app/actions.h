@@ -27,6 +27,7 @@ public:
     static QVariantMap toMap(const rv::data::Action &a);
     static rv::data::Action fromMap(const QVariantMap &m);
     Q_INVOKABLE static QString describe(const QVariantMap &m);
+    static void notFound(const QVariantMap &action);   // tells the operator that what it is about is gone
     // what a Library Playlist action starts: {playlist, index, item, kind} (no index: nothing to start), or a Presentation action: {path}; {} = not found
     static QVariantMap startOf(const QVariantMap &m);
     Q_INVOKABLE static QVariantList actionTypes();          // palette: [{type, name, category}]

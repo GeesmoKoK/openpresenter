@@ -6,4 +6,5 @@ Changes after 0.2.3, for the notes of the next version.
 - The Stage panel warns when no stage screen shows the stage message.
 - Exporting a library to the same folder again replaces the files of the earlier export. It left the old ones there without a word.
 - The transport counts down to the out point of a video or sound.
-- A slide action whose macro, timer, prop or message was deleted says so in Notifications.
+- An action whose macro, timer, prop, message, look, mask, stage layout or playlist was deleted says so in Notifications.
+- Calendar: Skip Next also works for an event that does not repeat.

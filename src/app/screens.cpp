@@ -936,16 +936,18 @@ void Screens::runExternal(const QString &type, const QVariantMap &m)
         for (const auto &v : l) if (v.toMap()["name"] == t["targetName"]) return v.toMap()["uuid"].toString();
         return QString();
     };
-    if (type == "look") makeLookLive(pick(looks(), m));
+    if (type == "look") { if (const QString id = pick(looks(), m); !id.isEmpty()) makeLookLive(id); else Actions::notFound(m); }
     else if (type == "mask") {
         const QString id = pick(masks(), m);
         if (!id.isEmpty() || (m["target"].toString().isEmpty() && (m["targetName"].toString().isEmpty() || m["targetName"] == tr("None"))))   // None: no mask
             for (const auto &v : screensOfType("audience", false)) setLookLayer("live", v.toMap()["uuid"].toString(), "mask", id);
+        else Actions::notFound(m);
     } else if (type == "stageLayout" || type == "slideDestination") {
         for (const auto &v : m["assignments"].toList()) {
             const QString scr = pick(screensOfType("stage", false), v.toMap()["screen"].toMap());
             const QString lay = pick(StageLayouts::instance()->layouts(), v.toMap()["layout"].toMap());
             if (!scr.isEmpty() && !lay.isEmpty()) setStageLayout(scr, lay);
+            else if (const QVariantMap want = v.toMap()["layout"].toMap(); !want["target"].toString().isEmpty() || !want["targetName"].toString().isEmpty()) Actions::notFound(m);
         }
         const int t = m["slideTarget"].toInt();
         if (t != Action::StageLayoutType::SLIDE_TARGET_NO_CHANGE) setStageOnly(t == Action::StageLayoutType::SLIDE_TARGET_STAGE_ONLY);

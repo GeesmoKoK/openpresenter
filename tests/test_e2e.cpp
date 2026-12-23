@@ -2370,7 +2370,7 @@ private slots:
         int ran = 0;
         const auto watch = connect(Macros::instance(), &Macros::triggered, this, [&] { ++ran; });
         const QList<QStringList> all = {{"macro", "Lights & Fog", "Macro: Lights & Fog"}, {"prop", "Bug", "Prop: Bug"}, {"timer", "Sermon Time", "Timer: Start Sermon Time"},
-                                        {"message", "Nursery Call", "Message: Nursery Call"}, {"stageLayout", layout, "Stage Layout"}};
+                                        {"message", "Nursery Call", "Message: Nursery Call"}, {"stageLayout", layout, "Stage Layout: Current/Next"}};
         for (const char *mode : {"grid", "easy", "table"}) {
             js(QString("grid.viewMode = '%1'").arg(mode));
             js("grid.select([], -1)");

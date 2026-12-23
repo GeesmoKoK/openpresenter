@@ -82,6 +82,7 @@ MediaPlaylists::MediaPlaylists(QObject *parent) : QObject(parent)
             QString pl = m["playlist"].toString();
             if (!find(pl))
                 for (const auto &p : playlists()) if (p.toMap()["name"] == m["playlistName"]) pl = p.toMap()["uuid"].toString();
+            if (!find(pl)) { Actions::notFound(m); return; }
             if (m["selectPlaylist"].toBool()) setCurrent(pl);
             playPlaylist(pl, m["item"].toString(), m["onAnnouncements"].toBool());
         });

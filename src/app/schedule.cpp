@@ -17,7 +17,11 @@ namespace calmath {
 static bool occursOn(const Ev &e, const QDate &d)
 {
     const QDateTime base = fromTs(e.date());
-    if (!e.recurrence_days_size()) return d == base.date();
+    if (!e.recurrence_days_size()) {   // skipped until it gets another time
+        for (const auto *list : {&e.recurrence_excluded_dates(), &e.recurrence_excluded_dates_v2()})
+            for (const auto &x : *list) if (x.seconds() == e.date().seconds()) return false;
+        return d == base.date();
+    }
     if (d < base.date()) return false;
     if (e.has_recurrence_limit_date() && d > fromTs(e.recurrence_limit_date()).date()) return false;
     const int pp = d.dayOfWeek() % 7 + 1; // Qt Mon=1..Sun=7 -> Sun=1..Sat=7
