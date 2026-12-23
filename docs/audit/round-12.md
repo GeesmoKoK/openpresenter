@@ -98,3 +98,7 @@ All three are repaired, with tests in test_library.
 - F2: UTF-16 with its mark, UTF-8 and Windows-1252 are told apart; the same for Bibles in USFM.
 - U1: the window can no longer be made smaller than its content (860 wide, its normal size).
 - Side note, Stage Message: with another text typed, the button reads Show and replaces the message.
+
+## Found by the macOS run of v0.2.2
+Pictures of playlists with the same file name, in a folder reached through a link, were mixed up after export and import: the file in the
+package had the path behind the link, the playlist the path of the link. The package now uses the path of the playlist. Test: `playlistWithTheSameNamesAndTwice`.

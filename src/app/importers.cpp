@@ -1007,12 +1007,13 @@ QByteArray exportPlaylist(const rv::data::Playlist &src, const QStringList &libr
     auto addMedia = [&](google::protobuf::Message &m) {
         forEachUrl(m, [&](URL &u) {
             const QString f = exportable(u, mediaDirs, isMedia, opts, rep);
-            if (f.isEmpty() || mediaDone.contains(f)) return;
+            if (f.isEmpty()) return;
+            QString n = QDir::cleanPath(QDir::fromNativeSeparators(pro::resolveUrl(u, mediaDirs)));   // as the link says it: the file behind may have another path
+            while (n.startsWith('/')) n.remove(0, 1);
+            if (mediaDone.contains(n)) return;
             QFile in(f);
             if (!in.open(QIODevice::ReadOnly)) { note(rep.rejected, f); return; }
-            mediaDone.insert(f);
-            QString n = QDir::fromNativeSeparators(f);
-            while (n.startsWith('/')) n.remove(0, 1);
+            mediaDone.insert(n);
             media << zip::Entry{n, in.readAll()};
         });
     };

@@ -649,8 +649,13 @@ private slots:
         auto *app = AppController::instance();
         QTemporaryDir tmp;
         const QString one = tmp.filePath("a/Same Name.pro"), two = tmp.filePath("b/Same Name.pro");
-        QDir(tmp.path()).mkpath("a");
         QDir(tmp.path()).mkpath("b");
+#ifdef Q_OS_UNIX   // a folder that is reached through a link, as the temporary ones of macOS
+        QDir(tmp.path()).mkpath("real");
+        QVERIFY(QFile::link(tmp.filePath("real"), tmp.filePath("a")));
+#else
+        QDir(tmp.path()).mkpath("a");
+#endif
         QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", one) && QFile::copy(FIXTURES "/pro7/It Is Well.pro", two));
         QVERIFY(put(tmp.filePath("a/welcome.png"), "first") && put(tmp.filePath("b/welcome.png"), "second"));
         rv::data::Playlist pl;
