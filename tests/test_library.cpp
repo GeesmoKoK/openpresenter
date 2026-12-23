@@ -379,7 +379,13 @@ private slots:
         QSet<QString> ids;
         for (const auto &g : doc->cue_groups()) ids << pro::uuid(g.group().uuid());
         QCOMPARE(ids.size(), doc->cue_groups_size());
-        QCOMPARE(pro::color(doc->cue_groups(1).group().color(), true).name(), QString("#112233"));
+        const QString first = pro::uuid(doc->cue_groups(0).group().uuid());
+        const int groups = doc->cue_groups_size();
+        ops.deleteSlide(path, 0);   // the only slide of Verse 1
+        QCOMPARE(doc->cue_groups_size(), groups - 1);
+        QVERIFY(doc->arrangements(0).group_identifiers_size() > 0);
+        for (const auto &g : doc->arrangements(0).group_identifiers()) QVERIFY(pro::uuid(g) != first);
+        QCOMPARE(pro::color(doc->cue_groups(0).group().color(), true).name(), QString("#112233"));
     }
 
     void failedSavesAreTold()

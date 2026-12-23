@@ -313,6 +313,8 @@ private slots:
     void chordNames()
     {
         using chords::display;
+        for (const auto &[from, to] : {std::pair{"C6/9", "D6/9"}, {"(D)", "(E)"}, {"(G/B)", "(A/C#)"}, {"(Em7)", "(F#m7)"}, {"C6/9/E", "D6/9/F#"}, {"D7sus4/A", "E7sus4/B"}, {"N.C.", "N.C."}})
+            QCOMPARE(display(from, 0, "G", "A"), QString(to));
         QCOMPARE(display("F#m7/C#", 0, "", ""), QString("F#m7/C#"));
         QCOMPARE(display("G/B", 0, "G", "Bb"), QString("Bb/D"));
         QCOMPARE(display("F#m", 0, "A", "Bb"), QString("Gm"));

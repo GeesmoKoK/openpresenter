@@ -183,10 +183,17 @@ void SlideOps::deleteSlide(const QString &path, int cue)
     auto *p = DocStore::instance()->get(path);
     if (!p || cue < 0 || cue >= p->cues_size()) return;
     const QString id = pro::uuid(p->cues(cue).uuid());
-    for (auto &g : *p->mutable_cue_groups()) {
-        auto *ids = g.mutable_cue_identifiers();
+    for (int k = p->cue_groups_size() - 1; k >= 0; --k) {
+        auto *ids = p->mutable_cue_groups(k)->mutable_cue_identifiers();
+        const int before = ids->size();
         for (int i = ids->size() - 1; i >= 0; --i)
             if (pro::uuid(ids->Get(i)) == id) ids->DeleteSubrange(i, 1);
+        if (!before || ids->size() || p->cue_groups_size() == 1) continue;
+        const QString gone = pro::uuid(p->cue_groups(k).group().uuid());   // its last slide: the group goes too, one that was empty before stays
+        p->mutable_cue_groups()->DeleteSubrange(k, 1);
+        for (auto &a : *p->mutable_arrangements())
+            for (int i = a.group_identifiers_size() - 1; i >= 0; --i)
+                if (pro::uuid(a.group_identifiers(i)) == gone) a.mutable_group_identifiers()->DeleteSubrange(i, 1);
     }
     p->mutable_cues()->DeleteSubrange(cue, 1);
     commit(path);

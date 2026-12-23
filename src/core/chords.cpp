@@ -55,12 +55,12 @@ bool setKey(rv::data::Presentation::Music *m, bool user, const QString &key)
 
 QString display(const QString &chord, int notation, const QString &original, const QString &user)
 {
-    static const QRegularExpression re("^([A-G][#b]?)([^/]*)(?:/([A-G][#b]?))?$");
+    static const QRegularExpression re("^(\\(?)([A-G][#b]?)((?:[^/]|/(?![A-G]))*)(?:/([A-G][#b]?)(\\)?))?$");   // (D), C6/9, G/B
     const auto m = re.match(chord.trimmed());
     if (!m.hasMatch()) return chord;
     const Note from = note(original), to = note(user.isEmpty() ? original : user);
     const bool shift = from.letter >= 0 && to.letter >= 0 && (from.letter != to.letter || from.pitch != to.pitch);
-    const QString tail = m.captured(2);
+    const QString tail = m.captured(3);
     const bool minor = tail.startsWith('m') && !tail.startsWith("maj");
     using C = rv::data::Graphics::Text::ChordPro;
     auto name = [&](const QString &s, bool root) -> QString {
@@ -85,7 +85,7 @@ QString display(const QString &chord, int notation, const QString &original, con
         return base + sign(accidental(n.pitch, kPitch[n.letter]));
     };
     const bool numeral = notation == C::NOTATION_NUMERALS && from.letter >= 0;
-    return name(m.captured(1), true) + (numeral && minor ? tail.mid(1) : tail) + (m.captured(3).isEmpty() ? QString() : "/" + name(m.captured(3), false));
+    return m.captured(1) + name(m.captured(2), true) + (numeral && minor ? tail.mid(1) : tail) + (m.captured(4).isEmpty() ? QString() : "/" + name(m.captured(4), false) + m.captured(5));
 }
 
 } // namespace chords
