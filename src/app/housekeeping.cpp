@@ -2,6 +2,8 @@
 #include "appcontroller.h"
 #include "docstore.h"
 #include "importers.h"
+#include "mediacue.h"
+#include "mediathumbs.h"
 #include "prodoc.h"
 #include "renderer.h"
 #include <QDesktopServices>
@@ -16,6 +18,30 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <cmath>
+
+// The picture of the slide's media (of a video, its poster) as SlideThumb.qml shows it. False: the slide has none.
+static bool paintMedia(QPainter *p, const QRectF &r, const rv::data::Cue &cue, bool *foreground)
+{
+    for (const auto *a : pro::mediaActions(cue)) {
+        if (a->media().has_audio() || a->media().has_live_video()) continue;
+        const QVariantMap m = mediacue::toMap(*a);
+        QString file = m["file"].toString();
+        if (file.isEmpty()) return false;
+        if (AppController::isVideoFile(file)) file = MediaThumbs::instance()->thumb(file).toLocalFile();
+        *foreground = m["foreground"].toBool();
+        p->fillRect(r, Qt::black);
+        const QImage img = file.isEmpty() ? QImage() : DocStore::instance()->image(file);
+        if (img.isNull()) return true;
+        const QString scaling = m["scaling"].toString();
+        const QSizeF z = scaling == "stretch" ? r.size() : QSizeF(img.size()).scaled(r.size(), scaling == "fill" ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
+        QRectF to(QPointF(), z);
+        to.moveCenter(r.center());
+        const bool large = img.width() > z.width();
+        p->drawImage(to, large ? img.scaled(z.toSize(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation) : img);
+        return true;
+    }
+    return false;
+}
 
 // ponytail: a PDF handed to the system's viewer, which has the printer dialog. Qt PrintSupport would pull in Qt Widgets.
 bool LibraryOps::writePdf(const QString &path, const QString &dest, int perPage)
@@ -56,13 +82,15 @@ bool LibraryOps::writePdf(const QString &path, const QString &dest, int perPage)
         const QRectF r((k % cols) * (w + gap), head + (k / cols) * cell, w, h);
         const auto *s = pro::slideOf(doc->cues(rows[i].cueIndex));
         const QRectF at = s ? render::slideRect(s->base_slide(), r) : r;
-        if (!render::paintBackground(&p, at, doc->background())) p.fillRect(at, Qt::black);
-        if (s) {
-            p.save();
-            p.setClipRect(at);
-            render::paintSlide(&p, at, s->base_slide(), ctx);
-            p.restore();
-        }
+        p.save();
+        p.setClipRect(at);
+        bool foreground = false;
+        const bool media = paintMedia(&p, at, doc->cues(rows[i].cueIndex), &foreground);
+        if (!foreground && !render::paintBackground(&p, at, doc->background()) && !media) p.fillRect(at, Qt::black);
+        render::Context own = ctx;
+        own.drawSlideBackground = !foreground;
+        if (s) render::paintSlide(&p, at, s->base_slide(), own);
+        p.restore();
         p.setFont(font);
         p.setPen(Qt::black);
         const QString name = rows[i].label.isEmpty() ? rows[i].groupName : rows[i].label;

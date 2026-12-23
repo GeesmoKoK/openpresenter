@@ -140,6 +140,7 @@ Item {
                 text: strip.arrangementName
                 textFormat: Text.PlainText
                 color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
+                elide: Text.ElideRight; Layout.maximumWidth: head.width / 3
             }
             ToolButtonPP {
                 id: destBtn

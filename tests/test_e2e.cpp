@@ -1,3 +1,4 @@
+#include <QRandomGenerator>
 // End to end: loads the real main window and drives it with clicks and keys on copies of the fixtures.
 // Everything lives in a temporary directory; nothing outside it is read as settings or written.
 #include <QDirIterator>
@@ -842,6 +843,22 @@ private slots:
         if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) { QFile::remove(dir + "/print.pdf"); QFile::copy(pdf, dir + "/print.pdf"); }
     }
 
+    void printsTheMedia()
+    {
+        QImage noise(400, 225, QImage::Format_RGB32);
+        for (int y = 0; y < noise.height(); ++y) for (int x = 0; x < noise.width(); ++x) noise.setPixel(x, y, QRandomGenerator::global()->generate());
+        const QString png = tmp->filePath("noise.png"), pdf = tmp->filePath("media.pdf"), doc = tmp->filePath("Printed.pro");
+        QVERIFY(noise.save(png));
+        QVERIFY(QFile::copy(lib("Amazing Grace"), doc));
+        auto size = [&] { return js("LibraryOps.writePdf('" + doc + "', '" + QUrl::fromLocalFile(pdf).toString() + "', 6)").toBool() ? QFileInfo(pdf).size() : 0; };
+        const qint64 plain = size();
+        QVERIFY(plain > 2000);
+        QVariantMap a = Actions::newAction("media");
+        a["file"] = png;
+        Actions::instance()->setSlideActions(doc, 0, {a});
+        QVERIFY(size() > plain + 100000);
+    }
+
     void cleanUpFindsOnlyUnusedMedia()
     {
         const QString media = tmp->filePath("root/Media/");
@@ -1118,9 +1135,10 @@ private slots:
         QCOMPARE(QString::fromStdString(groupOf(0).name()), chorus);
         QCOMPARE(pro::color(groupOf(0).color(), true).name(), QString("#12a4b6"));
         QCOMPARE(groupOf(0).hotkey().code(), hotkey::code("R"));
-        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before + 1);
-        QVERIFY(js(QString(pick).arg(1).arg(chorus)).toBool());   // reused, not added twice
-        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before + 1);
+        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before);   // the first slide of a group: all of it
+        QCOMPARE(QString::fromStdString(groupOf(1).name()), chorus);
+        QVERIFY(js(QString(pick).arg(1).arg(chorus)).toBool());   // is so already
+        QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before);
         QCOMPARE(QString::fromStdString(groupOf(1).name()), chorus);
         js("grid.assignOtherGroup(2, 'Coda')");
         QCOMPARE(QString::fromStdString(groupOf(2).name()), QString("Coda"));
@@ -1128,6 +1146,7 @@ private slots:
         QVERIFY(js("grid.groupChoices.filter(g => g.name === 'Coda').length === 1").toBool());
         for (int i = 0; i < 3; ++i) js("EditorOps.undo()");
         QCOMPARE(DocStore::instance()->get(f)->cue_groups_size(), before);
+        QVERIFY(QString::fromStdString(groupOf(0).name()) != chorus);
         Prefs::instance()->setGroups(original);
     }
 
@@ -1257,11 +1276,13 @@ private slots:
         QCOMPARE(disabled(), 0);
         choose();
         js("grid.assignOtherGroup(grid.selectedCues[0], 'Bunch')");
-        auto inGroup = [&] { for (const auto &g : DocStore::instance()->get(f)->cue_groups()) if (g.group().name() == "Bunch") return g.cue_identifiers_size(); return 0; };
-        QCOMPARE(inGroup(), 3);
-        QCOMPARE(js("grid.selectedCues.length").toInt(), 3);   // the same slides, at their new places
+        auto inGroup = [&] { QList<int> r; int k = 0; for (const auto &x : pro::slidesInOrder(*DocStore::instance()->get(f))) { if (x.groupName == "Bunch") r << k; ++k; } return r; };
+        for (int k : {1, 3, 4}) QVERIFY(inGroup().contains(k));
+        QVERIFY(!inGroup().contains(0) && !inGroup().contains(2));
+        QCOMPARE(uuids(), order);                             // no slide moves
+        QCOMPARE(rows(), QVariantList({1, 3, 4}));
         js("EditorOps.undo()");
-        QCOMPARE(inGroup(), 0);
+        QVERIFY(inGroup().isEmpty());
         QCOMPARE(uuids(), order);
         choose();
         QVERIFY(slideMenu(js("grid.selectedCues[0]").toInt(), {"Label", "None"}));

@@ -24,6 +24,15 @@ static int groupOf(const Presentation &p, int cue)
     return -1;
 }
 
+static int gatherLoose(Presentation &p, int except = -1)   // slides without a group into a nameless one, where they are shown: at the end
+{
+    rv::data::Presentation::CueGroup loose;
+    pro::newUuid(loose.mutable_group()->mutable_uuid());
+    for (int i = 0; i < p.cues_size(); ++i) if (i != except && groupOf(p, i) < 0) *loose.add_cue_identifiers() = p.cues(i).uuid();
+    *p.add_cue_groups() = loose;
+    return p.cue_groups_size() - 1;
+}
+
 static void place(Presentation &p, int newCue, int refCue, bool before = false)
 {
     // keep the new cue in the same group, right after (or before) refCue
@@ -33,11 +42,7 @@ static void place(Presentation &p, int newCue, int refCue, bool before = false)
     }
     int g = groupOf(p, refCue);
     if (g < 0) {   // slides without a group: they get a nameless one, moving cues would change the index of the slide on air
-        rv::data::Presentation::CueGroup loose;
-        pro::newUuid(loose.mutable_group()->mutable_uuid());
-        for (int i = 0; i < p.cues_size(); ++i) if (i != newCue && groupOf(p, i) < 0) *loose.add_cue_identifiers() = p.cues(i).uuid();
-        g = p.cue_groups_size();
-        *p.add_cue_groups() = loose;
+        g = gatherLoose(p, newCue);
     }
     auto *ids = p.mutable_cue_groups(g)->mutable_cue_identifiers();
     const QString ref = pro::uuid(p.cues(refCue).uuid());
@@ -193,59 +198,77 @@ void SlideOps::deleteSlides(const QString &path, QVariantList cues)
     for (const QVariant &c : cues) deleteSlide(path, c.toInt());
 }
 
-void SlideOps::setGroup(const QString &path, int cue, const QString &groupUuid)
+// Group i joins the one before it if they have the same name and every arrangement plays them one after the other.
+static void joinPrevious(Presentation &p, int i)
+{
+    if (i < 1 || i >= p.cue_groups_size()) return;
+    const auto &a = p.cue_groups(i - 1).group(), &b = p.cue_groups(i).group();
+    if (b.name().empty() || QString::fromStdString(a.name()).compare(QString::fromStdString(b.name()), Qt::CaseInsensitive) != 0) return;
+    const QString first = pro::uuid(a.uuid()), second = pro::uuid(b.uuid());
+    for (const auto &arr : p.arrangements())
+        for (int k = 0; k < arr.group_identifiers_size(); ++k) {
+            const QString id = pro::uuid(arr.group_identifiers(k));
+            if (id == first && (k + 1 >= arr.group_identifiers_size() || pro::uuid(arr.group_identifiers(k + 1)) != second)) return;
+            if (id == second && (!k || pro::uuid(arr.group_identifiers(k - 1)) != first)) return;
+        }
+    for (const auto &c : p.cue_groups(i).cue_identifiers()) *p.mutable_cue_groups(i - 1)->add_cue_identifiers() = c;
+    p.mutable_cue_groups()->DeleteSubrange(i, 1);
+    for (auto &arr : *p.mutable_arrangements())
+        for (int k = arr.group_identifiers_size() - 1; k >= 0; --k)
+            if (pro::uuid(arr.group_identifiers(k)) == second) arr.mutable_group_identifiers()->DeleteSubrange(k, 1);
+}
+
+// The order of the slides never changes: the slide and those after it in its group become the new group, in the same place,
+// and arrangements play it where the old one was.
+void SlideOps::assignGroup(const QString &path, int cue, const QVariantMap &group)
 {
     auto *p = DocStore::instance()->get(path);
     if (!p || cue < 0 || cue >= p->cues_size()) return;
-    const auto cueId = p->cues(cue).uuid();
-    int from = groupOf(*p, cue);
-    if (from >= 0 && pro::uuid(p->cue_groups(from).group().uuid()) == groupUuid.toUpper()) return;   // keeps its place
-    if (from >= 0) {
-        auto *ids = p->mutable_cue_groups(from)->mutable_cue_identifiers();
-        for (int i = ids->size() - 1; i >= 0; --i)
-            if (pro::uuid(ids->Get(i)) == pro::uuid(cueId)) ids->DeleteSubrange(i, 1);
+    const std::string name = group.value("name").toString().toStdString();
+    auto called = [&](const rv::data::Group &g) { return QString::fromStdString(g.name()).compare(group.value("name").toString(), Qt::CaseInsensitive) == 0; };
+    int at = groupOf(*p, cue);
+    if (at < 0) at = gatherLoose(*p);
+    if (called(p->cue_groups(at).group())) return;
+    // the file's own group of that name says how it looks, else Settings ▸ Groups
+    rv::data::Group look;
+    look.set_name(name);
+    pro::setColor(look.mutable_color(), group.value("color").value<QColor>());
+    if (const auto code = hotkey::code(group.value("hotKey").toString()); code) look.mutable_hotkey()->set_code(code);
+    if (const QString id = group.value("uuid").toString().toUpper(); !id.isEmpty()) {
+        look.mutable_application_group_identifier()->set_string(id.toStdString());
+        look.set_application_group_name(name);
     }
-    for (auto &g : *p->mutable_cue_groups())
-        if (pro::uuid(g.group().uuid()) == groupUuid.toUpper()) *g.add_cue_identifiers() = cueId;
-    commit(path);
-}
+    for (const auto &cg : p->cue_groups()) if (called(cg.group())) { look = cg.group(); break; }
 
-QString SlideOps::newGroup(const QString &path, int cue, const QString &name, const QColor &color)
-{
-    auto *p = DocStore::instance()->get(path);
-    if (!p) return {};
-    auto *cg = p->add_cue_groups();
-    pro::newUuid(cg->mutable_group()->mutable_uuid());
-    cg->mutable_group()->set_name(name.toStdString());
-    pro::setColor(cg->mutable_group()->mutable_color(), color);
-    QString id = pro::uuid(cg->group().uuid());
-    // groups must appear in every arrangement-less view; add to arrangements is left to the user
-    if (cue >= 0) setGroup(path, cue, id);
-    else commit(path);
-    return id;
-}
-
-QString SlideOps::assignGroup(const QString &path, int cue, const QVariantMap &group)
-{
-    auto *p = DocStore::instance()->get(path);
-    if (!p) return {};
-    const QString uuid = group.value("uuid").toString().toUpper(), name = group.value("name").toString();
-    for (const auto &cg : p->cue_groups())
-        if ((!uuid.isEmpty() && pro::uuid(cg.group().uuid()) == uuid) || QString::fromStdString(cg.group().name()).compare(name, Qt::CaseInsensitive) == 0) {
-            const QString id = pro::uuid(cg.group().uuid());
-            if (cue >= 0) setGroup(path, cue, id);
-            return id;
+    const QString id = pro::uuid(p->cues(cue).uuid()), old = pro::uuid(p->cue_groups(at).group().uuid());
+    auto *ids = p->mutable_cue_groups(at)->mutable_cue_identifiers();
+    int first = 0;
+    while (pro::uuid(ids->Get(first)) != id) ++first;
+    if (!first) {   // the whole group: it keeps its id, and so its place in the arrangements
+        *look.mutable_uuid() = p->cue_groups(at).group().uuid();
+        *p->mutable_cue_groups(at)->mutable_group() = look;
+    } else {
+        pro::newUuid(look.mutable_uuid());
+        rv::data::Presentation::CueGroup tail;
+        *tail.mutable_group() = look;
+        for (int i = first; i < ids->size(); ++i) *tail.add_cue_identifiers() = ids->Get(i);
+        ids->DeleteSubrange(first, ids->size() - first);
+        *p->add_cue_groups() = tail;
+        for (int i = p->cue_groups_size() - 1; i > at + 1; --i) p->mutable_cue_groups()->SwapElements(i, i - 1);
+        for (auto &a : *p->mutable_arrangements()) {
+            auto *g = a.mutable_group_identifiers();
+            for (int i = 0; i < g->size(); ++i) {
+                if (pro::uuid(g->Get(i)) != old) continue;
+                *g->Add() = look.uuid();
+                for (int k = g->size() - 1; k > i + 1; --k) g->SwapElements(k, k - 1);
+                ++i;
+            }
         }
-    auto *g = p->add_cue_groups()->mutable_group();
-    if (uuid.isEmpty()) pro::newUuid(g->mutable_uuid());
-    else g->mutable_uuid()->set_string(uuid.toStdString());
-    g->set_name(name.toStdString());
-    pro::setColor(g->mutable_color(), group.value("color").value<QColor>());
-    if (const auto code = hotkey::code(group.value("hotKey").toString()); code) g->mutable_hotkey()->set_code(code);
-    const QString id = pro::uuid(g->uuid());
-    if (cue >= 0) setGroup(path, cue, id);
-    else commit(path);
-    return id;
+        ++at;
+    }
+    joinPrevious(*p, at + 1);
+    joinPrevious(*p, at);
+    commit(path);
 }
 
 void SlideOps::toggleEnabled(const QString &path, int cue)

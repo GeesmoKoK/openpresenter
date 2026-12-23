@@ -90,7 +90,6 @@ Rectangle {
         return global.concat(slides.groups.filter(g => names.indexOf(g.name.toLowerCase()) < 0))
     }
     function assignGroup(g) {
-        if (blocks.groupAt(row).toLowerCase() === g.name.toLowerCase()) return   // would move it to the end of its group
         slideOp(() => { SlideOps.assignGroup(root.path, blocks.cueAt(row), g); return -1 })
     }
 

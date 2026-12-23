@@ -11,6 +11,7 @@
 #include "transitions.h"
 #include <QSettings>
 #include "importers.h"
+#include "slideops.h"
 #include "notifications.h"
 #include "platform.h"
 #include "docstore.h"
@@ -330,6 +331,55 @@ private slots:
         const QString text = pro::slideText(pro::slideOf(p.cues(0))->base_slide());
         QVERIFY2(text.contains("Sunday   10:00\nFriday   19:00") && text.contains("Times"), qPrintable(text));
         for (const auto &e : pro::slideOf(p.cues(0))->base_slide().elements()) QVERIFY(!e.element().fill().enable());
+    }
+
+    void groupKeepsTheOrder()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("Groups.pro");
+        rv::data::Presentation made;
+        auto group = [&](const char *name, const QStringList &texts) {
+            auto *g = made.add_cue_groups()->mutable_group();
+            pro::newUuid(g->mutable_uuid());
+            g->set_name(name);
+            const QString id = pro::uuid(g->uuid());
+            for (const QString &t : texts) pro::addTextSlide(made, t, id);
+            return id;
+        };
+        const QString v = group("Verse 1", {"a", "b", "c"}), c = group("Chorus", {"d", "e"});
+        auto *arr = made.add_arrangements();
+        pro::newUuid(arr->mutable_uuid());
+        for (const QString &id : {v, c, v}) arr->add_group_identifiers()->set_string(id.toStdString());
+        const QString live = pro::uuid(arr->uuid());
+        pro::addTextSlide(made, "loose");
+        for (auto &g : *made.mutable_cue_groups())   // the last one is in no group
+            for (int i = g.cue_identifiers_size() - 1; i >= 0; --i)
+                if (pro::uuid(g.cue_identifiers(i)) == pro::uuid(made.cues(5).uuid())) g.mutable_cue_identifiers()->DeleteSubrange(i, 1);
+        QVERIFY(pro::savePresentation(path, made));
+        auto *doc = DocStore::instance()->get(path);
+        SlideOps ops;
+        auto order = [&](const QString &a) { QString r; for (const auto &s : pro::slidesInOrder(*doc, a)) r += QString::number(s.cueIndex); return r; };
+        auto names = [&] { QStringList r; for (const auto &s : pro::slidesInOrder(*doc, "-")) r << s.groupName; return r.join(','); };
+        const QString all = order("-"), arranged = order(live);
+        QCOMPARE(all, QString("012345"));
+        QCOMPARE(arranged, QString("01234012"));
+        auto same = [&] { return order("-") == all && order(live) == arranged; };
+        const QVariantMap bridge{{"name", "Bridge"}, {"color", QColor("#112233")}, {"uuid", "ABC"}};
+        ops.assignGroup(path, 1, bridge);
+        QVERIFY(same()); QCOMPARE(names(), QString("Verse 1,Bridge,Bridge,Chorus,Chorus,"));
+        ops.assignGroup(path, 2, {{"name", "chorus"}});   // a name the file has already
+        QVERIFY(same()); QCOMPARE(names(), QString("Verse 1,Bridge,Chorus,Chorus,Chorus,"));
+        ops.assignGroup(path, 3, bridge);                 // the first of its group: all of it
+        QVERIFY(same()); QCOMPARE(names(), QString("Verse 1,Bridge,Chorus,Bridge,Bridge,"));
+        ops.assignGroup(path, 5, bridge);
+        QVERIFY(same()); QCOMPARE(names(), QString("Verse 1,Bridge,Chorus,Bridge,Bridge,Bridge"));
+        ops.assignGroup(path, 2, bridge);
+        QVERIFY(same()); QCOMPARE(names(), QString("Verse 1,Bridge,Bridge,Bridge,Bridge,Bridge"));
+        QVERIFY(doc->cue_groups_size() > 2);   // the arrangement plays the parts on their own: they stay apart
+        QSet<QString> ids;
+        for (const auto &g : doc->cue_groups()) ids << pro::uuid(g.group().uuid());
+        QCOMPARE(ids.size(), doc->cue_groups_size());
+        QCOMPARE(pro::color(doc->cue_groups(1).group().color(), true).name(), QString("#112233"));
     }
 
     void failedSavesAreTold()
