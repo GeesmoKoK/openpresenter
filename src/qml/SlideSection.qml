@@ -17,6 +17,13 @@ Item {
     readonly property string path: !titled ? "" : item ? item.path : view.path
     readonly property bool active: !feed || App.selectedItem === itemIndex
     readonly property bool live: path !== "" && App.livePath === path && (itemIndex < 0 || App.liveItem === itemIndex)
+    // the live slide stays in view while the show goes on; a section that comes into being moves nothing
+    readonly property int liveRow: live ? App.liveRow : -1
+    property bool ready: false
+    Component.onCompleted: ready = true
+    onLiveRowChanged: if (ready && liveRow >= 0) Qt.callLater(followLive)
+    onHeightChanged: if (ready && !feed && liveRow >= 0) Qt.callLater(followLive)   // the panels around it move while they are laid out
+    function followLive() { if (titled && liveRow >= 0) showRow(liveRow) }
     readonly property bool isTable: view.viewMode === "table"
     readonly property string key: item ? item.uuid || "" : "single"
     readonly property bool grouped: view.groupedGrid
@@ -40,7 +47,7 @@ Item {
     }
     readonly property real bodyY: head.height + strip.height
     readonly property real gridFull: Math.ceil(grid.count / view.columns) * grid.cellHeight
-    readonly property real tableFull: slides.count * 96 + groupBars * 22
+    readonly property real tableFull: slides.count * 96 + groupBars * 26
     height: !titled ? bar.height + 2 : bodyY + (isTable ? tableFull : gridFull + 10) + 8
 
     function indexes(d) { return d.getDataAsString("application/x-openpresenter-media").split(",").map(Number) }   // cues of the Media Bin in a drag
@@ -57,11 +64,12 @@ Item {
         if (!feed) {
             const v = isTable ? table : grid, i = isTable ? row : cell
             v.positionViewAtIndex(i, isTable ? ListView.Contain : GridView.Contain)
+            v.forceLayout()   // or a far row has no item yet
             const at = v.itemAtIndex(i), hidden = at ? at.y + at.height - v.contentY - v.height + view.inset : 0
             if (hidden > 0) v.contentY += hidden   // it was behind the footer
             return
         }
-        const h = isTable ? 118 : grid.cellHeight   // a table row may have a group bar on it
+        const h = isTable ? 122 : grid.cellHeight   // a table row may have a group bar on it
         const y = sec.y + bodyY + (isTable ? row * 96 : Math.floor(cell / view.columns) * h)
         if (y < feed.contentY) feed.contentY = y
         else if (y + h > feed.contentY + feed.height - view.inset) feed.contentY = Math.min(y, y + h + 10 - feed.height + view.inset)

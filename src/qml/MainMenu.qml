@@ -11,7 +11,8 @@ MenuBar {
     signal toggleStage()
     signal editCommand(string c)    // Edit/Editor menu items routed to the Presentation Editor
     property bool editMode: false
-    property bool showKeys: true       // Show mode and focus not in a text field: live keys apply
+    property bool stepKeys: true       // focus not in a text field: Next and Previous apply
+    signal stepRequested(int by)
 
     // Key Mappings: every menu command with its default; mapped ones get their own shortcut.
     property var commands: []
@@ -115,8 +116,8 @@ MenuBar {
     Menu {
         title: qsTr("&Presentation")
         Action { text: qsTr("New Slide"); shortcut: "Ctrl+Shift+N"; enabled: App.selectedPath.length > 0; onTriggered: SlideOps.addSlide(App.selectedPath, "") }
-        LiveAction { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.showKeys; onTriggered: App.next() }
-        LiveAction { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.showKeys; onTriggered: App.previous() }
+        LiveAction { text: qsTr("Next Slide"); shortcut: "Right"; enabled: mb.stepKeys; onTriggered: mb.stepRequested(1) }
+        LiveAction { text: qsTr("Previous Slide"); shortcut: "Left"; enabled: mb.stepKeys; onTriggered: mb.stepRequested(-1) }
         LiveAction { text: qsTr("Next Background"); shortcut: "Alt+Right"; onTriggered: if (KeyMap.mainFocused || KeyMap.outputFocused) MediaPlaylists.step(1) }
         LiveAction { text: qsTr("Previous Background"); shortcut: "Alt+Left"; onTriggered: if (KeyMap.mainFocused || KeyMap.outputFocused) MediaPlaylists.step(-1) }
         MenuSeparator {}

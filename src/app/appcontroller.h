@@ -129,7 +129,7 @@ public:
     void triggerLive(int cue, int row = -1) { triggerAs(m_live.path, cue, row, m_liveUuid, m_live.arrangement); }   // another slide of what is live
     void startSelected();        // first slide of the selection
     QString liveArrangement() const { return m_live.arrangement; }
-    Q_INVOKABLE void next();
+    Q_INVOKABLE void next(bool within = false);   // within: only what is live, not the selected item nor the playlist
     void restart() { m_live.rewind(); emit liveChanged(); }   // the next slide is the first one again
     Q_INVOKABLE void previous();
     Q_INVOKABLE void triggerMedia(const QString &file, bool loop = false);

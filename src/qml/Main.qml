@@ -56,7 +56,8 @@ ApplicationWindow {
         onAboutRequested: about.open()
         onWorkspaceImportRequested: workspaceImport.open(false)
         onPro6ImportRequested: workspaceImport.open(true)
-        showKeys: win.showKeys
+        stepKeys: win.stepKeys
+        onStepRequested: (by) => win.step(by)
         onKeyMappingsRequested: keyMappings.show()
         onNetworkSettingsRequested: settingsWindow.openTab("network")
         onPrintRequested: printer.ask(App.selectedPath)
@@ -166,17 +167,23 @@ ApplicationWindow {
 
     // ---------------------------------------------------------------- show-mode shortcuts (SPEC §5)
     readonly property bool typing: !!activeFocusItem && activeFocusItem.hasOwnProperty("cursorPosition")
+    // Next and Previous also go through the verses of the Bible view; the other keys are for the slide view alone
+    readonly property bool stepKeys: showKeys || (win.mode === "bible" && App.livePath !== "" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused))
     readonly property bool showKeys: win.mode === "show" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused)   // not from a tool window, whose keys also arrive here
     // Right/Left live in MainMenu (Next/Previous Slide); Space and PgDn/PgUp are what clickers send
-    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.showKeys; onActivated: win.showKey("PgDown") }
-    Shortcut { sequence: "PgUp"; enabled: win.showKeys; onActivated: win.showKey("PgUp") }
+    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.stepKeys; onActivated: win.showKey("PgDown") }
+    Shortcut { sequence: "PgUp"; enabled: win.stepKeys; onActivated: win.showKey("PgUp") }
     Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: win.showKey("Down") }
     Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: win.showKey("Up") }
     Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: win.showKey("Return") }
+    function step(by) {
+        if (by > 0) App.next(win.mode === "bible"); else App.previous()   // after the last verse no song of the playlist
+    }
     function showKey(key) {
+        if (!showKeys && ["Space", "PgDown", "PgUp"].indexOf(key) < 0) return false
         switch (key) {
-        case "Space": case "PgDown": App.next(); break
-        case "PgUp": App.previous(); break
+        case "Space": case "PgDown": step(1); break
+        case "PgUp": step(-1); break
         case "Down": library.stepItem(1); break
         case "Up": library.stepItem(-1); break
         case "Return": case "Enter": { const n = KeyMap.takeNumber(); if (n < 0) grid.triggerSelected(); else grid.triggerNumber(n); break }
@@ -185,6 +192,6 @@ ApplicationWindow {
         return true
     }
     // KeyMap calls it: shortcuts of this window do not hear the keys of an output window
-    function outputKey(key) { return showKeys && (menuBar.press(key) || showKey(key)) }
+    function outputKey(key) { return stepKeys && (menuBar.press(key) || showKey(key)) }
     Shortcut { sequence: "Delete"; enabled: win.showKeys && KeyMap.mainFocused; onActivated: if (!mediaBin.focused || !mediaBin.command("delete")) grid.command("delete") }
 }

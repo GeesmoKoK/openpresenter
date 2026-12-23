@@ -13,6 +13,8 @@ Rectangle {
     readonly property string mainAbbreviation: (Bibles.translations[Bibles.current] || {}).abbreviation || ""
     function toggleSecondary(a) { const l = (opts.secondary || []).slice(); const i = l.indexOf(a); if (i >= 0) l.splice(i, 1); else l.push(a); setOpt("secondary", l) }
     property var results: []
+    readonly property int liveVerse: App.livePath !== "" && App.livePath === Bibles.previewPath ? App.liveRow : -1
+    onLiveVerseChanged: if (liveVerse >= 0) grid.positionViewAtIndex(liveVerse, GridView.Contain)
 
     function go(text) {
         if (!text) return
@@ -132,7 +134,7 @@ Rectangle {
                     path: Bibles.previewPath; cue: model.cue; number: model.number
                     group: ""; groupColor: "transparent"; label: ""; labelColor: "transparent"; hotKey: ""
                     live: App.livePath === Bibles.previewPath && App.liveCue === model.cue
-                    onClicked: App.trigger(Bibles.previewPath, model.cue)
+                    onClicked: { root.forceActiveFocus(); App.trigger(Bibles.previewPath, model.cue) }   // out of the passage field: the next key is for the show
                 }
                 Text { anchors.centerIn: parent; visible: grid.count === 0; text: Bibles.translations.length ? qsTr("Type a passage and press Enter") : ""; color: Theme.textDim }
             }

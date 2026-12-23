@@ -696,22 +696,23 @@ int AppController::nextCue() const
     return m_live.order().value(m_live.step(1), -1);
 }
 
-void AppController::next()
+void AppController::next(bool within)
 {
-    if (m_cueNext) { triggerItem(m_selectedItem); return; }
-    if (auto *scr = Screens::instance(); scr->isAnnouncement(m_selectedPath) && m_live.path != m_selectedPath) {
+    if (!within && m_cueNext) { triggerItem(m_selectedItem); return; }
+    if (auto *scr = Screens::instance(); !within && scr->isAnnouncement(m_selectedPath) && m_live.path != m_selectedPath) {
         if (scr->announcementPath() == m_selectedPath && scr->announcementSlide() >= 0) scr->nextAnnouncement();
         else startSelected();
         return;
     }
     // nothing live, or another item was selected (Up/Down, click): start the selected one at its first slide
-    if (!m_selectedPath.isEmpty() && (m_live.path.isEmpty() || (m_selectionMoved && (m_live.path != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
+    if (!within && !m_selectedPath.isEmpty() && (m_live.path.isEmpty() || (m_selectionMoved && (m_live.path != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
         startSelected();
         return;
     }
     m_live.follow();   // a file that was replaced is read again without a signal
     if (m_live.slide && Builds::instance()->next(m_live.path, m_live.id())) return; // On Click builds come before the next slide
     if (int row = m_live.step(1); row >= 0) { triggerLive(m_live.order().at(row), row); return; }
+    if (within) return;
     // end of presentation: continue with the next presentation of the playlist
     QVariantList items = playlistItems();
     for (int i = (m_selectedItem >= 0 ? m_selectedItem : m_liveItem) + 1; i < items.size(); ++i) {

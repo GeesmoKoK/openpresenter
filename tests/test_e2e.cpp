@@ -8,6 +8,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlExpression>
 #include <QQmlContext>
+#include <QQmlComponent>
 #include <QQmlProperty>
 #include <QSGRendererInterface>
 #include <QQuickItem>
@@ -1865,6 +1866,78 @@ private slots:
         type("Psalm 23:1");
         QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));
         QVERIFY(app->liveText().startsWith("2 He maketh"));
+    }
+
+    // a clicker goes through the verses, and never from the last one to a song
+    void keysStepThroughTheVerses()
+    {
+        select("Amazing Grace");
+        QVERIFY(js("Bibles.importFile('" FIXTURES "/bible/kjv-sample.json')").toBool());
+        win->setProperty("mode", "bible");
+        QTRY_VERIFY(item("biblePassage") && item("biblePassage")->isVisible());
+        app->clearAll();
+        QQuickItem *field = item("biblePassage"), *tile = nullptr;
+        field->forceActiveFocus();
+        QMetaObject::invokeMethod(field, "selectAll");
+        for (const char c : QByteArray("Psalm 23:1-2")) QTest::keyClick(win, c);
+        key(Qt::Key_Return);
+        QTRY_VERIFY((QMetaObject::invokeMethod(item("bibleGrid"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, tile), Q_ARG(int, 0)), tile));
+        QTest::qWait(50);
+        const QString passage = field->property("text").toString();
+        click(tile);
+        QTRY_VERIFY(app->liveText().startsWith("1 The LORD"));
+        key(Qt::Key_Space);
+        QTRY_VERIFY(app->liveText().startsWith("2 He maketh"));
+        QCOMPARE(field->property("text").toString(), passage);
+        key(Qt::Key_Left);
+        QTRY_VERIFY(app->liveText().startsWith("1 The LORD"));
+        key(Qt::Key_PageDown);
+        QTRY_VERIFY(app->liveText().startsWith("2 He maketh"));
+        const QString selected = app->selectedPath();
+        for (auto k : {Qt::Key_Right, Qt::Key_Down, Qt::Key_Return}) key(k);
+        QVERIFY(app->liveText().startsWith("2 He maketh"));
+        QCOMPARE(app->selectedPath(), selected);
+        app->clearAll();
+        win->setProperty("mode", "show");
+    }
+
+    // Next moves the view too, or the slide on air goes out of sight
+    void theViewFollowsTheLiveSlide()
+    {
+        select("Amazing Grace");
+        const int columns = js("grid.columns").toInt();
+        js("grid.columns = 2");
+        for (const QString &mode : {"grid", "table"}) {
+            js(QString("grid.viewMode = '%1'").arg(mode));
+            const char *name = mode == "grid" ? "slideGrid" : "slideTable";
+            QTRY_VERIFY(item(name) && item(name)->isVisible());
+            js("grid.showRow(0)");
+            js("App.trigger(App.selectedPath, 0, 0)");
+            const int last = item(name)->property("count").toInt() - 1;
+            for (int i = 0; i < last; ++i) app->next();
+            QTRY_COMPARE(app->liveRow(), last);
+            auto shown = [&] {
+                QQuickItem *row = nullptr;
+                QMetaObject::invokeMethod(item(name), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, last));
+                return row && row->mapToScene({0, row->height()}).y() <= item("slideFooter")->mapToScene({}).y() + 1;
+            };
+            QTRY_VERIFY2(shown(), qPrintable(mode));
+        }
+        js("grid.viewMode = 'grid'");
+        js(QString("grid.columns = %1").arg(columns));
+        app->clearAll();
+    }
+
+    void dropDownsDoNotCutTheText()
+    {
+        QQmlComponent c(qmlEngine(win));
+        c.setData("import OpenPresenter\nComboBox { model: ['Stage gpqy'] }", {});
+        QScopedPointer<QObject> box(c.create());
+        QVERIFY2(box, qPrintable(c.errorString()));
+        const QObject *t = box->property("contentItem").value<QObject *>();
+        QVERIFY(t);
+        box->setProperty("height", 24);
+        QVERIFY(t->property("height").toDouble() - t->property("topPadding").toDouble() - t->property("bottomPadding").toDouble() >= t->property("contentHeight").toDouble());
     }
 
     // the stage names the item that is on, not the one the operator clicked to look ahead
