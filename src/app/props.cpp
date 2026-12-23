@@ -174,7 +174,8 @@ QString Props::duplicate(const QString &uuid)
     pro::newUuid(c->mutable_uuid());
     c->set_name(c->name() + " " + tr("Copy").toStdString());
     QString id = pro::uuid(c->uuid());
-    changed();
+    if (mcollection(m_collection)) addToCollection(id, m_collection);   // where it can be seen
+    else changed();
     return id;
 }
 

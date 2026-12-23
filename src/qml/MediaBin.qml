@@ -384,6 +384,12 @@ Rectangle {
         property var item: ({})
         MenuItem { text: qsTr("Rename…"); onTriggered: root.rename(plMenu.item.uuid, plMenu.item.name) }
         MenuItem { text: qsTr("New Playlist in Folder"); enabled: plMenu.item.folder === true; onTriggered: MediaPlaylists.createPlaylist("", "playlist", plMenu.item.uuid) }
+        Menu {
+            title: qsTr("Move to")
+            MenuItem { text: qsTr("Top Level"); onTriggered: MediaPlaylists.movePlaylist(plMenu.item.uuid, "") }
+            Repeater { model: MediaPlaylists.playlists.filter(p => p.folder && p.uuid !== plMenu.item.uuid)
+                       MenuItem { text: modelData.name; onTriggered: MediaPlaylists.movePlaylist(plMenu.item.uuid, modelData.uuid) } }
+        }
         MenuSeparator {}
         MenuItem { text: qsTr("Delete"); onTriggered: deleteDialog.open() }
     }

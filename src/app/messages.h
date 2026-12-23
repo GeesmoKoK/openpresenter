@@ -92,6 +92,7 @@ private:
     rv::data::MessageDocument m_doc;
     QHash<QString, msgtext::Values> m_active;   // active message uuid -> token overrides
     QHash<QString, QString> m_rendered;         // uuid -> last rendered text
+    void armRemoval(const rv::data::Message &m);
     QHash<QString, int> m_gen;                  // auto-clear generation
     void saveTransition();
     rv::data::Transition m_transition;          // MessageDocument has no field for it: kept in the settings

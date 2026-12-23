@@ -39,6 +39,7 @@ public:
     Q_INVOKABLE QString createPlaylist(const QString &name, const QString &kind = "playlist", const QString &parent = {}, const QUrl &dir = {});
     Q_INVOKABLE void renamePlaylist(const QString &uuid, const QString &name);
     Q_INVOKABLE void deletePlaylist(const QString &uuid);
+    Q_INVOKABLE bool movePlaylist(const QString &uuid, const QString &folder);   // folder "": top level
     Q_INVOKABLE void toggleExpanded(const QString &uuid);
     // Files and folders. Copied to <proRoot>/Media first when "Manage Media Automatically" is on.
     Q_INVOKABLE void addFiles(const QVariantList &urls, int index = -1, bool foreground = false);

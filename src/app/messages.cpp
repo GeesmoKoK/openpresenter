@@ -310,12 +310,12 @@ void Messages::setTokenFormat(const QString &uuid, const QString &token, const Q
 
 void Messages::setClearType(const QString &uuid, int type)
 {
-    if (auto *m = mfind(uuid)) { m->set_clear_type(Message::ClearType(type)); changed(); }
+    if (auto *m = mfind(uuid); m && m->clear_type() != type) { m->set_clear_type(Message::ClearType(type)); armRemoval(*m); changed(); }
 }
 
 void Messages::setTimeToRemove(const QString &uuid, double s)
 {
-    if (auto *m = mfind(uuid)) { m->set_time_to_remove(s); changed(); }
+    if (auto *m = mfind(uuid); m && m->time_to_remove() != s) { m->set_time_to_remove(s); armRemoval(*m); changed(); }
 }
 
 void Messages::setVisibleOnNetwork(const QString &uuid, bool on)
@@ -388,6 +388,16 @@ void Messages::refresh(bool force)
     if (any) store->touch(renderPath());
 }
 
+// On air: from now on by its own "Clear"; an earlier timer does nothing.
+void Messages::armRemoval(const Message &m)
+{
+    const QString id = pro::uuid(m.uuid());
+    if (!m_active.contains(id)) return;
+    const int gen = ++m_gen[id];
+    if (m.clear_type() == Message::CLEAR_TYPE_AFTER_TIME)
+        QTimer::singleShot(int(m.time_to_remove() * 1000), this, [this, id, gen] { if (m_gen.value(id) == gen) hide(id); });
+}
+
 void Messages::show(const QString &uuid) { show(uuid, {}); }
 
 void Messages::show(const QString &uuid, const msgtext::Values &overrides)
@@ -407,9 +417,7 @@ void Messages::show(const QString &uuid, const msgtext::Values &overrides)
         if (v && v->has_timer() && v->timer().has_configuration()) { timers->setConfiguration(tid, v->timer().configuration()); timers->resetAndStart(tid); }
         else if (!timers->isRunning(tid)) timers->start(tid);
     }
-    int gen = ++m_gen[id];
-    if (m->clear_type() == Message::CLEAR_TYPE_AFTER_TIME)
-        QTimer::singleShot(int(m->time_to_remove() * 1000), this, [this, id, gen] { if (m_gen.value(id) == gen) hide(id); });
+    armRemoval(*m);
     m_rendered.remove(id);
     refresh(true);
     emit activeChanged();

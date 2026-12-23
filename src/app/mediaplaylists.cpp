@@ -266,6 +266,29 @@ void MediaPlaylists::renamePlaylist(const QString &uuid, const QString &name)
     if (auto *pl = find(uuid); pl && !name.trimmed().isEmpty()) { pl->set_name(name.trimmed().toStdString()); save(); }
 }
 
+bool MediaPlaylists::movePlaylist(const QString &uuid, const QString &folder)
+{
+    auto *src = find(uuid);
+    auto *dst = folder.isEmpty() ? m_doc.mutable_root_node() : find(folder);
+    if (!src || !dst || src == m_doc.mutable_root_node() || find(folder, src) || (!folder.isEmpty() && dst->type() != Playlist::TYPE_GROUP)) return false;   // nor into itself
+    const Playlist moving = *src;
+    std::function<bool(Playlist *)> take = [&](Playlist *n) {
+        if (!n->has_playlists()) return false;
+        auto *arr = n->mutable_playlists()->mutable_playlists();
+        for (int i = 0; i < arr->size(); ++i) {
+            if (arr->Mutable(i) == src) { arr->DeleteSubrange(i, 1); return true; }
+            if (take(arr->Mutable(i))) return true;
+        }
+        return false;
+    };
+    if (!take(m_doc.mutable_root_node())) return false;
+    dst = folder.isEmpty() ? m_doc.mutable_root_node() : find(folder);   // it may have moved up a place
+    dst->set_expanded(true);
+    *dst->mutable_playlists()->add_playlists() = moving;
+    save();
+    return true;
+}
+
 void MediaPlaylists::deletePlaylist(const QString &uuid)
 {
     std::function<bool(Playlist *)> rm = [&](Playlist *n) {

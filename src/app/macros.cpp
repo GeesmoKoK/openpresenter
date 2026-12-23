@@ -127,7 +127,8 @@ QString Macros::duplicate(const QString &uuid)
     pro::newUuid(copy.mutable_uuid());
     copy.set_name(copy.name() + " " + tr("Copy").toStdString());
     *m_doc.add_macros() = copy;
-    changed();
+    if (mcollection(m_collection)) addToCollection(pro::uuid(copy.uuid()), m_collection);   // where it can be seen
+    else changed();
     return pro::uuid(copy.uuid());
 }
 

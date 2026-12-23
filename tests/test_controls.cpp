@@ -432,6 +432,46 @@ private slots:
         ms->show(m);
         QTRY_VERIFY_WITH_TIMEOUT(!ms->isActive(m), 1000);
 
+        // "Clear" changed while the message is on air
+        ms->setTimeToRemove(m, 0.3);
+        ms->show(m);
+        ms->setClearType(m, rv::data::Message::CLEAR_TYPE_MANUAL);
+        QTest::qWait(500);
+        QVERIFY(ms->isActive(m));
+        ms->setClearType(m, rv::data::Message::CLEAR_TYPE_AFTER_TIME);
+        QVERIFY(ms->isActive(m));
+        QTRY_VERIFY_WITH_TIMEOUT(!ms->isActive(m), 1000);
+
+        // a copy made in a collection is in it
+        auto *pr = Props::instance();
+        auto *mc = Macros::instance();
+        const QString pc = pr->addCollection("Sunday"), kc = mc->addCollection("Sunday"), mac = mc->add("Walk in");
+        pr->addToCollection(pr->allProps()[0].toMap()["uuid"].toString(), pc);
+        mc->addToCollection(mac, kc);
+        pr->setCurrentCollection(pc);
+        mc->setCurrentCollection(kc);
+        const auto before = std::pair(pr->list().size(), mc->list().size());
+        const QString p2 = pr->duplicate(pr->allProps()[0].toMap()["uuid"].toString()), k2 = mc->duplicate(mac);
+        QCOMPARE(pr->list().size(), before.first + 1);
+        QCOMPARE(mc->list().size(), before.second + 1);
+        pr->remove(p2); mc->remove(k2); mc->remove(mac);
+        pr->removeCollection(pc); mc->removeCollection(kc);
+        pr->setCurrentCollection({}); mc->setCurrentCollection({});
+
+        // media playlists into a folder and out; never a folder into itself
+        auto *bin = MediaPlaylists::instance();
+        const QString outer = bin->createPlaylist("Christmas", "folder"), inner = bin->createPlaylist("Inner", "folder", outer), loops = bin->createPlaylist("Loops");
+        auto depth = [&](const QString &u) { for (const auto &x : bin->playlists()) if (x.toMap()["uuid"].toString() == u) return x.toMap()["depth"].toInt(); return -1; };
+        const int top = depth(outer);
+        QVERIFY(bin->movePlaylist(loops, inner));
+        QCOMPARE(depth(loops), top + 2);
+        QVERIFY(!bin->movePlaylist(outer, inner) && !bin->movePlaylist(outer, outer) && !bin->movePlaylist(inner, loops));
+        QCOMPARE(depth(inner), top + 1);
+        QVERIFY(bin->movePlaylist(loops, {}));
+        QCOMPARE(depth(loops), top);
+        bin->deletePlaylist(outer);
+        bin->deletePlaylist(loops);
+
         // a prop taken off and shown again has all its time
         const QString prop = Props::instance()->allProps()[0].toMap()["uuid"].toString();
         Props::instance()->show(prop, 0.6);
