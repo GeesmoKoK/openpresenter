@@ -11,7 +11,7 @@ ScreensToolWindow {
     id: win
     title: qsTr("Settings")
     width: 860; height: 600
-    minimumWidth: 720; minimumHeight: 480
+    minimumWidth: 860; minimumHeight: 480
     color: Theme.window
     property int tab: 0
     property int prefsRev: 0   // values set elsewhere (tests, the API, Reset) show at once

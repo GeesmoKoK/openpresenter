@@ -46,7 +46,11 @@ Item {
         Text { text: qsTr("Stage Message"); color: Theme.textDim; font.pixelSize: Theme.small }
         RowLayout {
             TextField { id: msg; objectName: "stageMessage"; Layout.fillWidth: true; implicitHeight: 26; placeholderText: qsTr("Message to stage screens"); onAccepted: App.stageMessage = text }
-            Button { implicitHeight: 26; text: App.stageMessage.length ? qsTr("Hide") : qsTr("Show"); highlighted: App.stageMessage.length > 0; onClicked: App.stageMessage = App.stageMessage.length ? "" : msg.text }
+            Button {   // another text typed while one is showing: it takes its place
+                readonly property bool hides: App.stageMessage.length > 0 && (msg.text === App.stageMessage || !msg.text.length)
+                objectName: "stageMessageButton"
+                implicitHeight: 26; text: hides ? qsTr("Hide") : qsTr("Show"); highlighted: App.stageMessage.length > 0; onClicked: App.stageMessage = hides ? "" : msg.text
+            }
         }
     }
 }

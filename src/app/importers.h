@@ -17,6 +17,10 @@ using ColorFor = std::function<QColor(const QString &groupName)>;
 bool fromPro6(const QByteArray &xml, const QString &name, rv::data::Presentation &out);
 // "[Chorus]" lines start a group, blank lines split slides.
 rv::data::Presentation fromText(const QString &name, const QString &text, const ColorFor &colorFor = {});
+// A text file with a song. Without "[...]" lines, a line that is only "Verse 1", "Chorus:" or one of `groups` starts a group.
+// A group that comes again with the same words, or without any, is there once: the song gets an arrangement with its order.
+rv::data::Presentation fromSongText(const QString &name, const QString &text, const QStringList &groups, const ColorFor &colorFor = {});
+QString decodeText(const QByteArray &data);   // UTF-8, UTF-16 with its mark, else Windows-1252
 bool fromPptx(const QByteArray &zipData, const QString &name, rv::data::Presentation &out, const QString &mediaDir = {});   // pictures are written to mediaDir (none if empty)
 
 QString reflowText(const rv::data::Presentation &p);

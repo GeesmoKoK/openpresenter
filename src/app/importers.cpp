@@ -411,6 +411,73 @@ Presentation fromText(const QString &name, const QString &text, const ColorFor &
     return p;
 }
 
+QString decodeText(const QByteArray &data)
+{
+    if (const auto marked = QStringConverter::encodingForData(data)) return QStringDecoder(*marked)(data);
+    QStringDecoder utf8(QStringDecoder::Utf8);
+    const QString text = utf8(data);
+    if (!utf8.hasError()) return text;
+    static const char16_t cp1252[] = u"\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F"
+                                     u"\u0090\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u009D\u017E\u0178";
+    QString out = QString::fromLatin1(data);
+    for (QChar &c : out) if (c.unicode() >= 0x80 && c.unicode() < 0xA0) c = QChar(cp1252[c.unicode() - 0x80]);
+    return out;
+}
+
+Presentation fromSongText(const QString &name, const QString &text, const QStringList &groups, const ColorFor &colorFor)
+{
+    static const QRegularExpression marked(R"(^\s*\[.*\]\s*$)", QRegularExpression::MultilineOption);
+    static const QRegularExpression section(R"(^(verse|chorus|pre-?\s?chorus|bridge|tag|intro|outro|ending|interlude|vamp|refrain|estrofa|verso|coro|pre-?\s?coro|estribillo|puente)(\s*\d+)?\s*:?$)",
+                                            QRegularExpression::CaseInsensitiveOption);
+    QStringList lines = QString(text).replace("\r\n", "\n").replace('\r', '\n').split('\n');
+    if (!text.contains(marked))
+        for (QString &l : lines) {
+            QString t = l.trimmed();
+            if (!section.match(t).hasMatch() && !groups.contains(t, Qt::CaseInsensitive)) continue;
+            if (t.endsWith(':')) t.chop(1);
+            l = "[" + t.trimmed() + "]";
+        }
+
+    struct Section { QString name; QStringList slides; };
+    QList<Section> all;
+    for (const Block &b : parseBlocks(lines.join('\n'))) {
+        if (all.isEmpty() || b.header) all << Section{b.group, {}};
+        all.last().slides << (b.text.isEmpty() ? kEmptySlide : b.text);
+    }
+    const bool loose = !all.isEmpty() && all.first().name.isEmpty();   // an arrangement has no place for slides without a group
+    QHash<QString, QStringList> known;
+    QStringList order, parts;
+    bool again = false;
+    for (Section &s : all) {
+        const QString base = s.name;
+        for (int i = 2; !base.isEmpty() && known.contains(s.name.toLower()); ++i) {
+            if (s.slides == QStringList{kEmptySlide}) s.slides = known[s.name.toLower()];
+            if (!loose && known[s.name.toLower()] == s.slides) break;
+            s.name = QString("%1 %2").arg(base).arg(i);
+        }
+        order << s.name.toLower();
+        if (!s.name.isEmpty() && known.contains(s.name.toLower())) { again = true; continue; }
+        known.insert(s.name.toLower(), s.slides);
+        if (!s.name.isEmpty()) parts << "[" + s.name + "]";
+        parts << s.slides.join("\n\n") << QString();
+    }
+    static const QRegularExpression number("\\s*\\d+$");
+    Presentation p = fromText(name, parts.join('\n'), [&](const QString &g) {   // "Verse 7" looks like "Verse 1"
+        QColor c = colorFor ? colorFor(g) : QColor();
+        const QString plain = QString(g).remove(number);
+        for (const QString &like : {plain, plain + " 1"}) if (colorFor && !c.isValid()) c = colorFor(like);
+        return c;
+    });
+    if (!again) return p;
+    auto *a = p.add_arrangements();
+    pro::newUuid(a->mutable_uuid());
+    a->set_name(LibraryOps::tr("Song Order").toStdString());
+    for (const QString &n : std::as_const(order))
+        for (const auto &g : p.cue_groups()) if (QString::fromStdString(g.group().name()).toLower() == n) { *a->add_group_identifiers() = g.group().uuid(); break; }
+    *p.mutable_selected_arrangement() = a->uuid();
+    return p;
+}
+
 // ---------------------------------------------------------------- PowerPoint
 
 // Text boxes, shapes and pictures at their places and in their order, with first-run font size, colour and alignment,
@@ -1441,7 +1508,11 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
         QString path;
         if (ext == "pro") { if (pro::loadPresentation(f, p) && fi.absolutePath() != QFileInfo(app()->libraryDir()).absoluteFilePath()) makeRoom(base); path = app()->importFile(f); }
         else if (ext == "pro6" || ext == "pro5" || ext == "pro4") { if (imp::fromPro6(data, base, p)) path = finishImport(p, base); }
-        else if (ext == "txt" || ext == "text" || ext == "lyrics") { p = imp::fromText(base, QString::fromUtf8(data), prefColor); path = finishImport(p, base); }
+        else if (ext == "txt" || ext == "text" || ext == "lyrics") { 
+            QStringList groups;
+            for (const QVariant &g : Prefs::instance()->groups()) groups << g.toMap()["name"].toString();
+            p = imp::fromSongText(base, imp::decodeText(data), groups, prefColor);
+            path = finishImport(p, base); }
         else if (ext == "pptx") { if (imp::fromPptx(data, base, p, QDir(mediaRoot).filePath(base))) path = finishImport(p, base); }
         else if (ext == "probundle") {
             QString name;

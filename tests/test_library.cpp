@@ -239,6 +239,46 @@ private slots:
         QCOMPARE(plain.cue_groups_size(), 0);
     }
 
+    void songTextFiles()
+    {
+        const QStringList mine{"Verse 1", "Chorus", "Blessing"};
+        auto names = [](const rv::data::Presentation &p) { QStringList n; for (const auto &g : p.cue_groups()) n << QString::fromStdString(g.group().name()); return n; };
+        // names of groups on lines of their own; a longer line is text
+        auto p = imp::fromSongText("Song", "Verse 1\r\nAmazing grace\r\nhow sweet\r\n\r\nChorus:\r\nChorus of angels\r\n\r\nverse 2\r\nTwas grace\r\n\r\nBlessing\r\nAmen", mine);
+        QCOMPARE(names(p), QStringList({"Verse 1", "Chorus", "verse 2", "Blessing"}));
+        QCOMPARE(p.cues_size(), 4);
+        QCOMPARE(firstText(p.cues(0)), QString("Amazing grace\nhow sweet"));
+        QCOMPARE(firstText(p.cues(1)), QString("Chorus of angels"));
+        QCOMPARE(p.arrangements_size(), 0);
+        // a file with [ ] says itself what a group is
+        p = imp::fromSongText("Song", "[A]\nChorus\n\nx", mine);
+        QCOMPARE(names(p), QStringList("A"));
+        QCOMPARE(firstText(p.cues(0)), QString("Chorus"));
+        // the chorus again, with its words and without; other words are another group
+        p = imp::fromSongText("Song", "Verse 1\na\n\nChorus\nc\n\nd\n\nVerse 2\nb\n\nChorus\nc\n\nd\n\nBridge\ne\n\nChorus\n\nChorus\nlast", mine);
+        QCOMPARE(names(p), QStringList({"Verse 1", "Chorus", "Verse 2", "Bridge", "Chorus 2"}));
+        QCOMPARE(p.cues_size(), 6);
+        QCOMPARE(p.arrangements_size(), 1);
+        QStringList shown;
+        for (const auto &r : pro::slidesInOrder(p)) shown << firstText(p.cues(r.cueIndex));
+        QCOMPARE(shown, QStringList({"a", "c", "d", "b", "c", "d", "e", "c", "d", "last"}));
+        // words before the first group: nothing is left out
+        p = imp::fromSongText("Song", "title\n\nChorus\nc\n\nVerse 1\na\n\nChorus\nc", mine);
+        QCOMPARE(p.cues_size(), 4);
+        QCOMPARE(p.arrangements_size(), 0);
+        QCOMPARE(imp::fromSongText("Song", "", mine).cues_size(), 0);
+
+        const QString words = QString::fromUtf8("Se\u00f1or, salv\u00f3 \u2014 \u201cs\u00ed\u201d \u20ac");
+        QCOMPARE(imp::decodeText(words.toUtf8()), words);
+        QCOMPARE(imp::decodeText("\xEF\xBB\xBF" + words.toUtf8()), words);
+        QCOMPARE(imp::decodeText("Se\xF1or, salv\xF3 \x97 \x93s\xED\x94 \x80"), words);
+        for (const auto e : {QStringConverter::Utf16LE, QStringConverter::Utf16BE}) {
+            QStringEncoder to(e, QStringConverter::Flag::WriteBom);
+            const QByteArray bytes = to(words);
+            QCOMPARE(imp::decodeText(bytes), words);
+        }
+    }
+
     void pptxTextImport()
     {
         auto slide = [](const QString &a, const QString &b) {

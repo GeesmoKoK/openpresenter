@@ -227,7 +227,7 @@ static bool loadUsfm(const QByteArray &data, Translation &t)
     static const QSet<QString> note = {"f", "fe", "x", "rq", "fig", "ef", "ex"};
     static const QRegularExpression token("\\\\(\\+?[a-z]+)(\\d*)(\\*|[ \\t]?)|[^\\\\]+");
     static const QRegularExpression number("^\\s*(\\d+)[^\\s]*\\s*");
-    const QString text = QString::fromUtf8(data);
+    const QString text = imp::decodeText(data);
     int b = -1, c = 0, v = 0;
     bool scripture = false, red = false;
     QString buf, inNote;
