@@ -20,6 +20,7 @@ Rectangle {
     property int objectTab: 0
     property int slideTab: 0
     signal openMediaFile()
+    signal typed()                   // a number or a font was entered with Return, or left with Escape
     readonly property var linkKinds: StageLayouts.objectKinds.filter(k => ["currentSlide", "nextSlide", "groupColor", "captureColor", "arrangement", "screen", "text", "shape"].indexOf(k.kind) < 0)
     readonly property var conditionTypes: [
         { type: 10, name: qsTr("Object has text") }, { type: 11, name: qsTr("Object has no text") },
@@ -105,6 +106,8 @@ Rectangle {
             }
             // passing through the field changes nothing: several objects may have different values
             onEditingFinished: { const v = parseFloat(text); if (!isNaN(v) && text !== shown) commit(v); else text = Qt.binding(() => tf.shown) }
+            onAccepted: insp.typed()
+            Keys.onEscapePressed: { text = Qt.binding(() => tf.shown); insp.typed() }
             Keys.onUpPressed: commit(value + num.step)
             Keys.onDownPressed: commit(value - num.step)
             WheelHandler { enabled: tf.activeFocus; onWheel: (w) => tf.commit(tf.value + (w.angleDelta.y > 0 ? num.step : -num.step)) }
@@ -321,7 +324,7 @@ Rectangle {
                                 onFamilyChanged: Qt.callLater(showFamily)
                                 Component.onCompleted: Qt.callLater(showFamily)
                                 onActivated: (i) => { insp.ed.setProp("font.family", model[i]); currentIndex = Qt.binding(() => fam.bound) }
-                                onAccepted: insp.ed.setProp("font.family", editText)
+                                onAccepted: { insp.ed.setProp("font.family", editText); insp.typed() }
                             }
                         }
                         Num { ed: insp.ed; label: qsTr("Size"); key: "font.size"; from: 1; to: 2000; decimals: 1 }

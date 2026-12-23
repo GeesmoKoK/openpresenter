@@ -391,8 +391,15 @@ void applyReflow(Presentation &p, const QString &text, const ColorFor &colorFor)
         pro::setColor(g->mutable_group()->mutable_color(), c.isValid() ? c : kPalette[(p.cue_groups_size() - 1) % 7]);
         return g;
     };
+    // slides without a group are shown after all the groups: between groups they get a nameless one, to stay where they are
+    const bool grouped = std::any_of(blocks.begin(), blocks.end(), [](const Block &b) { return !b.group.isEmpty(); });
+    int nameless = -1;
     for (int i = 0; i < blocks.size(); ++i)
-        if (!blocks[i].group.isEmpty()) groupNamed(blocks[i].group)->add_cue_identifiers()->set_string(cueIds[i].toStdString());
+        if (blocks[i].group.isEmpty()) {
+            if (!grouped) continue;
+            if (!i || !blocks[i - 1].group.isEmpty()) { pro::newUuid(p.add_cue_groups()->mutable_group()->mutable_uuid()); nameless = p.cue_groups_size() - 1; }
+            p.mutable_cue_groups(nameless)->add_cue_identifiers()->set_string(cueIds[i].toStdString());
+        } else groupNamed(blocks[i].group)->add_cue_identifiers()->set_string(cueIds[i].toStdString());
     QSet<QString> dropped;
     for (int i = p.cue_groups_size() - 1; i >= 0; --i)
         if (p.cue_groups(i).cue_identifiers_size() == 0) { dropped << pro::uuid(p.cue_groups(i).group().uuid()); p.mutable_cue_groups()->DeleteSubrange(i, 1); }
@@ -494,7 +501,7 @@ Presentation fromSongText(const QString &name, const QString &text, const QStrin
         order << s.name.toLower();
         if (!s.name.isEmpty() && known.contains(s.name.toLower())) { again = true; continue; }
         known.insert(s.name.toLower(), s.slides);
-        if (!s.name.isEmpty()) parts << "[" + s.name + "]";
+        if (!s.name.isEmpty() || !parts.isEmpty()) parts << "[" + s.name + "]";   // [] ends a group
         parts << s.slides.join("\n\n") << QString();
     }
     static const QRegularExpression number("\\s*\\d+$");

@@ -31,7 +31,7 @@ static const Book kBooks[BookCount] = {
     {"1Chr", "1 Chronicles", "1 Crónicas", "1ch 1cr 1cro"}, {"2Chr", "2 Chronicles", "2 Crónicas", "2ch 2cr 2cro"}, {"Ezra", "Ezra", "Esdras", "esd"},
     {"Neh", "Nehemiah", "Nehemías", "ne"}, {"Esth", "Esther", "Ester", "est"}, {"Job", "Job", "Job", "jb job"},
     {"Ps", "Psalms", "Salmos", "ps psa psalm pss sal sl salmo"}, {"Prov", "Proverbs", "Proverbios", "pr prv pro"},
-    {"Eccl", "Ecclesiastes", "Eclesiastés", "ec ecc qoh"}, {"Song", "Song of Solomon", "Cantares", "sos song cant cnt ct"},
+    {"Eccl", "Ecclesiastes", "Eclesiastés", "ec ecc qoh"}, {"Song", "Song of Solomon", "Cantares", "sos song cant cnt ct songofsongs cantardeloscantares cantardecantares"},
     {"Isa", "Isaiah", "Isaías", "is"}, {"Jer", "Jeremiah", "Jeremías", "je jr"}, {"Lam", "Lamentations", "Lamentaciones", "la lm"},
     {"Ezek", "Ezekiel", "Ezequiel", "eze ez"}, {"Dan", "Daniel", "Daniel", "dn"}, {"Hos", "Hosea", "Oseas", "ho os"},
     {"Joel", "Joel", "Joel", "jl"}, {"Amos", "Amos", "Amós", "am"}, {"Obad", "Obadiah", "Abdías", "ob abd"},
@@ -39,7 +39,7 @@ static const Book kBooks[BookCount] = {
     {"Hab", "Habakkuk", "Habacuc", "hab hb"}, {"Zeph", "Zephaniah", "Sofonías", "zep sof"}, {"Hag", "Haggai", "Hageo", "hg ag"},
     {"Zech", "Zechariah", "Zacarías", "zec zac zc"}, {"Mal", "Malachi", "Malaquías", "ml"}, {"Matt", "Matthew", "Mateo", "mt mat"},
     {"Mark", "Mark", "Marcos", "mk mr mc mrk"}, {"Luke", "Luke", "Lucas", "lk lc luk"}, {"John", "John", "Juan", "jn jhn"},
-    {"Acts", "Acts", "Hechos", "ac hch hech"}, {"Rom", "Romans", "Romanos", "ro rm"}, {"1Cor", "1 Corinthians", "1 Corintios", "1co"},
+    {"Acts", "Acts", "Hechos", "ac hch hech actsoftheapostles hechosdelosapostoles"}, {"Rom", "Romans", "Romanos", "ro rm"}, {"1Cor", "1 Corinthians", "1 Corintios", "1co"},
     {"2Cor", "2 Corinthians", "2 Corintios", "2co"}, {"Gal", "Galatians", "Gálatas", "ga"}, {"Eph", "Ephesians", "Efesios", "ep"},
     {"Phil", "Philippians", "Filipenses", "php flp fil"}, {"Col", "Colossians", "Colosenses", "col"},
     {"1Thess", "1 Thessalonians", "1 Tesalonicenses", "1th 1ts 1tes"}, {"2Thess", "2 Thessalonians", "2 Tesalonicenses", "2th 2ts 2tes"},
@@ -63,7 +63,11 @@ static QString norm(QString s)
 
 int bookIndex(const QString &name)
 {
-    const QString n = norm(name);
+    // "1a", "1ª", "1st", "I" for 1; "San Juan", "S. Juan"
+    static const QRegularExpression ordinal(R"(^\s*(?:([1-3])\s*(?:[ªº°.]|(?:a|o|ra|da|st|nd|rd)\.?(?=\s))|(I{1,3})(?=\s))\s*)"), saint(R"(^(\s*[1-3]?\s*)(?:san\s|s\.(?=\s*\p{L}))\s*)", QRegularExpression::CaseInsensitiveOption);
+    QString plain = name;
+    if (const auto m = ordinal.match(plain); m.hasMatch()) plain.replace(0, m.capturedLength(), m.captured(1).isEmpty() ? QString::number(m.capturedLength(2)) : m.captured(1));
+    const QString n = norm(plain.replace(saint, "\\1"));
     if (n.isEmpty()) return -1;
     for (int i = 0; i < BookCount; ++i) {
         if (n == norm(kBooks[i].osis) || n == norm(QString::fromUtf8(kBooks[i].en)) || n == norm(QString::fromUtf8(kBooks[i].es))) return i;
@@ -99,6 +103,12 @@ Ref parse(const QString &text)
         else if (!g.captured(3).isEmpty() && r.verse) { r.endChapter = r.chapter; r.endVerse = g.captured(3).toInt(); }
         else if (!g.captured(3).isEmpty()) r.endChapter = g.captured(3).toInt();
         else { r.endChapter = r.chapter; r.endVerse = r.verse; }
+        // "Jude 5", "Jude 3-4": verses of the only chapter ("Jude 1" is the chapter)
+        static const QStringList single{"Obad", "Phlm", "2John", "3John", "Jude"};
+        if (single.contains(kBooks[r.book].osis) && !r.verse && !r.endVerse && (r.chapter > 1 || r.endChapter > 1)) {
+            r.verse = r.chapter; r.endVerse = r.endChapter;
+            r.chapter = r.endChapter = 1;
+        }
     } else r.book = -1;
     if (r.valid() && (r.endChapter < r.chapter || (r.endChapter == r.chapter && r.endVerse && r.endVerse < r.verse))) r.book = -1;
     if (r.verse && !r.endVerse) r.endVerse = 0;

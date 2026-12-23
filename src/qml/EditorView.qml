@@ -430,6 +430,7 @@ Rectangle {
         EditorInspector {
             id: inspector
             Layout.preferredWidth: 300; Layout.fillHeight: true
+            onTyped: canvas.resumeText()     // a number for the text being edited: go on typing in the text
             onOpenMediaFile: { mediaDialog.replace = true; mediaDialog.open() }
         }
     }

@@ -372,8 +372,22 @@ private slots:
         QTest::mouseDClick(win, Qt::LeftButton, {}, canvas->mapToScene(QPointF(canvas->width() / 2, canvas->height() / 2)).toPoint());
         QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
         key(Qt::Key_A, Qt::ControlModifier);
-        for (char c : QByteArray("Edited by the test")) QTest::keyClick(win, c);
+        for (char c : QByteArray("Edited by the tesX")) QTest::keyClick(win, c);
+        // a size for the selected letter: Return, or Escape without a change, goes back to the text
+        key(Qt::Key_Left, Qt::ShiftModifier);
+        QTRY_VERIFY(item("num-font.size") && item("num-font.size")->isVisible());
+        for (const int leave : {Qt::Key_Escape, Qt::Key_Return}) {
+            click(item("num-font.size"));
+            QTRY_VERIFY(item("num-font.size")->hasActiveFocus());
+            key(Qt::Key_A, Qt::ControlModifier);
+            for (char c : QByteArray("44")) QTest::keyClick(win, c);
+            key(Qt::Key(leave));
+            QTRY_VERIFY(item("canvasTextEdit")->hasActiveFocus());
+            QCOMPARE(js("EditorOps.props['font.size']").toDouble() == 44, leave == Qt::Key_Return);
+        }
+        QTest::keyClick(win, 't');
         QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!item("canvasTextEdit"));
         QTest::qWait(50);
         key(Qt::Key_S, Qt::ControlModifier);
         QTRY_COMPARE(win->property("mode").toString(), QString("show"));
@@ -1883,6 +1897,12 @@ private slots:
         auto verse = [&]() -> QQuickItem * { auto *g = item("bibleGrid"); QQuickItem *t = nullptr; if (g) QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, 0)); return t; };
         type("Psalm 23:1");
         QTRY_COMPARE(js("Bibles.reference").toString(), QString("Psalms 23:1"));
+        QVERIFY(!item("bibleMissing")->isVisible());
+        type("Psalm 23:999");                                  // says that the slides are the old ones
+        QTRY_VERIFY(item("bibleMissing")->isVisible());
+        QVERIFY(item("bibleMissing")->property("text").toString().contains("Psalms 23:1."));
+        type("Psalm 23:1");
+        QTRY_VERIFY(!item("bibleMissing")->isVisible());
         QTRY_VERIFY(verse());
         QTest::qWait(50);
         click(verse());

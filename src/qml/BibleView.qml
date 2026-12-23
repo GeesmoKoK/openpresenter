@@ -13,13 +13,16 @@ Rectangle {
     readonly property string mainAbbreviation: (Bibles.translations[Bibles.current] || {}).abbreviation || ""
     function toggleSecondary(a) { const l = (opts.secondary || []).slice(); const i = l.indexOf(a); if (i >= 0) l.splice(i, 1); else l.push(a); setOpt("secondary", l) }
     property var results: []
+    property string missing          // what was typed and is neither a passage nor in the text
+    Connections { target: Bibles; function onPreviewChanged() { root.missing = "" } }
+    function find(words) { results = Bibles.search(words); missing = results.length || !words.trim() ? "" : words }
     readonly property int liveVerse: App.livePath !== "" && App.livePath === Bibles.previewPath ? App.liveRow : -1
     onLiveVerseChanged: if (liveVerse >= 0) grid.positionViewAtIndex(liveVerse, GridView.Contain)
 
     function go(text) {
         if (!text) return
-        if (Bibles.show(text, opts)) { passage.text = Bibles.reference; results = [] }
-        else results = Bibles.search(text)   // not a reference: keyword search
+        if (Bibles.show(text, opts)) { passage.text = Bibles.reference; results = []; missing = "" }
+        else find(text)   // not a reference: keyword search
     }
     function setOpt(k, v) { const o = Object.assign({}, opts); o[k] = v; opts = o; if (Bibles.reference) Bibles.show(Bibles.reference, opts) }
 
@@ -101,9 +104,17 @@ Rectangle {
                         Layout.preferredWidth: 200
                         placeholderText: qsTr("Search words")
                         color: Theme.text; background: Rectangle { color: Theme.field }
-                        onAccepted: root.results = Bibles.search(text)
+                        onAccepted: root.find(text)
                     }
                 }
+            }
+            Text {
+                objectName: "bibleMissing"
+                visible: root.missing !== ""
+                Layout.fillWidth: true; Layout.margins: 10; Layout.bottomMargin: 0
+                textFormat: Text.PlainText; elide: Text.ElideRight
+                text: Bibles.reference ? qsTr("“%1” was not found. These slides are still %2.").arg(root.missing).arg(Bibles.reference) : qsTr("“%1” was not found.").arg(root.missing)
+                color: Theme.live; font.pixelSize: Theme.body
             }
             // keyword results or generated slides
             ListView {

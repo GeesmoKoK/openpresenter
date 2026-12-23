@@ -24,6 +24,8 @@ Rectangle {
         EditorOps.selection = [i]
         editing = i
     }
+    property Item textItem: null     // the text being edited
+    function resumeText() { if (editing >= 0 && textItem) textItem.forceActiveFocus() }
     function stopEditing() { if (editing >= 0) { EditorOps.endText(true); editing = -1 } }
     // EditorOps.elements entries are live references to the C++ map: gestures need a frozen copy
     function frozen(i) { const e = EditorOps.elements[i]; return { x: e.x, y: e.y, w: e.w, h: e.h, rotation: e.rotation, locked: e.locked, aspectLock: e.aspectLock } }
@@ -389,6 +391,7 @@ Rectangle {
                                     EditorOps.beginText(textDocument, box.index)
                                     selectAll()
                                     forceActiveFocus()
+                                    canvas.textItem = te
                                 }
                                 onSelectionStartChanged: EditorOps.setTextSelection(selectionStart, selectionEnd)
                                 onSelectionEndChanged: EditorOps.setTextSelection(selectionStart, selectionEnd)

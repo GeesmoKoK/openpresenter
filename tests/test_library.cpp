@@ -269,6 +269,11 @@ private slots:
         p = imp::fromSongText("Song", "title\n\nChorus\nc\n\nVerse 1\na\n\nChorus\nc", mine);
         QCOMPARE(p.cues_size(), 4);
         QCOMPARE(p.arrangements_size(), 0);
+        auto order = [](const rv::data::Presentation &p) { QStringList l; for (const auto &r : pro::slidesInOrder(p)) l << r.groupName + ":" + firstText(p.cues(r.cueIndex)); return l; };
+        QCOMPARE(order(p), QStringList({":title", "Chorus:c", "Verse 1:a", "Chorus 2:c"}));   // and stay where they are
+        p = imp::fromSongText("Song", "[A]\na\n\n[]\nloose\n\nmore\n\n[B]\nb\n\n[]\nend", mine);
+        QCOMPARE(order(p), QStringList({"A:a", ":loose", ":more", "B:b", ":end"}));
+        QCOMPARE(order(imp::fromSongText("Song", imp::reflowText(p), mine)), order(p));     // out as text and in again
         QCOMPARE(imp::fromSongText("Song", "", mine).cues_size(), 0);
 
         // SongSelect: the title and the credits are not lyrics
@@ -1045,6 +1050,10 @@ private slots:
         QCOMPARE(bible::format(bible::parse("Apocalipsis 21:4"), true), QString("Apocalipsis 21:4"));
         QCOMPARE(bible::format(bible::parse("Génesis 1:1")), QString("Genesis 1:1"));
         QCOMPARE(bible::format(bible::parse("rev 22")), QString("Revelation 22"));
+        for (const auto &[typed, want] : {std::pair{"Jude 5", "Jude 1:5"}, {"Jude 3-4", "Jude 1:3-4"}, {"Jude 1-4", "Jude 1:1-4"}, {"Jude 1:5", "Jude 1:5"}, {"Jude 1", "Jude 1"}, {"3 Jn 4", "3 John 1:4"},
+                 {"Hechos de los Apóstoles 2", "Acts 2"}, {"Cantar de los Cantares 2", "Song of Solomon 2"}, {"San Juan 3:16", "John 3:16"}, {"S. Juan 3:16", "John 3:16"}, {"1a Corintios 13", "1 Corinthians 13"},
+                 {"2ª Corintios 5:17", "2 Corinthians 5:17"}, {"I Corintios 13", "1 Corinthians 13"}, {"III Juan 4", "3 John 1:4"}, {"1 S. 3:4", "1 Samuel 3:4"}, {"Is 53", "Isaiah 53"}, {"Santiago 1:5", "James 1:5"}})
+            QCOMPARE(bible::format(bible::parse(QString::fromUtf8(typed))), QString(want));
         QVERIFY(!bible::parse("Nothing 3:16").valid());
         QVERIFY(!bible::parse("John 3:18-16").valid());
     }
