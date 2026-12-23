@@ -39,3 +39,7 @@ Changes after 0.2.3, for the notes of the next version.
 - Reflow: one click in the text of any slide is enough to type there.
 - Editor: Bold and the other buttons leave the keyboard in the text; Shift keeps the drag of a selected object level.
 - Playlists: an item can be dragged onto the name of another playlist (a copy, with its arrangement); a song dropped on a placeholder takes its place.
+- Props: a prop with Auto Clear that is taken off and shown again stays for its whole time.
+- Editor: objects can be put in another order by dragging them in the list; after naming one, the arrow keys move it again.
+- Phone page: the slide buttons show the first line of the lyrics.
+- Playlist templates can be deleted; a playlist made from one gets a number when its name is taken.

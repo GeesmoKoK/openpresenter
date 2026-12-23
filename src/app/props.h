@@ -82,6 +82,7 @@ private:
     void pullEdits();
     rv::data::PropDocument m_doc;
     QString m_collection;
-    QHash<QString, int> m_active;   // uuid -> auto clear generation
+    QHash<QString, int> m_active;   // uuid -> which showing it is: the timer of an earlier one does nothing
+    int m_showing = 0;
     bool m_adopting = false;
 };

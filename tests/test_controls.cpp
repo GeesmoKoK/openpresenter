@@ -432,6 +432,16 @@ private slots:
         ms->show(m);
         QTRY_VERIFY_WITH_TIMEOUT(!ms->isActive(m), 1000);
 
+        // a prop taken off and shown again has all its time
+        const QString prop = Props::instance()->allProps()[0].toMap()["uuid"].toString();
+        Props::instance()->show(prop, 0.6);
+        QTest::qWait(400);
+        Props::instance()->hide(prop);
+        Props::instance()->show(prop, 0.6);
+        QTest::qWait(350);
+        QVERIFY(Props::instance()->isActive(prop));
+        QTRY_VERIFY_WITH_TIMEOUT(!Props::instance()->isActive(prop), 1000);
+
         auto *cg = ClearGroups::instance();
         const QString g = cg->add("Props only");
         for (const QString &k : ClearGroups::elementKeys()) if (k != "props") cg->setElement(g, k, false);

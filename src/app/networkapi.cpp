@@ -37,7 +37,7 @@ using Reply = NetworkApi::Reply;
 static const char kPage[] = R"HTML(<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenPresenter</title><style>
 body{background:#1c1c1e;color:#eee;font:16px system-ui,sans-serif;margin:0 auto;max-width:900px;padding:12px}
 button{background:#3a3a3c;color:#eee;border:0;border-radius:8px;padding:12px 16px;margin:4px;font:inherit}button:active{background:#3d8ef7}
-.on{background:#3d8ef7}#clear button{background:#8c2f33}.big button{font-size:1.4em;width:46%}h2{font-size:.8em;color:#999;margin:18px 4px 4px;text-transform:uppercase}
+.on{background:#3d8ef7}#clear button{background:#8c2f33}#slides button{width:calc(50% - 8px);text-align:left;vertical-align:top}small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.3em}.big button{font-size:1.4em;width:46%}h2{font-size:.8em;color:#999;margin:18px 4px 4px;text-transform:uppercase}
 .slide{white-space:pre-wrap;background:#000;border-radius:8px;padding:14px;margin:4px;min-height:2.6em;text-align:center}#next{opacity:.6}#err{color:#ff8080}
 </style></head><body><div id="err" role="alert"></div><div class="slide" id="now"></div><div class="slide" id="next"></div>
 <div class="big"><button data-u="trigger/previous">Previous</button><button data-u="trigger/next">Next</button></div>
@@ -54,7 +54,7 @@ async function load(){try{
 const s=await api('status/slide');$('now').textContent=s.current.text;$('next').textContent=s.next.text;
 const a=await api('presentation/focused'),i=await api('presentation/slide_index');let n=0;
 const live=i.presentation_index&&a.presentation&&i.presentation_index.presentation_id.uuid==a.presentation.id.uuid?i.presentation_index.index:-1;
-fill('slides',a.presentation?a.presentation.groups.flatMap(g=>g.slides.map(x=>({t:(n+1)+' '+(x.label||g.name),u:'presentation/'+a.presentation.id.uuid+'/'+n+'/trigger',on:n++==live}))):[],(p,x)=>btn(p,x.t,x.u,x.on));
+fill('slides',a.presentation?a.presentation.groups.flatMap(g=>g.slides.map(x=>({t:(n+1)+' '+(x.label||g.name),w:x.text.trim().split('\n')[0],u:'presentation/'+a.presentation.id.uuid+'/'+n+'/trigger',on:n++==live}))):[],(p,x)=>{btn(p,x.t,x.u,x.on);const w=document.createElement('small');w.textContent=x.w;p.lastChild.append(w)});
 fill('macros',await api('macros'),(p,x)=>btn(p,x.id.name,'macro/'+x.id.uuid+'/trigger'));
 fill('props',await api('props'),(p,x)=>btn(p,x.id.name,'prop/'+x.id.uuid+(x.is_active?'/clear':'/trigger'),x.is_active));
 fill('messages',await api('messages'),(p,x)=>btn(p,x.id.name,'message/'+x.id.uuid+(x.is_active?'/clear':'/trigger'),x.is_active));
@@ -297,7 +297,9 @@ static QJsonObject presentationJson(const QString &path)
     const auto rows = pro::slidesInOrder(*doc, AppController::instance()->arrangementOf(path));
     QJsonArray groups, slides;
     for (int i = 0; i < rows.size(); ++i) {
-        slides << QJsonObject{{"enabled", doc->cues(rows[i].cueIndex).isenabled()}, {"label", rows[i].label}};
+        const auto &cue = doc->cues(rows[i].cueIndex);
+        const auto *s = pro::slideOf(cue);
+        slides << QJsonObject{{"enabled", cue.isenabled()}, {"label", rows[i].label}, {"text", s ? pro::slideText(s->base_slide()) : QString()}};
         if (i + 1 < rows.size() && rows[i + 1].groupName == rows[i].groupName) continue;
         const QColor c = rows[i].groupColor;
         groups << QJsonObject{{"name", rows[i].groupName}, {"color", QJsonObject{{"red", c.redF()}, {"green", c.greenF()}, {"blue", c.blueF()}, {"alpha", c.alphaF()}}}, {"slides", slides}};

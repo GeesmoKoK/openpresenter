@@ -1897,12 +1897,21 @@ QStringList LibraryOps::playlistTemplates()
     return out;
 }
 
+bool LibraryOps::deletePlaylistTemplate(const QString &templateName)
+{
+    return playlistTemplates().contains(templateName) && pro::trash(QDir(templateDir()).filePath(templateName + ".plt"));
+}
+
 QString LibraryOps::newPlaylistFromTemplate(const QString &templateName)
 {
     QFile f(QDir(templateDir()).filePath(templateName + ".plt"));
     rv::data::Playlist pl;
     if (!f.open(QIODevice::ReadOnly) || !pl.ParseFromString(f.readAll().toStdString())) return {};
     imp::renew(pl);
+    QSet<QString> taken;
+    for (const QVariant &p : app()->playlists()) taken << p.toMap()["name"].toString();
+    const QString name = QString::fromStdString(pl.name());
+    for (int i = 2; taken.contains(QString::fromStdString(pl.name())); ++i) pl.set_name(QString("%1 %2").arg(name).arg(i).toStdString());
     *app()->playlistDocument().mutable_root_node()->mutable_playlists()->add_playlists() = pl;
     app()->commitPlaylists();
     return pro::uuid(pl.uuid());

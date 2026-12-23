@@ -435,6 +435,27 @@ private slots:
         QTRY_COMPARE(js("EditorOps.selection.length").toInt(), 0);
         QTest::mouseClick(win, Qt::LeftButton, Qt::ShiftModifier, at(1050, 500));
         QTRY_COMPARE(js("EditorOps.selection.length").toInt(), 1);
+
+        // the list of objects: a drag moves the object behind another, and the keys are for it again after a new name
+        QQuickItem *list = item("editorObjectList");
+        auto row = [&](int i) { QQuickItem *r = nullptr; QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, i)); return r; };
+        QTRY_VERIFY(row(1));
+        settled(list);
+        const QPoint from = row(0)->mapToScene(QPointF(40, row(0)->height() / 2)).toPoint(), to = from + QPoint(0, int(row(0)->height()));
+        QTest::mousePress(win, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 8; ++i) QTest::mouseMove(win, from + (to - from) * i / 8);
+        QTest::mouseRelease(win, Qt::LeftButton, {}, to);
+        QTRY_COMPARE(js("EditorOps.selection.join()").toString(), QString::number(n - 1));
+        QTRY_VERIFY(row(1));
+        QTest::mouseDClick(win, Qt::LeftButton, {}, to);
+        QTRY_VERIFY(item("objectName", row(1)) && item("objectName", row(1))->hasActiveFocus());
+        for (char c : QByteArray("Box")) QTest::keyClick(win, c);
+        key(Qt::Key_Return);
+        const QString b = QString("EditorOps.elements[%1]").arg(n - 1);
+        QTRY_COMPARE(js(b + ".name").toString(), QString("Box"));
+        const double was = js(b + ".x").toDouble();
+        key(Qt::Key_Right);
+        QTRY_COMPARE(js(b + ".x").toDouble(), was + 1);
         js("EditorOps.removeSelected()");
         QTRY_COMPARE(js("EditorOps.elements.length").toInt(), n);
         win->setProperty("mode", "show");
@@ -1138,6 +1159,7 @@ private slots:
         QCOMPARE(app->liveRow(), 1);
         const QByteArray page = ask("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: none\r\n\r\n");
         QVERIFY(page.startsWith("HTTP/1.1 200") && page.contains("'X-OpenPresenter-Request':'1'"));
+        QVERIFY(page.contains("x.text") && ask("GET /v1/presentation/focused HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").contains("Amazing grace"));   // the words are on its buttons
         QVERIFY(ask("GET /v1/trigger/previous HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nX-OpenPresenter-Request: 1\r\n\r\n").startsWith("HTTP/1.1 204"));
         QCOMPARE(app->liveRow(), 0);
         // with a password: a plain client may leave the header out, a browser may not (it may have the password cached)
@@ -4230,6 +4252,10 @@ private slots:
         app->setCurrentPlaylist(a);
         app->setPlaylistItemArrangement(1, "-");
         QVERIFY(js("LibraryOps.saveAsPlaylistTemplate('" + a + "')").toBool());
+        const QString copy = js("LibraryOps.newPlaylistFromTemplate('Rename A')").toString();   // the name is taken
+        QCOMPARE(js("App.playlists.find(p => p.uuid === '" + copy + "').name").toString(), QString("Rename A 2"));
+        app->deletePlaylist(copy);
+        app->setCurrentPlaylist(a);
         const QVariantMap was = app->itemsOf(a)[1].toMap();
 
         app->setSelectedItem(1);

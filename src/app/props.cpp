@@ -221,7 +221,7 @@ void Props::show(const QString &uuid, double autoClear)
         if (!member) continue;
         for (const auto &it : coll.items()) if (pro::uuid(it.prop_cue_uuid()) != id) m_active.remove(pro::uuid(it.prop_cue_uuid()));
     }
-    int gen = m_active.value(id) + 1;
+    const int gen = ++m_showing;
     m_active[id] = gen;
     auto *ps = propSlide(*m_doc.mutable_cues(i));
     auto hideAfter = [this, id, gen](double secs) { if (secs > 0) QTimer::singleShot(int(secs * 1000), this, [this, id, gen] { if (m_active.value(id) == gen) hide(id); }); };

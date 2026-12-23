@@ -257,6 +257,7 @@ Rectangle {
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                preventStealing: true   // a drag moves the row, not the list
                                 property real pressY
                                 onPressed: (m) => {
                                     canvas.forceActiveFocus()
@@ -270,7 +271,7 @@ Rectangle {
                                 }
                                 onReleased: (m) => {   // drag to reorder
                                     const rows = Math.round((m.y - pressY) / row.height)
-                                    if (rows !== 0) EditorOps.moveElement(row.el, Math.max(0, Math.min(EditorOps.elements.length - 1, row.el - rows)))
+                                    if (rows !== 0 && m.button === Qt.LeftButton) EditorOps.moveElement(row.el, Math.max(0, Math.min(EditorOps.elements.length - 1, row.el - rows)))
                                 }
                                 onDoubleClicked: objList.renaming = row.el
                             }
@@ -283,13 +284,15 @@ Rectangle {
                             }
                             TextField {
                                 id: rename
+                                objectName: "objectName"
                                 visible: objList.renaming === row.el
                                 onVisibleChanged: if (visible) { text = row.e.name || ""; forceActiveFocus(); selectAll() }
                                 x: 22; width: parent.width - 76; height: parent.height
                                 text: row.e.name || ""; font.pixelSize: Theme.small; color: Theme.text
                                 background: Rectangle { color: Theme.control }
                                 onEditingFinished: { if (!visible) return; objList.renaming = -1; if (text !== row.e.name) EditorOps.setElementFlag(row.el, "name", text) }
-                                Keys.onEscapePressed: objList.renaming = -1
+                                onAccepted: canvas.forceActiveFocus()   // ends the editing; the keys are for the object again
+                                Keys.onEscapePressed: { objList.renaming = -1; canvas.forceActiveFocus() }
                             }
                             IconBtn { anchors.right: lockBtn.left; anchors.verticalCenter: parent.verticalCenter; implicitWidth: 22; implicitHeight: 20
                                       iconName: "eye"; opacity: row.e.hidden ? 0.35 : 1; tip: row.e.hidden ? qsTr("Show") : qsTr("Hide")

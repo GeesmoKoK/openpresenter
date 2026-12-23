@@ -458,6 +458,17 @@ Rectangle {
                 onObjectRemoved: (i, o) => templMenu.removeItem(o)
             }
         }
+        Menu {
+            id: templDeleteMenu
+            title: qsTr("Delete Playlist Template")
+            enabled: templates.count > 0
+            Instantiator {
+                model: templates.model
+                delegate: MenuItem { text: modelData; onTriggered: if (!LibraryOps.deletePlaylistTemplate(modelData)) root.fail(qsTr("The template “%1” could not be moved to the trash.").arg(modelData)) }
+                onObjectAdded: (i, o) => templDeleteMenu.insertItem(i, o)
+                onObjectRemoved: (i, o) => templDeleteMenu.removeItem(o)
+            }
+        }
         onAboutToShow: templates.model = LibraryOps.playlistTemplates()
         MenuSeparator {}
         MenuItem { text: qsTr("Import…"); onTriggered: porter.importFiles(root.playlistMode) }

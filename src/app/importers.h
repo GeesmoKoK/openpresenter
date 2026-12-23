@@ -115,6 +115,7 @@ public:
     Q_INVOKABLE bool movePlaylist(const QString &uuid, const QString &newParent, const QString &nextTo = {}, bool after = false);   // nextTo: before or after that one, in its folder
     Q_INVOKABLE void setItemDestination(int index, bool announcements);
     Q_INVOKABLE bool saveAsPlaylistTemplate(const QString &uuid);
+    Q_INVOKABLE bool deletePlaylistTemplate(const QString &templateName);   // to the trash
     Q_INVOKABLE QStringList playlistTemplates();
     Q_INVOKABLE QString newPlaylistFromTemplate(const QString &templateName);
 
