@@ -111,7 +111,7 @@ static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Sli
         if (Themes::nameOf(it.filePath()) != name && it.fileInfo().fileName() != name) continue;
         rv::data::Template::Document doc;
         if (!ctl::loadFile(it.filePath(), doc) || !doc.slides_size()) continue;
-        int at = std::min<int>(int(id.slide_index()), doc.slides_size() - 1);
+        int at = int(std::min<uint32_t>(id.slide_index(), uint32_t(doc.slides_size() - 1)));   // from a file: may be any number
         for (int i = 0; i < doc.slides_size() && id.has_slide_uuid(); ++i)
             if (pro::uuid(doc.slides(i).base_slide().uuid()) == pro::uuid(id.slide_uuid())) { at = i; break; }
         out = doc.slides(at).base_slide();

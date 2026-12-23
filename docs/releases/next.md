@@ -18,3 +18,4 @@ Changes after 0.2.4, for the notes of the next version.
 - An All Caps text box keeps its capitals when it is emptied and filled again.
 - Messages can use any slide of a theme.
 - Settings show the new values after Reset All Settings. In the Screens window one click selects another screen after typing a name.
+- A damaged messages file with an impossible theme slide number can no longer make the program read outside its data.
