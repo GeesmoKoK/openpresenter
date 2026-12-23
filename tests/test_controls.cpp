@@ -552,6 +552,21 @@ private slots:
     }
 
 private slots:
+    // what is drawn in memory is never read from the shared temporary folder, nor written there
+    void scratchDocumentsStayInMemory()
+    {
+        const QString path = ctl::scratchPath("planted");
+        QVERIFY(pro::savePresentation(path, pro::newPresentation("Planted")));
+        const auto gone = qScopeGuard([&] { QFile::remove(path); });
+        QVERIFY(!DocStore::instance()->get(path));
+        QVERIFY(QFile::remove(path));
+        DocStore::instance()->adopt(path, pro::newPresentation("Ours"));
+        QVERIFY(DocStore::instance()->get(path));
+        QVERIFY(DocStore::instance()->save(path));
+        QVERIFY(!QFile::exists(path));
+        DocStore::instance()->forget(path);
+    }
+
     void timerColorTriggers()
     {
         timermath::Triggers t;

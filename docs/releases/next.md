@@ -13,3 +13,4 @@ Changes after 0.2.4, for the notes of the next version.
 - A renamed arrangement has its new name in the playlists too.
 - Props: deleting a prop asks first, and giving it another name in the Props Editor no longer empties Undo.
 - A duplicated Look is named after the one it was copied from.
+- Props, messages and masks that are being drawn are kept in memory only: nothing is read from or written to the shared temporary folder.

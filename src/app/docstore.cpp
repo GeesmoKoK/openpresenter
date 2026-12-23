@@ -1,4 +1,5 @@
 #include "docstore.h"
+#include "ctlconfig.h"
 #include "chords.h"
 #include "appcontroller.h"
 #include "mediathumbs.h"
@@ -26,6 +27,7 @@ rv::data::Presentation *DocStore::get(const QString &path)
 {
     if (path.isEmpty()) return nullptr;
     if (auto it = m_docs.find(path); it != m_docs.end()) return it->get();
+    if (ctl::isScratch(path)) return nullptr;   // ours are only in memory; a file with that name in the shared folder is somebody else's
     auto p = std::make_shared<rv::data::Presentation>();
     if (!(theme::isTheme(path) ? theme::load(path, *p) : pro::loadPresentation(path, *p))) return nullptr;
     m_docs.insert(path, p);
@@ -59,6 +61,7 @@ void DocStore::release()
 
 bool DocStore::save(const QString &path)
 {
+    if (ctl::isScratch(path)) return true;   // kept in memory only
     if (m_held) { m_heldSave.insert(path); return true; }
     auto *p = get(path);
     if (!p) return false;
