@@ -382,7 +382,9 @@ Rectangle {
                                 id: te
                                 objectName: "canvasTextEdit"
                                 x: (p.ml || 0) * canvas.zoom
-                                y: (p.mt || 0) * canvas.zoom
+                                property real shift: 0
+                                y: (p.mt || 0) * canvas.zoom + shift * scale
+                                onContentHeightChanged: Qt.callLater(() => { if (te) shift = EditorOps.textShift(textDocument) })
                                 width: Math.max(1, box.ew - (p.ml || 0) - (p.mr || 0)) * k
                                 height: Math.max(1, box.eh - (p.mt || 0) - (p.mb || 0)) * k
                                 scale: canvas.zoom / k

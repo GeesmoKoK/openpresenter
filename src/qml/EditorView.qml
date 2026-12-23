@@ -49,8 +49,10 @@ Rectangle {
     }
     onVisibleChanged: if (!visible) canvas.stopEditing()
     property var ownSlides: null      // {add(), duplicate(cue), remove(cue)}: slides that belong to something else, like props
-    function addSlide() { if (ownSlides) ownSlides.add(); else slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
-    function slideOp(f) { let c = -1; EditorOps.beginSlideOp(); try { c = f() } finally { EditorOps.endSlideOp() } if (c >= 0) root.cue = c }
+    // a note that is being typed is of the slide that is left
+    function leaveField() { const w = root.Window.window; if (w && w.leaveField) w.leaveField() }
+    function addSlide() { leaveField(); if (ownSlides) ownSlides.add(); else slideOp(() => SlideOps.addSlide(root.path, "", root.cue)) }
+    function slideOp(f) { leaveField(); let c = -1; EditorOps.beginSlideOp(); try { c = f() } finally { EditorOps.endSlideOp() } if (c >= 0) root.cue = c }
 
     property var copiedStyle: null
     // Editor/Edit menu commands (SPEC §2.3, §2.7)

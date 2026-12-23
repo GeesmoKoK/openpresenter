@@ -929,6 +929,16 @@ QVariantMap EditorOps::textStyle() const
     return out;
 }
 
+// What is drawn has a paragraph's extra line height above its letters, the field below them: how much lower to put the field.
+// ponytail: by the first line; paragraphs with different line heights in one box still move a little
+double EditorOps::textShift(QQuickTextDocument *qd)
+{
+    const QTextBlock b = qd ? qd->textDocument()->begin() : QTextBlock();
+    if (!b.isValid() || !b.layout()->lineCount() || b.blockFormat().lineHeightType() != QTextBlockFormat::ProportionalHeight || b.blockFormat().lineHeight() == 100) return 0;
+    const QTextLine line = b.layout()->lineAt(0);
+    return line.height() * b.blockFormat().lineHeight() / 100 * 0.8 - line.ascent() - std::max(0.0, line.leading());   // as Qt places a line of fixed height
+}
+
 // the field's own paste drops the paragraph's alignment, and for plain text the font and size
 void EditorOps::pasteText(QQuickTextDocument *qd, int start, int end)
 {
@@ -948,7 +958,15 @@ void EditorOps::pasteText(QQuickTextDocument *qd, int start, int end)
     else c.insertText(mime->text(), letters);
     QTextCursor first(qd->textDocument());
     first.setPosition(start);
-    if (mime->hasHtml()) first.setBlockFormat(paragraph);
+    if (mime->hasHtml()) {
+        first.setBlockFormat(paragraph);
+        // what it does not say comes from its place: without a colour it would be stored black
+        eachFragment(qd->textDocument(), start, c.position(), [&](QTextCharFormat &f) {
+            if (f.foreground().style() == Qt::NoBrush) f.setForeground(letters.foreground().style() == Qt::NoBrush ? QBrush(Qt::white) : letters.foreground());
+            if (f.fontPointSize() <= 0 && letters.fontPointSize() > 0) f.setFontPointSize(letters.fontPointSize());
+            if (f.fontFamilies().toStringList().isEmpty() && !letters.fontFamilies().toStringList().isEmpty()) f.setFontFamilies(letters.fontFamilies().toStringList());
+        });
+    }
     else {
         first.setPosition(c.position(), QTextCursor::KeepAnchor);
         first.setBlockFormat(paragraph);

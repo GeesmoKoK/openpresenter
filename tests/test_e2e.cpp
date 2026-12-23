@@ -1,5 +1,7 @@
 #include <QClipboard>
 #include <QMimeData>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QSaveFile>
 #include <QRandomGenerator>
 // End to end: loads the real main window and drives it with clicks and keys on copies of the fixtures.
@@ -389,6 +391,56 @@ private slots:
         key(Qt::Key_Escape);
         QTRY_VERIFY(!item("canvasTextEdit"));
         QCOMPARE(stored(), text);
+
+        enter();
+        QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
+        // with a larger line height the letters stay where they are drawn when the typing starts
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!item("canvasTextEdit"));
+        auto firstRow = [&] {                               // of the letters, in the box
+            const QRectF r = canvas->mapRectToScene(QRectF(canvas->width() * 0.2, 0, canvas->width() * 0.6, canvas->height()));
+            const QImage img = win->grabWindow();
+            const double k = img.width() / double(win->width());
+            for (int y = r.top() * k; y < r.bottom() * k; ++y) {
+                int n = 0;
+                for (int x = r.left() * k; x < r.right() * k; ++x) n += img.pixelColor(x, y).lightness() > 200;
+                if (n > 12 && n < r.width() * k * 0.5) return y;
+            }
+            return -1;
+        };
+        for (const double mult : {1.0, 1.8}) {
+            js(QString("EditorOps.setProp('lineMult', %1)").arg(mult));
+            QTest::qWait(150);
+            const int drawn = firstRow();
+            QVERIFY(drawn > 0);
+            enter();
+            QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
+            key(Qt::Key_End, Qt::ControlModifier);
+            QTest::qWait(150);
+            const int typed = firstRow();
+            QVERIFY2(std::abs(typed - drawn) <= 4, qPrintable(QString("%1: %2 %3").arg(mult).arg(drawn).arg(typed)));
+            key(Qt::Key_Escape);
+            QTRY_VERIFY(!item("canvasTextEdit"));
+        }
+        // formatted text that names no colour takes the one of its place
+        enter();
+        QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
+        auto *html = new QMimeData;
+        html->setHtml("<p>Amazing <b>grace</b> <span style='color:#ff0000'>red</span></p>");
+        clip->setMimeData(html);
+        key(Qt::Key_A, Qt::ControlModifier);
+        key(Qt::Key_V, Qt::ControlModifier);
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!item("canvasTextEdit"));
+        {
+            QTextDocument d;
+            for (const auto &e : pro::mutableSlideOf(DocStore::instance()->get(f)->mutable_cues(cue))->base_slide().elements()) if (e.element().has_text()) { rtf::load(e.element().text(), &d); break; }
+            QCOMPARE(d.toPlainText(), QString("Amazing grace red"));
+            QStringList colours;
+            for (auto it = d.begin().begin(); !it.atEnd(); ++it) colours << it.fragment().charFormat().foreground().color().name();
+            colours.removeDuplicates();
+            QCOMPARE(colours, QStringList({"#ffffff", "#ff0000"}));
+        }
 
         enter();
         QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
@@ -2076,7 +2128,9 @@ private slots:
         QCOMPARE(js("Transitions.slide").toMap(), global);
         shot(win, "bible");
         w->close();
+        QTRY_VERIFY(QGuiApplication::focusWindow() != w);
         win->requestActivate();
+        QTest::qWait(150);                                  // the changes of the active window that are still on their way
         QVERIFY(QTest::qWaitForWindowActive(win));
     }
 
@@ -2088,12 +2142,19 @@ private slots:
         QTRY_VERIFY(item("biblePassage") && item("biblePassage")->isVisible());
         auto type = [&](const char *t) {
             auto *field = item("biblePassage");
+            QTest::qWait(50);                               // the window of the test before may still be closing: a key was lost then
             QTRY_VERIFY(win->isActive());
             field->forceActiveFocus();
             QTRY_VERIFY(field->hasActiveFocus());
             QMetaObject::invokeMethod(field, "selectAll");
-            for (const char *c = t; *c; ++c) QTest::keyClick(win, *c);
-            QCOMPARE(field->property("text").toString(), QString(t));   // failed twice on a busy machine: were the keys lost?
+            QStringList seen;
+            for (const char *c = t; *c; ++c) {
+                auto *had = win->activeFocusItem();
+                QTest::keyClick(win, *c);
+                auto *now = win->activeFocusItem();
+                seen << QString("%1 %2>%3 '%4' active:%5").arg(*c).arg(had ? had->objectName() : "none", now ? now->objectName() : "none", field->property("text").toString()).arg(win->isActive());
+            }
+            QVERIFY2(field->property("text").toString() == QString(t), qPrintable(seen.join("; ")));
             key(Qt::Key_Return);
         };
         auto verse = [&]() -> QQuickItem * { auto *g = item("bibleGrid"); QQuickItem *t = nullptr; if (g) QMetaObject::invokeMethod(g, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, t), Q_ARG(int, 0)); return t; };
@@ -5043,6 +5104,18 @@ private slots:
         js(QString("editor.cue = %1").arg(cueOf(f, 1)));
         QCOMPARE(text(0), QString("capo"));
         QCOMPARE(text(1), QString());
+        // a new slide by its shortcut, in the middle of the typing
+        js(QString("editor.cue = %1").arg(cueOf(f, 0)));
+        item("editorNotes")->forceActiveFocus();
+        key(Qt::Key_End, Qt::ControlModifier);
+        for (char c : QByteArray(" two")) QTest::keyClick(win, c);
+        const int slides = DocStore::instance()->get(f)->cues_size();
+        key(Qt::Key_N, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(DocStore::instance()->get(f)->cues_size(), slides + 1);
+        QCOMPARE(text(0), QString("capo two"));
+        js("EditorOps.undo('" + f + "')");
+        QTRY_COMPARE(DocStore::instance()->get(f)->cues_size(), slides);
+        js(QString("editor.cue = %1").arg(cueOf(f, 1)));
         item("editorNotes")->forceActiveFocus();
         for (char c : QByteArray("soft")) QTest::keyClick(win, c);
         select("It Is Well");

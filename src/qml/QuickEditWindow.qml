@@ -61,7 +61,9 @@ ShowControlsWindow {
                             id: te
                             objectName: "quickEditText"
                             readonly property var p: box.modelData
-                            x: (p.ml || 0) * win.zoom; y: (p.mt || 0) * win.zoom
+                            x: (p.ml || 0) * win.zoom; y: (p.mt || 0) * win.zoom + shift * scale
+                            property real shift: 0
+                            onContentHeightChanged: Qt.callLater(() => { if (te) shift = EditorOps.textShift(textDocument) })
                             width: Math.max(1, p.w - (p.ml || 0) - (p.mr || 0)) * win.k
                             height: Math.max(1, p.h - (p.mt || 0) - (p.mb || 0)) * win.k
                             scale: win.zoom / win.k
