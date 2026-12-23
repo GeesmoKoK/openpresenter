@@ -2040,6 +2040,87 @@ private slots:
         QVERIFY(app->liveText().startsWith("2 He maketh"));
     }
 
+    // a reference typed right after opening the Bible goes into its field, not to the song on air; a clicker still steps
+    void bibleTakesWhatIsTyped()
+    {
+        win->setProperty("mode", "show");
+        app->setCurrentPlaylist({});
+        select("It Is Well");
+        click(tile(0));
+        QCOMPARE(app->liveRow(), 0);
+        focusSlides();
+        QTRY_VERIFY(win->isActive());
+        QTest::keyClick(win, Qt::Key_B, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(win->property("mode").toString(), QString("bible"));
+        auto *field = item("biblePassage");
+        QTRY_VERIFY(field->hasActiveFocus());
+        for (const char *c = "Psalm 23 1"; *c; ++c) QTest::keyClick(win, *c);
+        QCOMPARE(field->property("text").toString(), QString("Psalm 23 1"));
+        QCOMPARE(app->liveRow(), 0);
+        key(Qt::Key_PageDown);
+        QTRY_COMPARE(app->liveRow(), 1);
+        key(Qt::Key_PageUp);
+        QTRY_COMPARE(app->liveRow(), 0);
+        QCOMPARE(field->property("text").toString(), QString("Psalm 23 1"));
+        win->setProperty("mode", "show");
+    }
+
+    // the window follows its slide when one before it is deleted, and closes when its own is
+    void slideActionsWindowKeepsItsSlide()
+    {
+        app->setCurrentPlaylist({});
+        select("Amazing Grace");
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        js("grid.viewMode = 'grid'");
+        QTRY_VERIFY(tile(3));
+        const std::string before = DocStore::instance()->get(f)->SerializeAsString();
+        const int first = cueOf(f, 0), mine = cueOf(f, 2);
+        const QStringList ids = DocStore::instance()->cueIds(f);
+        QVERIFY(first < mine);
+        QVERIFY(slideMenu(mine, {"Actions && Go to Next Timer…"}));
+        const QString title = QString("Slide Actions — %1");
+        QTRY_VERIFY(titled(title.arg(mine + 1)));
+        QQuickWindow *w = titled(title.arg(mine + 1));
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        js(QString("grid.slideOp(() => { SlideOps.deleteSlide('%1', %2) })").arg(f).arg(first));
+        QTRY_COMPARE(w->title(), title.arg(mine));
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        clickOn(w, item("goToNextSeconds", w->contentItem()));
+        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(w, '7');
+        QTest::keyClick(w, Qt::Key_Return);
+        const int now = DocStore::instance()->cueIds(f).indexOf(ids[mine]);
+        QCOMPARE(now, mine - 1);
+        QCOMPARE(Actions::instance()->goToNext(f, now)["seconds"].toDouble(), 7.0);
+        QCOMPARE(Actions::instance()->goToNext(f, mine)["seconds"].toDouble(), 0.0);
+        js(QString("grid.slideOp(() => { SlideOps.deleteSlide('%1', %2) })").arg(f).arg(now));
+        QTRY_VERIFY(!w->isVisible());
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+        for (int i = 0; i < 3; ++i) js("EditorOps.undo('" + f + "')");
+        QCOMPARE(DocStore::instance()->cueIds(f), ids);
+        QCOMPARE(DocStore::instance()->get(f)->SerializeAsString().size(), before.size());
+    }
+
+    // the playlist row shows the name an arrangement has now
+    void renamedArrangementIsRenamedInThePlaylist()
+    {
+        const QString f = lib("Amazing Grace"), was = app->currentPlaylist(), list = app->createPlaylist("Arranged");
+        const QString a = js("LibraryOps.newArrangement('" + f + "', 'Short', false)").toString();
+        app->setCurrentPlaylist(list);
+        app->addToPlaylist(f);
+        app->setPlaylistItemArrangement(0, a);
+        auto name = [&] { return app->playlistItems()[0].toMap()["arrangementName"].toString(); };
+        QCOMPARE(name(), QString("Short"));
+        js("LibraryOps.renameArrangement('" + f + "', '" + a + "', 'Evening')");
+        QCOMPARE(name(), QString("Evening"));
+        app->deletePlaylist(list);
+        app->setCurrentPlaylist(was);
+        js("LibraryOps.deleteArrangement('" + f + "', '" + a + "')");
+    }
+
     // a prop is deleted from the editor as a prop, its neighbours keep their slides, and the keyboard works there
     void propsEditorKeepsEachPropsSlide()
     {

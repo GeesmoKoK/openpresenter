@@ -53,6 +53,7 @@ private:
     void advance();
     void fire(Run &r, double from, double to);
     void record(const rv::data::Action &a);
+    static double mark(Run &r) { const double at = r.pos; r.pos += 1e-6; return at; }   // the time of what is recorded now; the playhead is past it, or it would run again
     void insert(const QString &path, rv::data::Presentation::Timeline::Cue c);
     void edit(const QString &path, const std::function<void(rv::data::Presentation::Timeline &)> &f);
     void changed() { ++m_tick; emit tickChanged(); }

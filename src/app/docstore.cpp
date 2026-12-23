@@ -246,3 +246,10 @@ render::Context DocStore::renderContext(const QString &path)
     c.mediaImage = &SlideMedia::still;
     return c;
 }
+
+QStringList DocStore::cueIds(const QString &path)
+{
+    QStringList l;
+    if (const auto *doc = get(path)) for (const auto &c : doc->cues()) l << pro::uuid(c.uuid());
+    return l;
+}

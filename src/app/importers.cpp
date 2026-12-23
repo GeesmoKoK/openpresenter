@@ -1729,7 +1729,7 @@ QString LibraryOps::duplicateArrangement(const QString &path, const QString &arr
 void LibraryOps::renameArrangement(const QString &path, const QString &arrangement, const QString &name)
 {
     auto *p = DocStore::instance()->get(path);
-    if (auto *a = p && !name.trimmed().isEmpty() ? findArr(p, arrangement) : nullptr) { a->set_name(name.toStdString()); commit(path); }
+    if (auto *a = p && !name.trimmed().isEmpty() ? findArr(p, arrangement) : nullptr) { a->set_name(name.toStdString()); commit(path); app()->arrangementRenamed(path, arrangement, name); }
 }
 
 void LibraryOps::deleteArrangement(const QString &path, const QString &arrangement)

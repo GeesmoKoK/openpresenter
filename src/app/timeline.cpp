@@ -36,9 +36,8 @@ Timeline::Timeline(QObject *parent) : QObject(parent)
     auto *app = AppController::instance();
     auto onAir = [this](const QVariantMap &m) { if (!Actions::instance()->busy()) record(Actions::fromMap(m)); };
     connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) {
-        const Run *r = running(path);
-        if (m_firing || !r || !r->recording || !r->playing || Actions::instance()->busy()) return;
-        addSlide(path, cue, r->pos);
+        if (m_firing || Actions::instance()->busy()) return;
+        for (Run &r : m_run) if (r.path == path && r.recording && r.playing) { addSlide(path, cue, mark(r)); return; }
     });
     connect(app, &AppController::clearRequested, this, [this, onAir](const QString &l) {
         if (l == "presentationTimeline" || l == "announcementsTimeline") { stop(m_run[l == "announcementsTimeline"].path); return; }
@@ -300,5 +299,5 @@ void Timeline::fire(Run &r, double from, double to)
 void Timeline::record(const Action &a)
 {
     if (m_firing) return;
-    for (const Run &r : m_run) if (r.recording && r.playing) { insert(r.path, actionCue(a, r.pos)); return; }
+    for (Run &r : m_run) if (r.recording && r.playing) { insert(r.path, actionCue(a, mark(r))); return; }
 }

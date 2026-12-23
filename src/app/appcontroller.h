@@ -129,6 +129,7 @@ public:
 
     // row: position in play order; item: occurrence in the current playlist (-1: the selected one, if it is this presentation)
     Q_INVOKABLE void trigger(const QString &path, int cue, int row = -1, int item = -1);
+    void arrangementRenamed(const QString &path, const QString &arrangement, const QString &name);   // the playlist items that use it show the new name
     void triggerAs(const QString &path, int cue, int row, const QString &itemUuid, const QString &arrangement);
     std::pair<QString, QString> itemFor(const QString &path) const;   // uuid and arrangement of the playlist item it is shown from now: the selected one, else the live one
     void triggerLive(int cue, int row = -1) { triggerAs(m_live.path, cue, row, m_liveUuid, m_live.arrangement); }   // another slide of what is live

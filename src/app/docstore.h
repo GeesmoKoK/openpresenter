@@ -67,6 +67,7 @@ public:
     Q_INVOKABLE void forget(const QString &path);
     bool isOpen(const QString &path) const { return m_docs.contains(path); }
     void renamed(const QString &from, const QString &to);   // the file has a new path: what is open and on air goes on under it
+    Q_INVOKABLE QStringList cueIds(const QString &path);   // of all slides, in the order of the file: an index may be another slide after an edit
     Q_INVOKABLE int revision(const QString &path) const { return m_rev.value(path); }
     Q_INVOKABLE QString name(const QString &path);
 

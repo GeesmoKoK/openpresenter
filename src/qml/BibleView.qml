@@ -20,6 +20,9 @@ Rectangle {
     readonly property int liveVerse: App.livePath !== "" && App.livePath === Bibles.previewPath ? App.liveRow : -1
     onLiveVerseChanged: if (liveVerse >= 0) grid.positionViewAtIndex(liveVerse, GridView.Contain)
 
+    // typing goes into the passage, not to the show (Space is the next slide there), except while a verse is live
+    onVisibleChanged: if (visible && liveVerse < 0) { passage.forceActiveFocus(); passage.selectAll() }   // at once: later it would select the first letter
+    Component.onCompleted: visibleChanged()
     function go(text) {
         if (!text) return
         if (Bibles.show(text, opts)) { passage.text = Bibles.reference; results = []; missing = "" }

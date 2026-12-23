@@ -1236,6 +1236,7 @@ private slots:
         tl->setRecording(path, true);
         app->trigger(path, 0);                      // not playing yet
         QCOMPARE(tl->cues(path).size(), 0);
+        QSignalSpy shown(app, &AppController::cueTriggered);
         tl->toggle(path);
         QTest::qWait(100);
         app->trigger(path, 1);
@@ -1245,6 +1246,7 @@ private slots:
         app->clearSlide();
         QVERIFY(tl->state(path)["playing"].toBool());
         tl->stop(path);
+        QCOMPARE(shown.size(), 2);                  // what was recorded did not run a second time
         QVERIFY(!tl->state(path)["recording"].toBool());
         QVariantList c = tl->cues(path);
         QCOMPARE(c.size(), 3);

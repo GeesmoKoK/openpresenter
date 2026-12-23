@@ -171,8 +171,11 @@ ApplicationWindow {
     readonly property bool stepKeys: showKeys || (win.mode === "bible" && App.livePath !== "" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused))
     readonly property bool showKeys: win.mode === "show" && !typing && (KeyMap.mainFocused || KeyMap.outputFocused)   // not from a tool window, whose keys also arrive here
     // Right/Left live in MainMenu (Next/Previous Slide); Space and PgDn/PgUp are what clickers send
-    Shortcut { sequences: ["Space", "PgDown"]; enabled: win.stepKeys; onActivated: win.showKey("PgDown") }
-    Shortcut { sequence: "PgUp"; enabled: win.stepKeys; onActivated: win.showKey("PgUp") }
+    Shortcut { sequence: "Space"; enabled: win.stepKeys; onActivated: win.showKey("PgDown") }
+    // a clicker works on while a passage is typed: these keys do nothing in a field
+    readonly property bool clicker: stepKeys || (win.mode === "bible" && App.livePath !== "" && KeyMap.mainFocused)
+    Shortcut { sequence: "PgDown"; enabled: win.clicker; onActivated: win.showKey("PgDown") }
+    Shortcut { sequence: "PgUp"; enabled: win.clicker; onActivated: win.showKey("PgUp") }
     Shortcut { sequence: "Down"; enabled: win.showKeys; onActivated: win.showKey("Down") }
     Shortcut { sequence: "Up"; enabled: win.showKeys; onActivated: win.showKey("Up") }
     Shortcut { sequences: ["Return", "Enter"]; enabled: win.showKeys; onActivated: win.showKey("Return") }

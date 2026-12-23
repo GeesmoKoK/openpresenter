@@ -720,6 +720,22 @@ void AppController::trigger(const QString &path, int cue, int row, int item)
     triggerAs(path, cue, row, it ? pro::uuid(it->uuid()) : QString(), itemArrangement(item));
 }
 
+void AppController::arrangementRenamed(const QString &path, const QString &arrangement, const QString &name)
+{
+    bool any = false;
+    const std::function<void(rv::data::Playlist &)> walk = [&](rv::data::Playlist &n) {
+        if (n.has_items())
+            for (auto &it : *n.mutable_items()->mutable_items()) {
+                if (!it.has_presentation() || pro::uuid(it.presentation().arrangement()) != arrangement.toUpper() || documentOf(it.presentation().document_path()) != path) continue;
+                it.mutable_presentation()->set_arrangement_name(name.toStdString());
+                any = true;
+            }
+        if (n.has_playlists()) for (auto &c : *n.mutable_playlists()->mutable_playlists()) walk(c);
+    };
+    walk(*m_playlists.mutable_root_node());
+    if (any) playlistEdited();
+}
+
 std::pair<QString, QString> AppController::itemFor(const QString &path) const
 {
     if (path == m_selectedPath) if (const auto *it = itemAt(m_selectedItem)) return {pro::uuid(it->uuid()), itemArrangement(m_selectedItem)};

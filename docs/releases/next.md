@@ -7,3 +7,7 @@ Changes after 0.2.4, for the notes of the next version.
 - Timeline: its slides stay in the playlist item it was started from, so Next goes on to the next song. With Loop, its audio plays again in every pass. A click on the name of the audio no longer removes it.
 - The default theme and the Bible theme stay on their slide when other slides of the theme are deleted or added.
 - Color Triggers that cannot be read are reported and the old ones kept.
+- Bible: opening it puts the cursor in the passage field, so typing a reference no longer moves the slide on air. A clicker works there as well.
+- Timeline: what is recorded no longer runs twice during the recording.
+- Slide Actions stays on its slide when others are added or deleted, and closes when that slide is deleted.
+- A renamed arrangement has its new name in the playlists too.
