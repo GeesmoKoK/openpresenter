@@ -352,6 +352,13 @@ void AudioPlaylists::stopEffects()
     MediaEngine::instance()->stopEffect();
 }
 
+// Has a sound whose file is there: the others are passed over when a playlist runs on
+bool AudioPlaylists::playable(const rv::data::PlaylistItem &it) const
+{
+    const auto *a = it.has_cue() ? audioAction(it.cue()) : nullptr;
+    return a && !pro::resolveUrl(a->media().element().url(), DocStore::instance()->mediaDirs()).isEmpty();
+}
+
 void AudioPlaylists::next()
 {
     auto *pl = find(m_playingList);
@@ -359,7 +366,8 @@ void AudioPlaylists::next()
     const auto &items = pl->items().items();
     for (int i = 0; i < items.size(); ++i)
         if (pro::uuid(items.Get(i).uuid()) == m_playingItem) {
-            if (i + 1 < items.size()) playPlaylist(m_playingList, pro::uuid(items.Get(i + 1).uuid()));
+            while (++i < items.size() && !playable(items.Get(i))) {}
+            if (i < items.size()) playPlaylist(m_playingList, pro::uuid(items.Get(i).uuid()));
             return;
         }
 }
@@ -375,10 +383,14 @@ void AudioPlaylists::onEnded()
     const auto &cue = items.Get(cur).cue();
     int n = -1;
     switch (cue.completion_target_type()) {
-    case rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT: n = cur + 1 < items.size() ? cur + 1 : -1; break;
-    case rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST: n = (cur + 1) % items.size(); break;
-    case rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM:
-        n = items.size() > 1 ? (cur + 1 + int(QRandomGenerator::global()->bounded(items.size() - 1))) % items.size() : cur; break;
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_NEXT: for (int i = cur + 1; i < items.size() && n < 0; ++i) if (playable(items.Get(i))) n = i; break;
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_FIRST: for (int k = 1; k <= items.size() && n < 0; ++k) if (const int i = (cur + k) % items.size(); playable(items.Get(i))) n = i; break;
+    case rv::data::Cue::COMPLETION_TARGET_TYPE_RANDOM: {
+        QList<int> others;
+        for (int i = 0; i < items.size(); ++i) if (i != cur && playable(items.Get(i))) others << i;
+        n = !others.isEmpty() ? others[QRandomGenerator::global()->bounded(int(others.size()))] : playable(items.Get(cur)) ? cur : -1;
+        break;
+    }
     default: break;
     }
     if (n >= 0) playPlaylist(m_playingList, pro::uuid(items.Get(n).uuid()));

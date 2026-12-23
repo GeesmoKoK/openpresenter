@@ -87,7 +87,7 @@ Rectangle {
             select(r < slides.count ? [r] : [], r < slides.count ? r : -1)
         }
     }
-    function openActions(cue) { slideActions.open(root.path, cue) }
+    function openActions(cue) { slideActions.open(root.path, cue, targets(cue)) }
     // Slide menu, Action Palette, drops from Show Controls: a new action on the slides a command on this cue is for.
     // values: what it is about ({target, targetName…}); without them, or with form, its editor opens
     function addAction(type, cue, values, form) {
@@ -301,7 +301,7 @@ Rectangle {
         }
         MenuItem { text: qsTr("Hot Key…"); onTriggered: hotKeys.ask(qsTr("Slide %1").arg(slides.rowOfCue(ctx.cue) + 1), slides.ownHotKey(ctx.cue), (k) => root.slideOp(() => { SlideOps.setHotKey(root.path, ctx.cue, k) })) }
         MenuItem { text: qsTr("Actions && Go to Next Timer…"); onTriggered: root.openActions(ctx.cue) }
-        MenuItem { text: qsTr("Transition…"); onTriggered: Screens.openWindow("transitions:cue:" + ctx.cue) }
+        MenuItem { text: qsTr("Transition…"); onTriggered: Screens.openWindow("transitions:cue:" + [ctx.cue].concat(root.targets(ctx.cue).filter(c => c !== ctx.cue))) }
         MenuItem { text: qsTr("Media Inspector…"); enabled: ctx.cue >= 0 && ctx.opened && MediaPlaylists.slideMedia(root.path, ctx.cue).uuid !== undefined; onTriggered: Screens.openWindow("mediaInspector:" + ctx.cue) }
         MenuItem { text: qsTr("Locate File…"); visible: ctx.missing.length > 0; height: visible ? implicitHeight : 0; onTriggered: { locate.cue = ctx.cue; locate.kind = ctx.missing[0].kind; locate.open() } }
         MenuItem { text: qsTr("Enable / Disable Slide"); onTriggered: { const on = !slides.get(slides.rowOfCue(ctx.cue)).enabled; root.slideOp(() => { root.targets(ctx.cue).forEach(c => SlideOps.setEnabled(root.path, c, on)) }) } }

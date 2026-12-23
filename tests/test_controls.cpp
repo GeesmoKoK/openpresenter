@@ -379,6 +379,25 @@ private slots:
         timers->stop(timer);
     }
 
+    // The time is past already: the message goes each time it is shown, not only the first
+    void messageForATimeThatIsPast()
+    {
+        auto *ms = Messages::instance();
+        auto *timers = Timers::instance();
+        const QString t = timers->add("Doors"), m = ms->add("Starts");
+        timers->setType(t, "countdownToTime");
+        const QTime past = QTime::currentTime().addSecs(-60);
+        timers->setTimeOfDay(t, past.toString("HH:mm"), rv::data::Timer::Configuration::TimerTypeCountdownToTime::TIME_PERIOD_24);
+        ms->setText(m, "In {Doors}");
+        ms->setClearType(m, rv::data::Message::CLEAR_TYPE_AFTER_TIMERS);
+        for (int i = 0; i < 3; ++i) {
+            ms->show(m);
+            QVERIFY(ms->isActive(m));
+            QTRY_VERIFY_WITH_TIMEOUT(!ms->isActive(m), 1000);
+        }
+        ms->remove(m); timers->remove(t);
+    }
+
     void messageDismissAndClearGroupTrigger()
     {
         auto *ms = Messages::instance();

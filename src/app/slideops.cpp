@@ -74,6 +74,7 @@ int SlideOps::insertCue(const QString &path, rv::data::Cue copy, int refCue, boo
     auto *p = DocStore::instance()->get(path);
     if (!p || refCue >= p->cues_size()) return -1;
     pro::newUuid(copy.mutable_uuid());
+    copy.clear_hot_key();   // two slides must not answer to one key
     for (auto &a : *copy.mutable_actions()) {
         pro::newUuid(a.mutable_uuid());
         if (auto *s = a.has_slide() && a.slide().has_presentation() ? a.mutable_slide()->mutable_presentation()->mutable_base_slide() : nullptr) {
@@ -136,7 +137,6 @@ void SlideOps::copySlides(const QString &path, const QVariantList &cues)
     const auto copy = cuesAt(path, cues);
     if (copy.isEmpty()) return;
     s_clip = copy;
-    for (auto &c : s_clip) c.clear_hot_key(); // two slides must not answer to one key
     copyText(path, cues);
 }
 

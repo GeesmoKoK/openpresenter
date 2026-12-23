@@ -10,11 +10,12 @@ import OpenPresenter
 ScreensToolWindow {
     id: win
     width: 720; height: 480
-    title: which === "custom" ? qsTr("Cue Transition") : which === "props" ? qsTr("Props Transition") : which === "messages" ? qsTr("Messages Transition") : which === "bible" ? qsTr("Bible Transition") : qsTr("Transitions")
+    title: which === "custom" ? qsTr("Cue Transition") : which === "props" ? qsTr("Props Transition") : which === "messages" ? qsTr("Messages Transition") : which === "bible" ? qsTr("Bible Transition") : which === "cue" && cues.length > 1 ? qsTr("Transitions — %1 slides").arg(cues.length) : qsTr("Transitions")
     readonly property var owner: which === "props" ? Props : which === "messages" ? Messages : which === "bible" ? Bibles : null
     property string which: "slide"
     property string path
-    property int cue: -1
+    property var cues: []        // "cue": the slides that get it, the one it was opened on first
+    readonly property int cue: cues.length ? cues[0] : -1
     property var value: ({})
     signal picked(var transition)
     readonly property var current: { if (Transitions.revision < 0) return undefined
@@ -34,7 +35,7 @@ ScreensToolWindow {
         else if (which === "slide" || which === "media") Transitions.setGlobal(which, t)
         else if (which === "custom") { value = t; picked(t) }
         else if (which === "presentation") Transitions.setPresentationTransition(path, t)
-        else Transitions.setSlideTransition(path, cue, t)
+        else cues.forEach(c => Transitions.setSlideTransition(path, c, t))   // EditorOps::changedElsewhere makes it one undo step
     }
 
     ColorDialog { id: colorDialog; onAccepted: win.commit(Object.assign({}, win.draft, { color: String(selectedColor) })) }
@@ -45,7 +46,7 @@ ScreensToolWindow {
             Layout.preferredWidth: 220; Layout.fillHeight: true; Layout.margins: 6
             RowLayout {
                 Button { text: qsTr("Default"); enabled: win.which !== "slide" && win.which !== "media"; implicitHeight: 24
-                         onClicked: win.owner ? win.owner.transition = {} : win.which === "custom" ? (win.value = {}, win.picked({})) : win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : Transitions.setSlideTransition(win.path, win.cue, ({})) }
+                         onClicked: win.owner ? win.owner.transition = {} : win.which === "custom" ? (win.value = {}, win.picked({})) : win.which === "presentation" ? Transitions.setPresentationTransition(win.path, ({})) : win.cues.forEach(c => Transitions.setSlideTransition(win.path, c, ({}))) }
                 ComboBox { Layout.fillWidth: true; implicitHeight: 24; model: win.categories; onActivated: (i) => win.category = win.categories[i] }
             }
             ListView {

@@ -69,6 +69,7 @@ private:
     rv::data::Playlist *find(const QString &uuid, rv::data::Playlist *node = nullptr);
     rv::data::Playlist *current() { return find(m_current); }
     const rv::data::Action *audioAction(const rv::data::Cue &c) const;
+    bool playable(const rv::data::PlaylistItem &it) const;
     void changed();
     void onEnded();
     void setTrack(int index, const QVariantMap &values);

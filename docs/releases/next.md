@@ -26,3 +26,8 @@ Changes after 0.2.3, for the notes of the next version.
 - Typing in the text of a message or in a number box: a click on a slide or on another tab stores it and gives Space and the arrows back to the show.
 - A cue dragged from the Media Bin to a playlist keeps its name, its layer (Foreground or Background) and its settings. Media can be dropped on the name of a playlist too.
 - Timeline: the first cue no longer shortens it, and several cues dropped at once stay in order.
+- Go to Next Timer and Transition in the slide menu change all the selected slides, and one undo takes it back.
+- A duplicated slide no longer shows the hot key of the first one.
+- A message that clears when its timers end also does so when its time is already past and it is shown again.
+- An audio playlist goes on to the next track when a file is missing.
+- Ctrl+Z no longer needs a second press after a field was only visited.

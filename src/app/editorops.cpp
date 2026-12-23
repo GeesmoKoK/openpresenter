@@ -581,6 +581,7 @@ void EditorOps::beginSlideOp(const QString &path)
     endText(true);
     const QString keep = m_path;
     if (!path.isEmpty()) m_path = path;
+    m_ops.push_back({m_path, stateOf(m_path), m_redo});
     snap();
     m_path = keep;
     m_own = true;
@@ -591,6 +592,12 @@ void EditorOps::endSlideOp()
 {
     DocStore::instance()->release();
     m_own = false;
+    if (m_ops.isEmpty()) return;
+    const SlideOp op = m_ops.takeLast();
+    if (op.state.empty() || m_undo.isEmpty() || m_undo.last().path != op.path || stateOf(op.path) != op.state) return;
+    m_undo.removeLast();   // nothing was changed (a field left as it was): no step that undoes nothing
+    m_redo = op.redo;
+    emit undoChanged();
 }
 
 QString EditorOps::env(const QString &name) const

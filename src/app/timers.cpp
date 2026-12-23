@@ -209,8 +209,10 @@ Timers::Timers(QObject *parent) : QObject(parent)
         for (const auto &t : m_doc.timers()) {
             QString id = pro::uuid(t.uuid());
             Run &r = m_run[id];
-            if (!r.running || r.fired) continue;
-            if (timermath::reachedEnd(t.configuration(), seconds(id))) {
+            if (!r.running) continue;
+            const bool ended = timermath::reachedEnd(t.configuration(), seconds(id));
+            if (r.fired && !ended && t.configuration().has_countdown_to_time()) r.fired = false;   // the next day
+            if (ended && !r.fired) {
                 r.fired = true;
                 if (!t.configuration().allows_overrun()) { r.accum = runSeconds(id); r.running = false; emit timersChanged(); }
                 emit expired(id);
@@ -381,6 +383,7 @@ void Timers::start(const QString &uuid)
     if (r.running || !t) return;
     const auto &c = t->configuration();
     if (r.accum > 0 && !c.allows_overrun() && !c.has_countdown_to_time() && isExpired(uuid)) { r.accum = 0; r.fired = false; }   // it ran out: from the beginning
+    if (c.has_countdown_to_time()) r.fired = false;   // past already: it ends again, for the message that waits for it
     r.running = true;
     r.startMs = QDateTime::currentMSecsSinceEpoch();
     emit timersChanged();

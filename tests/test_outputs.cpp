@@ -1022,6 +1022,25 @@ private slots:
         QTRY_VERIFY(me->audioPlaying());
         QTRY_VERIFY(ab->playingTrack().isEmpty());   // over
         AppController::instance()->clearAudio();
+        // the file of the second track is gone: the third follows
+        const QString gone = wav("gone.wav", 1), last = wav("last.wav", 2), run = ab->createPlaylist("Runs on");
+        ab->setCurrentPlaylist(run);
+        ab->addFiles({QUrl::fromLocalFile(g), QUrl::fromLocalFile(gone), QUrl::fromLocalFile(last)});
+        ab->setTrack(0, "rate", 2);
+        ab->setBehavior("next");
+        QVERIFY(QFile::remove(gone));
+        const QString third = ab->tracks()[2].toMap()["uuid"].toString();
+        ab->play(0);
+        QTRY_COMPARE_WITH_TIMEOUT(ab->playingTrack(), third, 2500);
+        ab->play(0);
+        ab->next();
+        QCOMPARE(ab->playingTrack(), third);
+        QVERIFY(QFile::remove(last));
+        ab->play(0);
+        QVERIFY(!ab->playingTrack().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(ab->playingTrack().isEmpty(), 2500);   // none is left: nothing is shown as playing
+        AppController::instance()->clearAudio();
+        ab->deletePlaylist(run);
         ab->deletePlaylist(one); ab->deletePlaylist(empty);
     }
 

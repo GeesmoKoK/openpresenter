@@ -125,6 +125,7 @@ private:
     void edited();
     void refresh();
     struct Snap { QString path; int cue; std::string data; };
+    struct SlideOp { QString path; std::string state; QVector<Snap> redo; };
     void flush();
     qsizetype lastOf(const QVector<Snap> &l, const QString &path = {}) const;
     void restore(QVector<Snap> &from, QVector<Snap> &to, const QString &path);
@@ -137,6 +138,7 @@ private:
     QVariantList m_sel, m_elements;
     QVariantMap m_props;
     QVector<Snap> m_undo, m_redo;
+    QList<SlideOp> m_ops;   // begun and not ended yet: what the document was
     QHash<QString, std::string> m_known;   // documents with a history or in view, as they were after the last change
     QString m_lastMerge;
     qint64 m_lastTime = 0;

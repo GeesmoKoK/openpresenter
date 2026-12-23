@@ -3291,6 +3291,69 @@ private slots:
         app->deletePlaylist(other);
     }
 
+    // Go to Next and Transition of the slide menu are for the selection; a duplicate has no hot key of its own
+    void slideMenuIsForTheSelection()
+    {
+        app->setCurrentPlaylist({});
+        select("Amazing Grace");
+        const QString f = lib("Amazing Grace");
+        useMaster(f);
+        js("grid.viewMode = 'grid'");
+        QTRY_VERIFY(tile(4));
+        const std::string before = DocStore::instance()->get(f)->SerializeAsString();
+        const int one = cueOf(f, 1), two = cueOf(f, 2), three = cueOf(f, 3), outside = cueOf(f, 0);
+        auto seconds = [&](int c) { return Actions::instance()->goToNext(f, c)["seconds"].toDouble(); };
+        auto transition = [&](int c) { return Transitions::instance()->slideTransition(f, c)["type"].toString(); };
+        js("grid.select([1, 2, 3], 2)");
+        QVERIFY(slideMenu(two, {"Actions && Go to Next Timer…"}));
+        QTRY_VERIFY(titled("Slide Actions — 3 slides"));
+        QQuickWindow *w = titled("Slide Actions — 3 slides");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        clickOn(w, item("goToNextSeconds", w->contentItem()));
+        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(w, '5');
+        QTest::keyClick(w, Qt::Key_Return);
+        for (int c : {one, two, three}) QCOMPARE(seconds(c), 5.0);
+        QCOMPARE(seconds(outside), 0.0);
+        w->close();
+        js("EditorOps.undo()");
+        for (int c : {one, two, three}) QCOMPARE(seconds(c), 0.0);
+        js("grid.select([1, 2, 3], 2)");
+        QVERIFY(slideMenu(two, {"Transition…"}));
+        QTRY_VERIFY(titled("Transitions — 3 slides"));
+        w = titled("Transitions — 3 slides");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(labelled("Dissolve", w->contentItem()));
+        QTest::qWait(350);
+        clickOn(w, labelled("Dissolve", w->contentItem()));
+        const QString set = transition(two);
+        QVERIFY(!set.isEmpty());
+        QCOMPARE(transition(one), set);
+        QCOMPARE(transition(three), set);
+        QCOMPARE(transition(outside), QString());
+        w->close();
+        js("EditorOps.undo()");
+        for (int c : {one, two, three}) QCOMPARE(transition(c), QString());
+        // a slide outside the selection is on its own
+        js("grid.select([1, 2, 3], 2)");
+        QVERIFY(slideMenu(outside, {"Transition…"}));
+        QTRY_VERIFY(titled("Transitions"));
+        titled("Transitions")->close();
+        // Duplicate
+        js(QString("SlideOps.setHotKey('%1', %2, 'Q')").arg(f).arg(two));
+        const int copy = js(QString("SlideOps.duplicateSlide('%1', %2)").arg(f).arg(two)).toInt();
+        const auto *p = DocStore::instance()->get(f);
+        QVERIFY(p->cues(two).hot_key().code() != 0);
+        QVERIFY(copy >= 0 && !p->cues(copy).has_hot_key());
+        DocStore::instance()->get(f)->ParseFromString(before);
+        DocStore::instance()->touch(f);
+        DocStore::instance()->save(f);
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
     void mediaDropsKeepWhatWasSet()
     {
         auto *bin = MediaPlaylists::instance();
