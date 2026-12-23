@@ -936,19 +936,21 @@ void Screens::fireAnnouncement(int cue, int row)
 {
     if (cue < 0) return;
     const OnAir on = m_ann;
-    if (isAnnouncement(on.path)) AppController::instance()->triggerAs(on.path, cue, row, m_annItem, on.arrangement);
+    if (AppController::instance()->announces(on.path, m_annItem)) AppController::instance()->triggerAs(on.path, cue, row, m_annItem, on.arrangement);
     else {   // a normal presentation that an action put here
         triggerAnnouncement(on.path, cue, m_annItem, on.arrangement, row);
         Actions::instance()->runCue(on.path, cue, true);
     }
 }
 
-void Screens::stepAnnouncement(int delta)
+bool Screens::stepAnnouncement(int delta)
 {
     m_ann.follow();
     auto *b = Builds::instance();
-    if (m_ann.slide && (delta > 0 ? b->next(m_ann.path, m_ann.id()) : b->previous(m_ann.path, m_ann.id()))) return;
-    if (const int row = m_ann.step(delta); row >= 0) fireAnnouncement(m_ann.order().at(row), row);
+    if (m_ann.slide && (delta > 0 ? b->next(m_ann.path, m_ann.id()) : b->previous(m_ann.path, m_ann.id()))) return true;
+    const int row = m_ann.step(delta);
+    if (row >= 0) fireAnnouncement(m_ann.order().at(row), row);
+    return row >= 0;
 }
 
 void Screens::runExternal(const QString &type, const QVariantMap &m)

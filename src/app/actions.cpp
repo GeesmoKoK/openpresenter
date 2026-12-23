@@ -372,7 +372,11 @@ Actions *Actions::instance()
 Actions::Actions(QObject *parent) : QObject(parent)
 {
     auto *app = AppController::instance();
-    connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) { runCue(path, cue, Screens::instance()->isAnnouncement(path)); scheduleAdvance(path, cue); });
+    connect(app, &AppController::cueTriggered, this, [this](const QString &path, int cue) {
+        const bool announced = AppController::instance()->announced();   // its actions may trigger others
+        runCue(path, cue, announced);
+        if (!announced) scheduleAdvance(path, cue);   // the announcements layer runs its own timer
+    });
     connect(app, &AppController::clearRequested, this, [this](const QString &l) {
         if (!m_acting) { m_mediaCleared += l == "media"; m_audioCleared += l == "audio"; }
         if (l != "all" && l != "slide") return;
@@ -482,7 +486,6 @@ int Actions::autoAdvanceTarget(const QVector<int> &order, const QVector<bool> &e
 
 void Actions::scheduleAdvance(const QString &path, int cue)
 {
-    if (Screens::instance()->isAnnouncement(path)) return; // the announcements layer runs its own timer
     auto *app = AppController::instance();
     if (app->livePath() != path || app->liveCue() != cue) return;   // an action of the slide has started another one
     cancelAutoAdvance();

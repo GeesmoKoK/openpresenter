@@ -196,7 +196,8 @@ const Timeline::Run *Timeline::running(const QString &path) const
 
 Timeline::Run &Timeline::run(const QString &path)
 {
-    Run &r = m_run[Screens::instance()->isAnnouncement(path) ? 1 : 0];
+    const auto *scr = Screens::instance();
+    Run &r = m_run[scr->isAnnouncement(path) || (scr->announcementPath() == path && AppController::instance()->livePath() != path) ? 1 : 0];
     if (r.path != path) { stop(r.path); r = {}; r.path = path; }
     return r;
 }

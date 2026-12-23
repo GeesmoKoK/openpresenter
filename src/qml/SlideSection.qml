@@ -25,7 +25,7 @@ Item {
     Component.onCompleted: ready = true
     onLiveRowChanged: if (ready && liveRow >= 0) Qt.callLater(followLive)
     onHeightChanged: if (ready && !feed && liveRow >= 0) Qt.callLater(followLive)   // the panels around it move while they are laid out
-    function followLive() { if (titled && liveRow >= 0) showRow(liveRow) }
+    function followLive() { if (titled && liveRow >= 0 && typeof showRow === "function") showRow(liveRow) }   // not one that is being taken away
     readonly property bool isTable: view.viewMode === "table"
     readonly property string key: item ? item.uuid || "" : "single"
     readonly property bool grouped: view.groupedGrid

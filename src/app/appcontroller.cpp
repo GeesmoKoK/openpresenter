@@ -575,6 +575,8 @@ void AppController::removePlaylistItem(int index)
 {
     auto *pl = findPlaylist(m_playlist);
     if (!pl || index < 0 || index >= pl->items().items_size()) return;
+    const QString gone = pro::uuid(pl->items().items(index).uuid());
+    if (!gone.isEmpty() && (gone == m_liveUuid || gone == m_afterLive)) m_afterLive = index + 1 < pl->items().items_size() ? pro::uuid(pl->items().items(index + 1).uuid()) : QString();
     pl->mutable_items()->mutable_items()->DeleteSubrange(index, 1);
     playlistEdited();
 }
@@ -753,6 +755,17 @@ std::pair<QString, QString> AppController::itemFor(const QString &path) const
     return {};
 }
 
+bool AppController::announces(const QString &path, const QString &itemUuid) const
+{
+    if (Screens::instance()->isAnnouncement(path)) return true;
+    std::function<bool(const rv::data::Playlist &)> look = [&](const rv::data::Playlist &n) {
+        for (const auto &it : n.items().items())
+            if (it.has_presentation() && it.presentation().content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS && pro::uuid(it.uuid()) == itemUuid) return true;
+        return std::any_of(n.playlists().playlists().begin(), n.playlists().playlists().end(), look);
+    };
+    return !itemUuid.isEmpty() && look(m_playlists.root_node());
+}
+
 void AppController::startSelected()
 {
     const auto *doc = DocStore::instance()->get(m_selectedPath);
@@ -767,12 +780,14 @@ void AppController::triggerAs(const QString &path, int cue, int row, const QStri
     m_selectionMoved = false;
     const PinRef slide = DocStore::instance()->pin(path, cue);
     Builds::instance()->start(path, slide->id);
-    if (doc->content_destination() == rv::data::Action::CONTENT_DESTINATION_ANNOUNCEMENTS) { // own layer (SPEC §4.6)
+    m_announced = announces(path, itemUuid);
+    if (m_announced) { // own layer (SPEC §4.6)
         Screens::instance()->triggerAnnouncement(path, cue, itemUuid, arrangement, row);
         emit cueTriggered(path, cue);
         return;
     }
     m_liveUuid = m_startedUuid = itemUuid;
+    m_afterLive.clear();
     m_cueNext = false;
     m_live.show(path, cue, row, arrangement);
     // a Foreground leaves with the next slide, unless that brings its own media: then there is a transition between both
@@ -794,19 +809,22 @@ int AppController::nextCue() const
 void AppController::next(bool within)
 {
     if (!within && m_cueNext) { triggerItem(m_selectedItem); return; }
-    if (auto *scr = Screens::instance(); !within && scr->isAnnouncement(m_selectedPath) && m_live.path != m_selectedPath) {
-        if (scr->announcementPath() == m_selectedPath && scr->announcementSlide() >= 0) scr->nextAnnouncement();
-        else startSelected();
-        return;
+    bool passed = false;   // the last slide of an announcement of the playlist: the next item follows
+    if (auto *scr = Screens::instance(); !within && announces(m_selectedPath, m_selectedUuid) && m_live.path != m_selectedPath) {
+        if (scr->announcementPath() != m_selectedPath || scr->announcementSlide() < 0) { startSelected(); return; }
+        if (scr->nextAnnouncement() || m_selectedItem < 0) return;
+        passed = true;
     }
     // nothing live, or another item was selected (Up/Down, click): start the selected one at its first slide
-    if (!within && !m_selectedPath.isEmpty() && (m_live.path.isEmpty() || (m_selectionMoved && (m_live.path != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
+    if (!passed && !within && !m_selectedPath.isEmpty() && (m_live.path.isEmpty() || (m_selectionMoved && (m_live.path != m_selectedPath || (m_selectedItem >= 0 && !m_liveUuid.isEmpty() && m_liveUuid != m_selectedUuid))))) {
         startSelected();
         return;
     }
-    m_live.follow();   // a file that was replaced is read again without a signal
-    if (m_live.slide && Builds::instance()->next(m_live.path, m_live.id())) return; // On Click builds come before the next slide
-    if (int row = m_live.step(1); row >= 0) { triggerLive(m_live.order().at(row), row); return; }
+    if (!passed) {
+        m_live.follow();   // a file that was replaced is read again without a signal
+        if (m_live.slide && Builds::instance()->next(m_live.path, m_live.id())) return; // On Click builds come before the next slide
+        if (int row = m_live.step(1); row >= 0) { triggerLive(m_live.order().at(row), row); return; }
+    }
     if (within) return;
     // end of presentation: continue with the next presentation of the playlist; of the one it was started in, when another is only looked at
     int from = m_selectedItem >= 0 ? m_selectedItem : m_liveItem;
@@ -814,6 +832,10 @@ void AppController::next(bool within)
     if (m_selectedItem < 0 && !m_startedUuid.isEmpty())
         if (const auto [pl, at] = startedItem(); pl && at >= 0 && pro::uuid(pl->uuid()) != m_playlist) { other = pro::uuid(pl->uuid()); from = at; }
     const QVariantList items = itemsOf(other.isEmpty() ? m_playlist : other);
+    if (from < 0 && !m_live.path.isEmpty()) {   // the item on air was removed: what followed it. Started elsewhere: nothing follows
+        for (int i = 0; from < 0 && i < items.size(); ++i) if (!m_afterLive.isEmpty() && items[i].toMap()["uuid"].toString() == m_afterLive) from = i - 1;
+        if (m_afterLive.isEmpty() || (from < 0 && items.value(0).toMap()["uuid"].toString() != m_afterLive)) return;
+    }
     for (int i = from + 1; i < items.size(); ++i) {
         QVariantMap m = items[i].toMap();
         if (!other.isEmpty() && ((m["kind"] == "cue" && !m["missing"].toBool()) || (m["kind"] == "presentation" && !m["path"].toString().isEmpty()))) setCurrentPlaylist(other);   // shown there
@@ -827,7 +849,7 @@ void AppController::next(bool within)
 
 void AppController::previous(bool within)
 {
-    if (auto *scr = Screens::instance(); !within && scr->isAnnouncement(m_selectedPath) && m_live.path != m_selectedPath) {   // the layer that next() moves
+    if (auto *scr = Screens::instance(); !within && announces(m_selectedPath, m_selectedUuid) && m_live.path != m_selectedPath) {   // the layer that next() moves
         if (scr->announcementPath() == m_selectedPath) scr->previousAnnouncement();
         return;
     }

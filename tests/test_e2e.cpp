@@ -2769,6 +2769,73 @@ private slots:
         app->setCurrentPlaylist(before);
     }
 
+    // an item sent to Announcements in the playlist leaves the song on screen, and Next gets past it
+    void announcementItemsOfAPlaylist()
+    {
+        const QString before = app->currentPlaylist();
+        app->setCurrentPlaylist(app->createPlaylist("With notices"));
+        for (const char *s : {"Amazing Grace", "Holy Holy Holy", "It Is Well"}) app->addToPlaylist(lib(s));
+        js("win.setMode('show')");
+        js("LibraryOps.setItemDestination(1, true)");
+        auto rows = [&](const QString &song) { return int(pro::slidesInOrder(*DocStore::instance()->get(lib(song)), app->itemArrangement(app->selectedItem())).size()); };
+        auto *scr = Screens::instance();
+        app->setSelectedItem(0);
+        const int n = rows("Amazing Grace");
+        app->trigger(lib("Amazing Grace"), pro::slidesInOrder(*DocStore::instance()->get(lib("Amazing Grace")), app->itemArrangement(0))[n - 1].cueIndex, n - 1);
+        focusSlides();
+        key(Qt::Key_Right);
+        QCOMPARE(scr->announcementPath(), lib("Holy Holy Holy"));
+        QCOMPARE(app->livePath(), lib("Amazing Grace"));
+        const int notices = rows("Holy Holy Holy");
+        for (int i = 1; i < notices; ++i) { key(Qt::Key_Right); QCOMPARE(app->livePath(), lib("Amazing Grace")); }
+        key(Qt::Key_Right);                                  // past its last slide
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        QCOMPARE(app->liveRow(), 0);
+        QCOMPARE(scr->announcementPath(), lib("Holy Holy Holy"));
+        // a click on its slide, too
+        app->setSelectedItem(1);
+        QTRY_VERIFY(tile(0) && settled(tile(0)));
+        click(tile(0));
+        QCOMPARE(app->livePath(), lib("It Is Well"));
+        app->clearAll();
+        // the same song without that destination goes to the main layer
+        js("LibraryOps.setItemDestination(1, false)");
+        app->setSelectedItem(1);
+        app->startSelected();
+        QCOMPARE(app->livePath(), lib("Holy Holy Holy"));
+        app->clearAll();
+        app->setCurrentPlaylist(before);
+    }
+
+    // the item on air is removed: at its end what followed it comes, not the first song again
+    void nextAfterTheItemOnAirWasRemoved()
+    {
+        const QString before = app->currentPlaylist();
+        app->setCurrentPlaylist(app->createPlaylist("Tidied"));
+        for (const char *s : {"Amazing Grace", "It Is Well", "Holy Holy Holy", "Amazing Grace"}) app->addToPlaylist(lib(s));
+        js("win.setMode('show')");
+        auto last = [&](int item, const QString &song) {
+            app->setSelectedItem(item);
+            const auto order = pro::slidesInOrder(*DocStore::instance()->get(lib(song)), app->itemArrangement(item));
+            app->trigger(lib(song), order.last().cueIndex, int(order.size()) - 1);
+        };
+        last(1, "It Is Well");
+        app->removePlaylistItem(1);
+        app->removePlaylistItem(1);                          // what followed goes as well: the one after it
+        focusSlides();
+        key(Qt::Key_Right);
+        QCOMPARE(app->livePath(), lib("Amazing Grace"));
+        QCOMPARE(app->selectedItem(), 1);
+        last(1, "Amazing Grace");
+        app->removePlaylistItem(1);                          // the last one: nothing follows
+        const int row = app->liveRow();
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveRow(), row);
+        QCOMPARE(app->selectedItem(), -1);
+        app->clearAll();
+        app->setCurrentPlaylist(before);
+    }
+
     static QObject *slideDrag(QQuickItem *tile)
     {
         for (QObject *o : tile->findChildren<QObject *>()) if (QByteArray(o->metaObject()->className()).startsWith("SlideDrag")) return o;

@@ -85,6 +85,8 @@ public:
     Q_INVOKABLE void addHeader(const QString &name, const QColor &color, int index = -1);
     Q_INVOKABLE void addPlaceholder(const QString &name, int index = -1);
     Q_INVOKABLE void removePlaylistItem(int index);
+    bool announces(const QString &path, const QString &itemUuid) const;   // for the announcements layer: the presentation itself, or this item of a playlist
+    bool announced() const { return m_announced; }                        // the slide triggered last went there
     Q_INVOKABLE void movePlaylistItem(int from, int to);
     Q_INVOKABLE void copyPlaylistItem(int index, const QString &playlist);   // to the end of another one, with its arrangement
     Q_INVOKABLE void setPlaylistItemArrangement(int index, const QString &arrangementUuid);
@@ -181,7 +183,7 @@ private:
 
     QString m_root, m_library;
     QFileSystemWatcher m_watcher;
-    bool m_cueNext = false;
+    bool m_cueNext = false, m_announced = false;
     bool m_selectionMoved = false;   // the operator picked another item since the last trigger (Up/Down, click)     // a media item is selected and not shown yet: Next shows it
     QTimer m_rescan;
     QDateTime m_playlistTime;    // of the version in memory
@@ -190,6 +192,7 @@ private:
     QString m_playlist, m_selectedPath;
     bool m_editing = false;
     int m_selectedItem = -1, m_liveItem = -1;
+    QString m_afterLive;     // the item on air was removed: what followed it
     QString m_selectedUuid, m_liveUuid, m_startedUuid;   // playlist item uuids; empty outside a playlist. m_startedUuid: also of a media item
     OnAir m_live;
     QString m_mediaSource, m_audioSource, m_stageMessage;

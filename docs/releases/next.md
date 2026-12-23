@@ -16,3 +16,5 @@ Changes after 0.2.5, for the notes of the next version.
 - Return shows a media item that was reached with the arrow keys.
 - Looking at another playlist during the last slide of a song no longer makes Next show a song of that playlist: it goes on in the one that is on air.
 - Undo in the stage editor shows the layout it changes.
+- A playlist item whose destination is Announcements now really goes to the announcements layer and leaves the song on screen; Next goes on with the following item after its last slide.
+- Removing the item on air from the playlist, or starting a song from the library, no longer makes Next begin the playlist from the top.
