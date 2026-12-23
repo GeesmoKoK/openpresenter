@@ -207,9 +207,8 @@ void CalendarSchedule::check(const QDateTime &now)
 {
     const QDateTime from = m_last;
     m_last = now;
-    if (!m_doc.active()) return;
-    bool any = false;
-    for (const auto &e : m_doc.events())
-        if (calmath::occursBetween(e, from, now)) { test(pro::uuid(e.uuid())); any = true; }
-    if (any) emit startsChanged();   // an event that does not repeat is over
+    QStringList due;
+    for (const auto &e : m_doc.events()) if (calmath::occursBetween(e, from, now)) due << pro::uuid(e.uuid());
+    if (m_doc.active()) for (const QString &id : std::as_const(due)) test(id);
+    if (!due.isEmpty()) { emit startsChanged(); emit calendarChanged(); }   // its next time is another, or it is over
 }

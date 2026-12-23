@@ -38,19 +38,18 @@ ScreensToolWindow {
         ComboBox {
             Layout.preferredWidth: 240
             model: parent.options
-            currentIndex: Math.max(0, parent.options.indexOf(Prefs.value(parent.key, parent.options[parent.def])))
+            currentIndex: { if (win.prefsRev < 0) return 0; return Math.max(0, parent.options.indexOf(Prefs.value(parent.key, parent.options[parent.def]))) }
             onActivated: Prefs.setValue(parent.key, currentText)
         }
     }
     component Field: RowLayout {
         property string key; property alias text: fl.text; property string def: ""; property bool password: false; property string hint
         Label { id: fl; color: Theme.text; Layout.preferredWidth: 200 }
-        TextField {
-            Layout.preferredWidth: 240
-            text: Prefs.value(parent.key, parent.def)
+        ShowControlsField {
+            Layout.preferredWidth: 240; implicitHeight: 26; font.pixelSize: Theme.body
+            value: { if (win.prefsRev < 0) return ""; return Prefs.value(parent.key, parent.def) }
             placeholderText: parent.hint
             echoMode: parent.password ? TextInput.Password : TextInput.Normal
-            color: Theme.text; background: Rectangle { color: Theme.field }
             onEditingFinished: Prefs.setValue(parent.key, text)
         }
     }
@@ -130,7 +129,7 @@ ScreensToolWindow {
                 Label { text: qsTr("Asks GitHub for the latest version when the program opens. Nothing is installed without asking you."); color: Theme.textDim; font.pixelSize: Theme.small }
                 Button { text: qsTr("Check Now"); onClicked: Updates.check(true) }
                 Section { text: qsTr("Copyright Display") }
-                Field { key: "ccli/license"; text: qsTr("CCLI License Number") }
+                Field { objectName: "ccliLicense"; key: "ccli/license"; text: qsTr("CCLI License Number") }
                 Check { key: "ccli/display"; text: qsTr("Display copyright information") }
                 Choice { key: "ccli/when"; text: qsTr("Show on"); options: [qsTr("First Slide"), qsTr("Last Slide"), qsTr("First and Last Slides"), qsTr("All Slides")] }
                 Field { key: "ccli/template"; text: qsTr("Layout"); def: Prefs.copyrightTemplate }
@@ -143,7 +142,7 @@ ScreensToolWindow {
             }
             Page { // Import
                 Section { text: qsTr("Scaling") }
-                Choice { key: "import/fgScale"; text: qsTr("Foreground"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
+                Choice { objectName: "importScale"; key: "import/fgScale"; text: qsTr("Foreground"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
                 Choice { key: "import/bgScale"; text: qsTr("Background"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
                 Check { key: "import/blur"; text: qsTr("Blur fill behind scaled media") }
                 Section { text: qsTr("Image") }
@@ -190,7 +189,7 @@ ScreensToolWindow {
                     ComboBox {
                         Layout.preferredWidth: 300
                         model: [qsTr("System Default")].concat(devices.audioOutputs.map(d => d.description))
-                        currentIndex: Math.max(0, model.indexOf(Prefs.value("audio/output", "")))
+                        currentIndex: { if (win.prefsRev < 0) return 0; return Math.max(0, model.indexOf(Prefs.value("audio/output", ""))) }
                         onActivated: Prefs.setValue("audio/output", index === 0 ? "" : currentText)
                     }
                 }
@@ -221,8 +220,8 @@ ScreensToolWindow {
                 Check { key: "sync/enabled"; text: qsTr("Sync with a shared folder when OpenPresenter starts") }
                 RowLayout {
                     Label { text: qsTr("Sync folder"); color: Theme.text; Layout.preferredWidth: 200 }
-                    Label { id: syncFolder; textFormat: Text.PlainText; text: Prefs.value("sync/folder", qsTr("None")); color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
-                    Button { text: qsTr("Choose…"); onClicked: { folderDlg.apply = p => { Prefs.setValue("sync/folder", p); syncFolder.text = p }; folderDlg.open() } }
+                    Label { id: syncFolder; textFormat: Text.PlainText; text: win.prefsRev < 0 ? "" : Prefs.value("sync/folder", qsTr("None")); color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
+                    Button { text: qsTr("Choose…"); onClicked: { folderDlg.apply = p => { Prefs.setValue("sync/folder", p) }; folderDlg.open() } }
                 }
                 Choice { key: "sync/direction"; text: qsTr("Direction"); options: ["both", "up", "down"] }
                 Check { key: "sync/Libraries"; def: true; text: qsTr("Libraries") }

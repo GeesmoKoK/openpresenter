@@ -75,9 +75,12 @@ ScreensToolWindow {
                                 ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 24; implicitHeight: 22; onClicked: { addMenu.type = sect.type; addMenu.popup() } ToolTip.text: qsTr("Add Screen") }
                             }
                             Repeater {
-                                model: { if (Screens.revision < 0) return undefined; return Screens.screens.filter(s => s.type === sect.type) }
+                                readonly property var rows: { if (Screens.revision < 0) return []; return Screens.screens.filter(s => s.type === sect.type) }
+                                model: rows.length   // a number: a click that ends the typing of a name must still find its row
+                                id: rep
                                 delegate: Rectangle {
-                                    required property var modelData
+                                    required property int index
+                                    readonly property var modelData: rep.rows[index] || ({ outputs: [{}] })
                                     width: listCol.width; height: 40;
                                     color: win.sel === modelData.uuid ? Theme.picked : ma.containsMouse ? Theme.controlHover : "transparent"
                                     opacity: modelData.enabled ? 1 : 0.45
@@ -230,14 +233,14 @@ ScreensToolWindow {
                     // Screen
                     ColumnLayout {
                         spacing: 6
-                        ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.cur.name || ""; onEditingFinished: if (text !== win.cur.name) win.setS("name", text) } }
+                        ScreensField { label: qsTr("Name"); TextField { objectName: "screenName"; Layout.fillWidth: true; implicitHeight: 24; text: win.cur.name || ""; onEditingFinished: if (text !== win.cur.name) win.setS("name", text) } }
                         ScreensField { label: qsTr("Output Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.o ? win.o.name : ""; onEditingFinished: win.setO("name", text) } }
                         ScreensField {
                             label: qsTr("Screen Color")
                             Check { checked: !!win.cur.colorEnabled; onToggled: win.setS("colorEnabled", checked) }
                             Repeater {
                                 model: ["#000000", "#FFFFFF", "#1E3A8A", "#14532D", "#7F1D1D", "#00B140"]
-                                Rectangle { width: 20; height: 20; color: modelData; border.color: Qt.colorEqual(win.cur.color, modelData) ? Theme.select : Theme.textDisabled; border.width: 2
+                                Rectangle { width: 20; height: 20; color: modelData; border.color: !!win.cur.color && Qt.colorEqual(win.cur.color, modelData) ? Theme.select : Theme.textDisabled; border.width: 2
                                             MouseArea { anchors.fill: parent; onClicked: { win.setS("color", modelData); win.setS("colorEnabled", true) } } }
                             }
                         }

@@ -101,7 +101,7 @@ rv::data::Slide buildSlide(const QString &text, const rv::data::Slide *theme)
 } // namespace msgtext
 
 // Theme ("template") slide from <proRoot>/Themes/<name>[.*], parsed as rv.data.Template.Document.
-static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Slide &out)
+static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Slide &out, int *index = nullptr)
 {
     const QString name = QString::fromStdString(id.name());
     if (name.isEmpty()) return false;
@@ -111,9 +111,11 @@ static bool themeSlide(const rv::data::TemplateIdentification &id, rv::data::Sli
         if (Themes::nameOf(it.filePath()) != name && it.fileInfo().fileName() != name) continue;
         rv::data::Template::Document doc;
         if (!ctl::loadFile(it.filePath(), doc) || !doc.slides_size()) continue;
-        for (const auto &s : doc.slides())
-            if (pro::uuid(s.base_slide().uuid()) == pro::uuid(id.slide_uuid()) && id.has_slide_uuid()) { out = s.base_slide(); return true; }
-        out = doc.slides(std::min<int>(int(id.slide_index()), doc.slides_size() - 1)).base_slide();
+        int at = std::min<int>(int(id.slide_index()), doc.slides_size() - 1);
+        for (int i = 0; i < doc.slides_size() && id.has_slide_uuid(); ++i)
+            if (pro::uuid(doc.slides(i).base_slide().uuid()) == pro::uuid(id.slide_uuid())) { at = i; break; }
+        out = doc.slides(at).base_slide();
+        if (index) *index = at;
         return true;
     }
     return false;
@@ -328,8 +330,20 @@ void Messages::setTheme(const QString &uuid, const QString &theme, int slideInde
     auto *m = mfind(uuid);
     if (!m) return;
     if (theme.isEmpty()) m->clear_template_();
-    else { m->mutable_template_()->set_name(theme.toStdString()); m->mutable_template_()->set_slide_index(uint32_t(slideIndex)); }
+    else {
+        m->mutable_template_()->set_name(theme.toStdString()); m->mutable_template_()->set_slide_index(uint32_t(std::max(0, slideIndex)));
+        m->mutable_template_()->clear_slide_uuid();   // that of the slide it had
+        if (rv::data::Slide s; themeSlide(m->template_(), s) && s.has_uuid()) *m->mutable_template_()->mutable_slide_uuid() = s.uuid();
+    }
     changed();
+}
+
+int Messages::themeSlideIndex(const QString &uuid) const
+{
+    int i = 0;
+    rv::data::Slide s;
+    if (const auto *m = const_cast<Messages *>(this)->mfind(uuid); m && m->has_template_()) themeSlide(m->template_(), s, &i);
+    return i;
 }
 
 void Messages::themeRenamed(const QString &was, const QString &now)

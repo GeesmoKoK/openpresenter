@@ -14,3 +14,7 @@ Changes after 0.2.4, for the notes of the next version.
 - Props: deleting a prop asks first, and giving it another name in the Props Editor no longer empties Undo.
 - A duplicated Look is named after the one it was copied from.
 - Props, messages and masks that are being drawn are kept in memory only: nothing is read from or written to the shared temporary folder.
+- Calendar: an open calendar shows the following date once an event has run, so Skip Next skips the right one.
+- An All Caps text box keeps its capitals when it is emptied and filled again.
+- Messages can use any slide of a theme.
+- Settings show the new values after Reset All Settings. In the Screens window one click selects another screen after typing a name.

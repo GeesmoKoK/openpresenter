@@ -1,3 +1,5 @@
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QtTest>
 #include <QGuiApplication>
 #include <QTemporaryDir>
@@ -552,6 +554,41 @@ private slots:
     }
 
 private slots:
+    // a box that was emptied keeps its capitals for what is typed next
+    void emptyTextKeepsItsCapitals()
+    {
+        rv::data::Graphics::Text t;
+        t.mutable_attributes()->set_capitalization(rv::data::Graphics::Text::Attributes::CAPITALIZATION_ALL_CAPS);
+        QTextDocument d;
+        rtf::load(t, &d);
+        QVERIFY(d.isEmpty());
+        QTextCursor(&d).insertText("amazing love");
+        rtf::store(&d, &t);
+        QCOMPARE(int(t.attributes().capitalization()), 1);
+        QCOMPARE(t.attributes().custom_attributes_size(), 0);
+    }
+
+    // the list of an open Calendar follows an event that has run, also while the calendar is off
+    void calendarShowsWhatHasRun()
+    {
+        auto *cal = CalendarSchedule::instance();
+        const bool was = cal->active();
+        cal->setActive(false);
+        const QString id = cal->add("Soon");
+        const QDateTime at = QDateTime::currentDateTime().addSecs(120);
+        cal->setInfo(id, "Soon", "", at);
+        cal->check(at.addSecs(-60));
+        QSignalSpy shown(cal, &CalendarSchedule::calendarChanged), ran(cal, &CalendarSchedule::fired);
+        cal->check(at.addSecs(-30));
+        QCOMPARE(shown.size(), 0);
+        cal->check(at.addSecs(1));
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(ran.size(), 0);
+        cal->check(QDateTime::currentDateTime());
+        cal->remove(id);
+        cal->setActive(was);
+    }
+
     // what is drawn in memory is never read from the shared temporary folder, nor written there
     void scratchDocumentsStayInMemory()
     {

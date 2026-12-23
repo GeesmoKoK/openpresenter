@@ -532,6 +532,13 @@ void load(const rv::data::Graphics::Text &t, QTextDocument *doc)
     toDocument(QByteArray::fromStdString(t.rtf_data()), doc);
     const auto &a = t.attributes();
     auto caps = [&](int from, int to, int k) {
+        if (doc->isEmpty()) {   // for what will be typed
+            QTextCharFormat f;
+            f.setProperty(Caps, std::clamp(k, 0, 4));
+            f.setFontCapitalization(k == 1 ? QFont::AllUppercase : k == 2 ? QFont::SmallCaps : QFont::MixedCase);
+            QTextCursor(doc).mergeBlockCharFormat(f);
+            return;
+        }
         formatRange(doc, from, to, [k = std::clamp(k, 0, 4)](QTextCharFormat &f) {
             f.setProperty(Caps, k);
             f.setFontCapitalization(k == 1 ? QFont::AllUppercase : k == 2 ? QFont::SmallCaps : QFont::MixedCase);

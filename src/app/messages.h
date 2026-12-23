@@ -64,6 +64,7 @@ public:
     Q_INVOKABLE void setVisibleOnNetwork(const QString &uuid, bool on);
     void themeRenamed(const QString &was, const QString &now);
     Q_INVOKABLE void setTheme(const QString &uuid, const QString &theme, int slideIndex = 0);
+    Q_INVOKABLE int themeSlideIndex(const QString &uuid) const;   // where the theme slide of the message is now
     Q_INVOKABLE QStringList tokenSuggestions() const;            // timer names + Clock
     Q_INVOKABLE QString preview(const QString &uuid) const;
     Q_INVOKABLE void show(const QString &uuid);

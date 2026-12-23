@@ -154,9 +154,13 @@ Item {
                     Label2 { text: qsTr("Theme") }
                     ShowControlsCombo {
                         Layout.fillWidth: true; implicitHeight: 22; font.pixelSize: Theme.small
-                        model: [qsTr("Default (lower third)")].concat(Messages.themes)
-                        currentIndex: root.msg && root.msg.theme ? Math.max(0, Messages.themes.indexOf(root.msg.theme) + 1) : 0
-                        onActivated: Messages.setTheme(root.selected, currentIndex > 0 ? Messages.themes[currentIndex - 1] : "", 0)
+                        objectName: "messageTheme"
+                        readonly property var choices: [{ theme: "", slide: 0, name: qsTr("Default (lower third)") }].concat(...Themes.themes.map(t =>
+                            t.slides.map((s, i) => ({ theme: t.name, slide: i, name: t.slides.length > 1 ? t.name + " ▸ " + (s || (i + 1)) : t.name }))))
+                        model: choices.map(c => c.name)
+                        currentIndex: { if (!root.msg || !root.msg.theme) return 0
+                            const at = Messages.themeSlideIndex(root.selected); return Math.max(0, choices.findIndex(c => c.theme === root.msg.theme && c.slide === at)) }
+                        onActivated: { const c = choices[currentIndex]; Messages.setTheme(root.selected, c.theme, c.slide) }
                     }
                 }
                 RowLayout {

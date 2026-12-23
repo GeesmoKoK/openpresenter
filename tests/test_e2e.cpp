@@ -2164,6 +2164,66 @@ private slots:
         QTRY_COMPARE(QGuiApplication::focusWindow(), win);
     }
 
+    // settings that change elsewhere (Reset) show in drop-downs and text fields too, but not over what is being typed
+    void openSettingsFollowTheirValues()
+    {
+        js("settingsWindow.show()");
+        QTRY_VERIFY(titled("Settings"));
+        QQuickWindow *w = titled("Settings");
+        const auto shut = qScopeGuard([&] { js("Prefs.setValue('ccli/license', ''); Prefs.setValue('import/fgScale', 'Scale to Fit')"); w->close(); win->requestActivate(); });
+        QObject *field = w->findChild<QObject *>("ccliLicense"), *box = w->findChild<QObject *>("importScale");
+        QVERIFY(field && box);
+        auto text = [&] { for (QObject *o : field->findChildren<QObject *>()) if (o->property("cursorPosition").isValid()) return o->property("text").toString(); return QString("?"); };
+        auto choice = [&] { for (QObject *o : box->findChildren<QObject *>()) if (o->property("displayText").isValid()) return o->property("displayText").toString(); return QString("?"); };
+        js("Prefs.setValue('ccli/license', '777'); Prefs.setValue('import/fgScale', 'Stretch to Fill')");
+        QTRY_COMPARE(text(), QString("777"));
+        QCOMPARE(choice(), QString("Stretch to Fill"));
+        js("Prefs.setValue('ccli/license', ''); Prefs.setValue('import/fgScale', 'Scale to Fit')");
+        QTRY_COMPARE(text(), QString());
+        QCOMPARE(choice(), QString("Scale to Fit"));
+    }
+
+    // one click selects another screen, also when it ends the typing of a name
+    void oneClickSelectsAnotherScreen()
+    {
+        auto *s = Screens::instance();
+        const QString a = s->addScreen("audience", "single", {}, "First one"), b = s->addScreen("audience", "single", {}, "Second one");
+        js("Screens.windowRequested('screens')");
+        QTRY_VERIFY(titled("Screens"));
+        QQuickWindow *w = titled("Screens");
+        const auto shut = qScopeGuard([&] { w->close(); s->removeScreen(a); s->removeScreen(b); win->requestActivate(); });
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        w->setProperty("sel", a);
+        QTRY_VERIFY(item("screenName", w->contentItem()));
+        QQuickItem *name = item("screenName", w->contentItem());
+        QTRY_COMPARE(name->property("text").toString(), QString("First one"));
+        name->forceActiveFocus();
+        QMetaObject::invokeMethod(name, "selectAll");
+        for (const char *c = "Hall"; *c; ++c) QTest::keyClick(w, *c);
+        QTRY_VERIFY(labelled("Second one", w->contentItem()));
+        clickOn(w, labelled("Second one", w->contentItem()));
+        QTRY_COMPARE(w->property("sel").toString(), b);
+        QCOMPARE(s->screen(a)["name"].toString(), QString("Hall"));
+        QCOMPARE(s->screen(b)["name"].toString(), QString("Second one"));
+    }
+
+    // a message can take any slide of a theme, and stays with it
+    void messagesTakeAThemeSlide()
+    {
+        const QString theme = js("Themes.add('Church')").toString(), m = js("Messages.add('Car')").toString();
+        const auto gone = qScopeGuard([&] { js("Messages.remove('" + m + "'); Themes.remove('" + theme + "')"); });
+        const int n = js("Themes.themes.find(t => t.name === 'Church').slides.length").toInt();
+        QVERIFY(n > 1);
+        js(QString("Messages.setTheme('%1', 'Church', %2)").arg(m).arg(n - 1));
+        QCOMPARE(js("Messages.themeSlideIndex('" + m + "')").toInt(), n - 1);
+        js("SlideOps.deleteSlide('" + theme + "', 0)");
+        js("DocStore.save('" + theme + "')");
+        QTRY_COMPARE(js("Themes.themes.find(t => t.name === 'Church').slides.length").toInt(), n - 1);
+        QCOMPARE(js("Messages.themeSlideIndex('" + m + "')").toInt(), n - 2);
+    }
+
     // the playlist row shows the name an arrangement has now
     void renamedArrangementIsRenamedInThePlaylist()
     {
