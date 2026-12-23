@@ -133,9 +133,9 @@ QColor Prefs::groupColor(const QString &name) const
 void Prefs::useInterfaceFont()
 {
     const QString name = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(":/qt/qml/OpenPresenter/src/fonts/HankenGrotesk-wght.ttf")).value(0);
-    if (name.isEmpty()) return;   // the system's own then
     QFont ui = QGuiApplication::font();
-    ui.setFamily(name);
+    if (!name.isEmpty()) ui.setFamily(name);
+    ui.setPixelSize(12);   // Theme.body: texts without a size of their own are the same on every system
     QGuiApplication::setFont(ui);
 }
 
