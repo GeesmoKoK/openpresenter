@@ -405,7 +405,7 @@ private slots:
         auto *timers = Timers::instance();
         const QString t = timers->add("Doors"), m = ms->add("Starts");
         timers->setType(t, "countdownToTime");
-        const QTime past = QTime::currentTime().addSecs(-60);
+        const QTime now = QTime::currentTime(), past = now.addSecs(-std::min(60, QTime(0, 0).secsTo(now)));   // not 23:59 in the first minute of the day
         timers->setTimeOfDay(t, past.toString("HH:mm"), rv::data::Timer::Configuration::TimerTypeCountdownToTime::TIME_PERIOD_24);
         ms->setText(m, "In {Doors}");
         ms->setClearType(m, rv::data::Message::CLEAR_TYPE_AFTER_TIMERS);

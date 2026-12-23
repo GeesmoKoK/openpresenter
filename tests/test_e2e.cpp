@@ -2700,6 +2700,39 @@ private slots:
         QVERIFY(app->deletePresentation(f));
     }
 
+    // passages stand in the playlist in the order they were saved; Return shows a media item, like Space
+    void passagesInOrderAndReturnOnMedia()
+    {
+        QVERIFY(js("Bibles.importFile('" FIXTURES "/bible/kjv-sample.json')").toBool());
+        const QString pl = app->createPlaylist("Readings"), before = app->currentPlaylist();
+        app->setCurrentPlaylist(pl);
+        app->addToPlaylist(lib("It Is Well"));
+        app->addMediaToPlaylist({QUrl::fromLocalFile(tmp->filePath("root/Media/red.png")).toString()});
+        app->setSelectedItem(0);
+        QStringList made;
+        for (const char *v : {"Psalm 23:1", "Psalm 23:2", "Psalm 23:1-2"}) {
+            QVERIFY(js(QString("Bibles.show('%1')").arg(v)).toBool());
+            QVERIFY(js("Bibles.saveToPlaylist()").toBool());
+            made << js("Bibles.reference").toString();
+        }
+        QCOMPARE(app->selectedItem(), 0);
+        QStringList names;
+        for (const QVariant &i : app->playlistItems()) names << i.toMap()["name"].toString();
+        QCOMPARE(names.size(), 5);
+        for (int i = 0; i < 3; ++i) QVERIFY2(names[i + 1].startsWith(made[i] + " ("), qPrintable(names.join(" | ")));
+        app->clearAll();
+        js("win.setMode('show')");
+        focusSlides();
+        for (int i = 0; i < 4; ++i) key(Qt::Key_Down);
+        QTRY_COMPARE(app->selectedItem(), 4);
+        QVERIFY(app->mediaSource().isEmpty());
+        key(Qt::Key_Return);
+        QTRY_VERIFY(app->mediaSource().contains("red"));
+        app->clearAll();
+        for (const QVariant &i : app->playlistItems()) if (const QString f = i.toMap()["path"].toString(); f.contains("23")) QVERIFY(app->deletePresentation(f));
+        app->setCurrentPlaylist(before);
+    }
+
     static QObject *slideDrag(QQuickItem *tile)
     {
         for (QObject *o : tile->findChildren<QObject *>()) if (QByteArray(o->metaObject()->className()).startsWith("SlideDrag")) return o;

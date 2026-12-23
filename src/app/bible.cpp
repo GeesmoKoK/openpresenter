@@ -732,7 +732,11 @@ bool Bibles::saveToPlaylist()
     if (app->currentPlaylist().isEmpty()) return false;
     const QString path = saveAsPresentation();
     if (path.isEmpty()) return false;
-    app->addToPlaylist(path, app->selectedItem() >= 0 ? app->selectedItem() + 1 : -1);
+    int at = app->selectedItem() >= 0 ? app->selectedItem() + 1 : -1;
+    const QVariantList items = app->playlistItems();
+    while (at >= 0 && at < items.size() && m_saved.contains(items[at].toMap()["path"].toString())) ++at;   // after those saved before, in the order of reading
+    app->addToPlaylist(path, at);
+    m_saved << path;
     return true;
 }
 

@@ -121,7 +121,11 @@ Rectangle {
         const cues = targets(cue)
         slideOp(() => { cues.forEach(c => SlideOps.assignGroup(path, c, g)) })
     }
-    function triggerSelected() { if (currentCue >= 0) App.trigger(path, currentCue, selectedRow) }
+    function triggerSelected() {
+        const item = App.playlistItems[App.selectedItem]
+        if (currentCue >= 0) App.trigger(path, currentCue, selectedRow)
+        else if (item && item.kind === "cue" && !item.missing) App.triggerItem(App.selectedItem)
+    }
 
     function triggerNumber(n) {   // typed slide number + Enter; a number without a slide does nothing
         const cue = slides.cueAt(n - 1)

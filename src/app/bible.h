@@ -110,6 +110,7 @@ private:
     QVector<bible::Translation> m_list;
     int m_current = 0;
     QString m_preview, m_reference;
+    QStringList m_saved;          // passages put into a playlist
     int m_per = 1;             // verses per slide of the preview
     bible::Ref m_ref;
 };

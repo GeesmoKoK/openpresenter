@@ -12,3 +12,5 @@ Changes after 0.2.5, for the notes of the next version.
 - A drag in the editor is one undo step, also when the mouse rests on the way.
 - Align, distribute, snapping and selecting with a rectangle follow a rotated object as it is seen.
 - Resizing an object snaps to the slide, the guides and the other objects; Alt turns it off.
+- Bible passages saved to a playlist one after another stand in the order they were saved.
+- Return shows a media item that was reached with the arrow keys.
