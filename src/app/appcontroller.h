@@ -85,6 +85,7 @@ public:
     Q_INVOKABLE void addPlaceholder(const QString &name, int index = -1);
     Q_INVOKABLE void removePlaylistItem(int index);
     Q_INVOKABLE void movePlaylistItem(int from, int to);
+    Q_INVOKABLE void copyPlaylistItem(int index, const QString &playlist);   // to the end of another one, with its arrangement
     Q_INVOKABLE void setPlaylistItemArrangement(int index, const QString &arrangementUuid);
     Q_INVOKABLE bool importPlaylistFile(const QString &file);
     Q_INVOKABLE bool savePlaylists();

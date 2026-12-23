@@ -385,6 +385,10 @@ private slots:
             QTRY_VERIFY(item("canvasTextEdit")->hasActiveFocus());
             QCOMPARE(js("EditorOps.props['font.size']").toDouble() == 44, leave == Qt::Key_Return);
         }
+        const bool bold = js("EditorOps.props.bold").toBool();
+        click(item("style-bold"));                          // the button does not take the keyboard
+        QTRY_COMPARE(js("EditorOps.props.bold").toBool(), !bold);
+        QVERIFY(item("canvasTextEdit")->hasActiveFocus());
         QTest::keyClick(win, 't');
         QTest::keyClick(win, Qt::Key_Escape);
         QTRY_VERIFY(!item("canvasTextEdit"));
@@ -396,6 +400,96 @@ private slots:
             if (!pro::loadPresentation(lib("Plain Song"), p)) return false;
             return pro::slideText(pro::slideOf(p.cues(pro::slidesInOrder(p)[0].cueIndex))->base_slide()).contains("Edited by the test");
         }()));
+    }
+
+    void shiftDragKeepsTheSelection()
+    {
+        select("Amazing Grace");
+        win->setProperty("mode", "edit");
+        focusSlides();
+        QTRY_VERIFY(js("EditorOps.elements.length").toInt() > 0);
+        const int n = js("EditorOps.elements.length").toInt();
+        js("EditorOps.insert('shape', 1)");
+        QTRY_COMPARE(js("EditorOps.elements.length").toInt(), n + 1);
+        const QString e = QString("EditorOps.elements[%1]").arg(n);
+        js(QString("EditorOps.setGeometry(%1, 700, 400, 300, 200)").arg(n));
+        QTest::qWait(100);
+        QQuickItem *page = item("editCanvas");
+        QVERIFY(page);
+        const qreal zoom = page->width() / js("EditorOps.slideSize.width").toDouble();
+        auto at = [&](qreal x, qreal y) { return page->mapToScene(QPointF(x, y) * zoom).toPoint(); };
+        QTest::mouseClick(win, Qt::LeftButton, {}, at(850, 500));
+        QTRY_COMPARE(js("EditorOps.selection.join()").toString(), QString::number(n));
+        const double x = js(e + ".x").toDouble(), y = js(e + ".y").toDouble();
+        QTest::mousePress(win, Qt::LeftButton, Qt::ShiftModifier, at(850, 500));
+        for (int i = 1; i <= 8; ++i) {
+            const QPoint p = at(850 + i * 25, 500 + i * 4);
+            QMouseEvent move(QEvent::MouseMove, p, win->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+            QCoreApplication::sendEvent(win, &move);
+        }
+        QTest::mouseRelease(win, Qt::LeftButton, Qt::ShiftModifier, at(1050, 532));
+        QTRY_VERIFY(js(e + ".x").toDouble() > x + 100);
+        QCOMPARE(js(e + ".y").toDouble(), y);
+        QCOMPARE(js("EditorOps.selection.join()").toString(), QString::number(n));
+        QTest::mouseClick(win, Qt::LeftButton, Qt::ShiftModifier, at(1050, 500));              // without a move: out of the selection
+        QTRY_COMPARE(js("EditorOps.selection.length").toInt(), 0);
+        QTest::mouseClick(win, Qt::LeftButton, Qt::ShiftModifier, at(1050, 500));
+        QTRY_COMPARE(js("EditorOps.selection.length").toInt(), 1);
+        js("EditorOps.removeSelected()");
+        QTRY_COMPARE(js("EditorOps.elements.length").toInt(), n);
+        win->setProperty("mode", "show");
+    }
+
+    void playlistItemsAreDropped()
+    {
+        const QString other = app->createPlaylist("Next Week"), open = app->createPlaylist("This Week");
+        app->setCurrentPlaylist(open);
+        app->addToPlaylist(lib("It Is Well"));
+        app->addPlaceholder("Opening song");
+        app->addToPlaylist(lib("Amazing Grace"));
+        app->addPlaceholder("Closing song");
+        const auto *doc = DocStore::instance()->get(lib("Amazing Grace"));
+        const QString arr = doc->arrangements_size() ? QString::fromStdString(doc->arrangements(0).uuid().string()) : QString();
+        if (!arr.isEmpty()) app->setPlaylistItemArrangement(2, arr);
+        QQuickItem *detail = item("detailList"), *outline = item("outlineList");
+        auto names = [&] { QStringList l; for (const auto &i : app->playlistItems()) l << i.toMap()["name"].toString(); return l; };
+        auto row = [&](int i) { QQuickItem *r = nullptr; QMetaObject::invokeMethod(detail, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, i)); return r; };
+        auto center = [](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint(); };
+        auto drag = [&](int from, QPoint to) {
+            settled(row(from));
+            const QPoint at = center(row(from));
+            QTest::mousePress(win, Qt::LeftButton, {}, at);
+            for (int i = 1; i <= 10; ++i) { QTest::mouseMove(win, at + (to - at) * i / 10); QTest::qWait(10); }
+            QTest::mouseRelease(win, Qt::LeftButton, {}, to);
+        };
+        QTRY_VERIFY(detail->property("count").toInt() == 4 && row(3));
+        settled(detail);   // the panels take their places after the change of view
+        const QStringList was = names();
+        // onto the name of another playlist: a copy with its arrangement
+        QVERIFY(QMetaObject::invokeMethod(outline, "positionViewAtEnd"));
+        QTRY_VERIFY(labelled("Next Week", outline) && outline->contains(outline->mapFromScene(center(labelled("Next Week", outline)))));
+        drag(2, center(labelled("Next Week", outline)));
+        QTRY_COMPARE(js("App.playlists.find(p => p.uuid === '" + other + "').count").toInt(), 1);
+        QCOMPARE(names(), was);
+        const QVariantMap mine = app->playlistItems()[2].toMap();
+        app->setCurrentPlaylist(other);
+        const QVariantMap copy = app->playlistItems()[0].toMap();
+        QCOMPARE(copy["path"], mine["path"]);
+        QCOMPARE(copy["arrangement"], mine["arrangement"]);
+        QVERIFY(copy["uuid"] != mine["uuid"]);
+        app->setCurrentPlaylist(open);
+        // onto a placeholder: the song takes its place; a placeholder does not
+        QTRY_VERIFY(detail->property("count").toInt() == 4 && row(3));
+        drag(3, center(row(1)));
+        QTRY_COMPARE(names(), QStringList({was[0], was[3], was[1], was[2]}));
+        QTRY_VERIFY(row(3));
+        drag(0, center(row(2)));
+        QTRY_COMPARE(names(), QStringList({was[3], was[0], was[2]}));
+        QTRY_VERIFY(row(2));
+        drag(2, center(row(0)));
+        QTRY_COMPARE(names(), QStringList({was[2], was[0]}));
+        app->deletePlaylist(open);
+        app->deletePlaylist(other);
     }
 
     void textStyleIsCopied()
@@ -2247,6 +2341,13 @@ private slots:
         QCOMPARE(part(0, "reflowGroup")->property("text").toString(), pro::slidesInOrder(*doc, "-")[0].groupName);
         shot(win, "reflow");
 
+        // one click is enough in any block
+        for (const int row : {1, 0}) {
+            click(part(row, "reflowText"));
+            QTRY_VERIFY(part(row, "reflowText")->hasActiveFocus());
+            QTest::qWait(50);
+            QVERIFY(part(row, "reflowText")->hasActiveFocus());
+        }
         // split at the cursor, then join again
         click(part(0, "reflowText"));
         QTRY_VERIFY(part(0, "reflowText")->hasActiveFocus());

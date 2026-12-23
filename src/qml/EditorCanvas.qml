@@ -230,6 +230,7 @@ Rectangle {
                     // drag state (slide units)
                     property var starts: []
                     property point pressAt
+                    property bool toggle        // Shift or Ctrl on a selected object: a click takes it out, a drag moves the selection
 
                     MouseArea {
                         id: body
@@ -244,32 +245,39 @@ Rectangle {
                             let sel = EditorOps.selection.slice()
                             if (multi && m.button === Qt.LeftButton) {
                                 const k = sel.indexOf(box.index)
-                                if (k >= 0) sel.splice(k, 1); else sel.push(box.index)
+                                if (k < 0) sel.push(box.index)
+                                box.toggle = k >= 0
                             } else if (sel.indexOf(box.index) < 0) sel = [box.index]
                             EditorOps.selection = sel
                             if (m.button !== Qt.LeftButton) return
                             EditorOps.beginGesture()
                             box.pressAt = mapToItem(page, m.x, m.y)
-                            box.starts = sel.indexOf(box.index) < 0 ? [] : sel.map(i => ({ i: i, e: canvas.frozen(i) }))
+                            box.starts = sel.map(i => ({ i: i, e: canvas.frozen(i) }))
                         }
                         onPositionChanged: (m) => {
                             if (!pressed || !(pressedButtons & Qt.LeftButton) || box.starts.length === 0) return
                             const p = mapToItem(page, m.x, m.y)
+                            if (box.toggle && Math.hypot(p.x - box.pressAt.x, p.y - box.pressAt.y) < 4) return
+                            box.toggle = false
                             let dx = (p.x - box.pressAt.x) / canvas.zoom, dy = (p.y - box.pressAt.y) / canvas.zoom
-                            if (m.modifiers & Qt.ShiftModifier) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 }
+                            const level = m.modifiers & Qt.ShiftModifier, across = Math.abs(dx) > Math.abs(dy)
+                            if (level) { if (across) dy = 0; else dx = 0 }
                             const me = box.starts.find(s => s.i === box.index).e
                             canvas.snapX = null; canvas.snapY = null
                             if (!(m.modifiers & Qt.AltModifier)) {
                                 const t = canvas.snapTargets(box.starts.map(s => s.i))
                                 const sx = canvas.snapAxis([me.x + dx, me.x + dx + me.w / 2, me.x + dx + me.w], t.xs)
                                 const sy = canvas.snapAxis([me.y + dy, me.y + dy + me.h / 2, me.y + dy + me.h], t.ys)
-                                if (sx) { dx += sx.d; canvas.snapX = sx.at }
-                                if (sy) { dy += sy.d; canvas.snapY = sy.at }
+                                if (sx && (!level || across)) { dx += sx.d; canvas.snapX = sx.at }
+                                if (sy && (!level || !across)) { dy += sy.d; canvas.snapY = sy.at }
                             }
                             for (const s of box.starts)
                                 if (!s.e.locked) EditorOps.setGeometry(s.i, s.e.x + dx, s.e.y + dy, s.e.w, s.e.h)
                         }
-                        onReleased: { canvas.snapX = null; canvas.snapY = null; box.starts = [] }
+                        onReleased: {
+                            canvas.snapX = null; canvas.snapY = null; box.starts = []
+                            if (box.toggle) { box.toggle = false; EditorOps.selection = EditorOps.selection.filter(i => i !== box.index) }
+                        }
                         onClicked: (m) => { if (m.button === Qt.RightButton) canvas.contextMenuRequested(-1, -1) }
                         onDoubleClicked: canvas.startEditing(box.index)
                     }

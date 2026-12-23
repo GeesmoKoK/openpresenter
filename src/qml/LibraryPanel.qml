@@ -35,6 +35,18 @@ Rectangle {
         if (playlist || root.playlistMode) App.addMediaToPlaylist(media, index, playlist || "")
         return bin || media.length === d.urls.length
     }
+    // before the item it is dropped on; a placeholder is filled: a song or media takes its place
+    function dropOnItem(d, index) {
+        const items = App.playlistItems, slot = items[index].kind === "placeholder" ? items[index].uuid : "", src = d.source
+        if (!dropMedia(d, index)) {
+            if (!src || src.kind === "item" && src.payload === index) return
+            const kind = src.kind === "item" ? items[src.payload].kind : ""
+            if (src.kind === "item") App.movePlaylistItem(src.payload, src.payload < index ? index - 1 : index)
+            else App.addToPlaylist(src.payload, index)
+            if (kind === "header" || kind === "placeholder") return
+        } else if (App.playlistItems.length === items.length) return   // nothing that could be used
+        if (slot) App.removePlaylistItem(App.playlistItems.findIndex(i => i.uuid === slot))
+    }
     function reveal(path) {   // Presentation > Reveal in Library
         const lib = path.split("/").slice(-2, -1)[0]
         if (App.libraries.indexOf(lib) < 0) return
@@ -233,7 +245,7 @@ Rectangle {
                                     anchors.fill: parent
                                     enabled: !orow.isLib
                                     objectName: "outlineDrop"
-                                    keys: modelData.folder ? ["playlist"] : ["doc", "playlist", "text/uri-list", "application/x-openpresenter-media"]
+                                    keys: modelData.folder ? ["playlist"] : ["doc", "item", "playlist", "text/uri-list", "application/x-openpresenter-media"]
                                     // a playlist or folder goes before or after this one; on the middle of a folder, into it
                                     readonly property bool sorts: containsDrag && drag.source && drag.source.kind === "playlist"
                                     readonly property int side: !sorts ? 0 : modelData.folder ? (drag.y < height / 4 ? -1 : drag.y > height * 3 / 4 ? 1 : 0) : drag.y < height / 2 ? -1 : 1
@@ -241,6 +253,7 @@ Rectangle {
                                         const src = d.source
                                         if (d.hasUrls || !src || !src.kind) { if (!root.dropMedia(d, -1, modelData.uuid)) d.accepted = false }
                                         else if (src.kind === "doc") App.addToPlaylist(src.payload, -1, modelData.uuid)
+                                        else if (src.kind === "item") App.copyPlaylistItem(src.payload, modelData.uuid)
                                         else if (src.kind === "playlist") { if (side) LibraryOps.movePlaylist(src.payload, "", modelData.uuid, side > 0); else LibraryOps.movePlaylist(src.payload, modelData.uuid) }
                                     }
                                 }
@@ -388,11 +401,7 @@ Rectangle {
                             anchors.fill: parent
                             enabled: root.playlistMode
                             keys: ["doc", "item", "text/uri-list", "application/x-openpresenter-media"]
-                            onDropped: (d) => {
-                                if (root.dropMedia(d, index)) return
-                                if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, d.source.payload < index ? index - 1 : index)
-                                else App.addToPlaylist(d.source.payload, index)
-                            }
+                            onDropped: (d) => root.dropOnItem(d, index)
                         }
                     }
                     // drop below the last row: append / move to end; files from the desktop: import

@@ -130,6 +130,7 @@ Rectangle {
         contentItem: Text { textFormat: Text.PlainText; text: chk.text; font: chk.font; color: Theme.text; leftPadding: 20; verticalAlignment: Text.AlignVCenter }
         font.pixelSize: Theme.small
         checked: !!chk.ed.props[key]
+        focusPolicy: Qt.TabFocus
         onToggled: { chk.ed.setProp(key, checked); checked = Qt.binding(() => !!chk.ed.props[key]) }
     }
     component Combo: RowLayout {
@@ -149,7 +150,7 @@ Rectangle {
             model: cb.options
             readonly property int bound: cb.values ? cb.values.indexOf(cb.ed.props[cb.key]) : Number(cb.ed.props[cb.key] || 0)
             currentIndex: bound
-            onActivated: (i) => { cb.ed.setProp(cb.key, cb.values ? cb.values[i] : i); currentIndex = Qt.binding(() => box.bound) }
+            onActivated: (i) => { cb.ed.setProp(cb.key, cb.values ? cb.values[i] : i); currentIndex = Qt.binding(() => box.bound); insp.typed() }
         }
     }
     component Clr: RowLayout {
@@ -215,6 +216,7 @@ Rectangle {
                 readonly property var val: seg.values ? seg.values[index] : index
                 readonly property bool on: seg.ed.props[seg.key] === val
                 background: Rectangle { color: parent.on ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control }
+                focusPolicy: Qt.TabFocus
                 onClicked: seg.ed.setProp(seg.key, val)
             }
         }
@@ -223,10 +225,12 @@ Rectangle {
         id: tog
         required property var ed
         property string key
+        objectName: "style-" + key
         implicitWidth: 30; implicitHeight: 24
         font.pixelSize: Theme.small
         checked: !!tog.ed.props[key]
         background: Rectangle { color: parent.checked ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control }
+        focusPolicy: Qt.TabFocus   // a click leaves the keyboard in the text that is being edited
         onClicked: tog.ed.setProp(key, !tog.ed.props[key])
     }
     component ShadowSec: Sec {
@@ -323,7 +327,7 @@ Rectangle {
                                 function showFamily() { editText = family }
                                 onFamilyChanged: Qt.callLater(showFamily)
                                 Component.onCompleted: Qt.callLater(showFamily)
-                                onActivated: (i) => { insp.ed.setProp("font.family", model[i]); currentIndex = Qt.binding(() => fam.bound) }
+                                onActivated: (i) => { insp.ed.setProp("font.family", model[i]); currentIndex = Qt.binding(() => fam.bound); insp.typed() }
                                 onAccepted: { insp.ed.setProp("font.family", editText); insp.typed() }
                             }
                         }

@@ -569,6 +569,17 @@ void AppController::removePlaylistItem(int index)
     playlistEdited();
 }
 
+void AppController::copyPlaylistItem(int index, const QString &playlist)
+{
+    auto *from = findPlaylist(m_playlist), *to = findPlaylist(playlist);
+    if (!from || !to || from == to || to->type() == rv::data::Playlist::TYPE_GROUP || index < 0 || index >= from->items().items_size()) return;
+    auto *it = insertItem(to, -1);
+    *it = from->items().items(index);
+    pro::newUuid(it->mutable_uuid());
+    if (it->has_cue()) pro::newUuid(it->mutable_cue()->mutable_uuid());
+    playlistEdited();
+}
+
 void AppController::movePlaylistItem(int from, int to)
 {
     auto *pl = findPlaylist(m_playlist);

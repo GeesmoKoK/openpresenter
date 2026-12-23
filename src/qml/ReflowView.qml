@@ -128,7 +128,7 @@ Rectangle {
                     ScrollBar.vertical: ScrollBar {}
                     onCurrentIndexChanged: if (currentIndex >= 0) thumbs.positionViewAtIndex(currentIndex, ListView.Contain)
                     onContentYChanged: if (moving) { const i = indexAt(20, contentY + height / 2); if (i >= 0) thumbs.positionViewAtIndex(i, ListView.Contain) }
-                    delegate: Item {
+                    delegate: FocusScope {   // the list gives the focus to its current block: this hands it on to the text
                         id: block
                         required property int index
                         required property string text
@@ -185,6 +185,7 @@ Rectangle {
                         TextArea {
                             id: edit
                             objectName: "reflowText"
+                            focus: true
                             readonly property bool keepsTyping: true
                             anchors.top: divider.bottom
                             width: parent.width

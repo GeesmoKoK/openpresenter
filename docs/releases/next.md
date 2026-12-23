@@ -36,3 +36,6 @@ Changes after 0.2.3, for the notes of the next version.
 - Bible: "Jude 5" finds the verse; "Hechos de los Apóstoles", "San Juan", "1a Corintios" and "I Corintios" are understood; a passage that is not found is said so.
 - Lyrics from a text file: lines before the first section, or between sections, stay where they are.
 - Editor: after a size or a font is typed for selected text, the keyboard is in the text again.
+- Reflow: one click in the text of any slide is enough to type there.
+- Editor: Bold and the other buttons leave the keyboard in the text; Shift keeps the drag of a selected object level.
+- Playlists: an item can be dragged onto the name of another playlist (a copy, with its arrangement); a song dropped on a placeholder takes its place.
