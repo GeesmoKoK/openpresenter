@@ -4171,6 +4171,87 @@ private slots:
         for (const QString &id : {a, b, folder}) app->deletePlaylist(id);
     }
 
+    void aClickElsewhereEndsTheTyping()
+    {
+        app->setCurrentPlaylist({});
+        select("Blank Slides");
+        js("grid.viewMode = 'grid'");
+        const QString id = Timers::instance()->add("Typed in");
+        const auto restore = qScopeGuard([&] { app->clearAll(); js("App.stageMessage = ''"); item("libraryFilter")->setProperty("text", ""); Timers::instance()->remove(id); });
+        for (const char *field : {"stageMessage", "libraryFilter"}) {
+            if (field == QByteArray("stageMessage")) click(item("showTab_stage"));
+            click(tile(0));
+            QTRY_COMPARE(app->liveRow(), 0);
+            QTRY_VERIFY(item(field) && item(field)->isVisible());
+            QTest::qWait(50);
+            click(item(field));
+            QTRY_VERIFY(item(field)->hasActiveFocus());
+            for (char c : QByteArray("bl 1")) QTest::keyClick(win, c);
+            click(item(field));                              // in the field itself: goes on
+            QVERIFY(item(field)->hasActiveFocus());
+            click(tile(1));
+            QTRY_COMPARE(app->liveRow(), 1);
+            QVERIFY(!item(field)->hasActiveFocus());
+            key(Qt::Key_Space);
+            QTRY_COMPARE(app->liveRow(), 2);
+            key(Qt::Key_Left);
+            QTRY_COMPARE(app->liveRow(), 1);
+            QCOMPARE(item(field)->property("text").toString(), QString("bl 1"));
+        }
+        // the name of one look, then a click on another one, then the window is closed
+        const QString a = js("Screens.addLook()").toString(), b = js("Screens.addLook()").toString();
+        js("Screens.renameLook('" + a + "', 'Look A')"); js("Screens.renameLook('" + b + "', 'Look B')");
+        js("Screens.openWindow('looks')");
+        QTRY_VERIFY(titled("Looks"));
+        QQuickWindow *w = titled("Looks");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        w->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), w);
+        auto look = [&](const QString &n) { return item("look-" + n, w->contentItem()); };
+        auto name = [&](const QString &u) { for (const auto &l : Screens::instance()->looks()) if (l.toMap()["uuid"] == u) return l.toMap()["name"].toString(); return QString(); };
+        auto type = [&](const QByteArray &text) {
+            clickOn(w, item("lookName", w->contentItem()));
+            QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+            for (char c : text) QTest::keyClick(w, c);
+        };
+        QTRY_VERIFY(look("Look A"));
+        QTest::qWait(50);
+        clickOn(w, look("Look A"));
+        type("Worship");
+        clickOn(w, look("Look B"));
+        QCOMPARE(name(a), QString("Worship"));
+        QCOMPARE(w->property("sel").toString(), b);          // the click counts too
+        type("Camera");
+        w->close();
+        QCOMPARE(name(b), QString("Camera"));
+        js("Screens.removeLook('" + a + "')"); js("Screens.removeLook('" + b + "')");
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+    }
+
+    void songsDropWhereTheMouseIs()
+    {
+        const QString one = app->createPlaylist("Drop 1"), two = app->createPlaylist("Drop 2");
+        const auto restore = qScopeGuard([&] { for (const QString &id : {one, two}) app->deletePlaylist(id); });
+        app->setCurrentPlaylist({});
+        auto playlist = [&](const QString &id) { return labelled(id == one ? "Drop 1" : "Drop 2", item("outlineList")); };
+        auto song = [&] { QQuickItem *r = nullptr; QMetaObject::invokeMethod(item("detailList"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, 0)); return r; };
+        QTRY_VERIFY(playlist(one) && playlist(two) && song());
+        QTest::qWait(100);
+        auto center = [](QQuickItem *i) { return i->mapToScene(QPointF(30, i->height() / 2)).toPoint(); };
+        auto count = [&](const QString &id) { for (const auto &p : app->playlists()) if (p.toMap()["uuid"] == id) return app->playlistNode(id)->items().items_size(); return -1; };
+        int put = 0;
+        for (const int steps : {3, 30}) {
+            const QPoint from = center(song()), to = center(playlist(one));
+            QTest::mousePress(win, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= steps; ++i) { QTest::mouseMove(win, from + (to - from) * i / steps); QTest::qWait(5); }
+            QTest::mouseRelease(win, Qt::LeftButton, {}, to);
+            ++put;
+            QTRY_COMPARE(count(one), put);
+            QCOMPARE(count(two), 0);
+        }
+    }
+
     void inspectorFieldsLeaveObjectsAlone()
     {
         const QString f = lib("Plain Song");

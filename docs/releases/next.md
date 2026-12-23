@@ -17,3 +17,6 @@ Changes after 0.2.3, for the notes of the next version.
 - A locked object can no longer be moved or resized from the inspector.
 - Bibles in USFM format: the second translation shown is the one you chose, and the reference names it.
 - The Screens window and the Settings pages show all their controls at their smallest size.
+- After typing in a field, a click on a slide gives the keyboard back to the show. Space and the arrows did nothing until then.
+- A song dragged to a playlist goes to the one under the mouse. It could land in the one below, or nowhere.
+- Names typed in the Looks, Masks and Macros windows are kept when you click another entry or close the window.

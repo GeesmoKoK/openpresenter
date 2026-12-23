@@ -60,7 +60,7 @@ Rectangle {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             enabled: root.arrangement !== "" || tok.seqIndex < 0
-            drag.target: root.arrangement ? proxy : null
+            drag.target: root.arrangement ? proxy : null; drag.smoothed: false
             onPressed: (m) => {
                 const p = tma.mapToItem(root, m.x, m.y)
                 proxy.x = p.x - 8; proxy.y = p.y - 12

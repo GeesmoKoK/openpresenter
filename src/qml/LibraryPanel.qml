@@ -212,7 +212,7 @@ Rectangle {
                                     id: oma
                                     anchors.fill: parent; hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    drag.target: orow.isLib ? null : dragProxy
+                                    drag.target: orow.isLib ? null : dragProxy; drag.smoothed: false   // stays under the mouse: it is what is dropped
                                     onPressed: (m) => { if (!orow.isLib) root.dragStart(oma, m, "playlist", modelData.uuid, modelData.name) }
                                     onPositionChanged: root.dragMove(oma)
                                     onReleased: root.dragFinish()
@@ -364,7 +364,7 @@ Rectangle {
                             id: dma
                             anchors.fill: parent; hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            drag.target: dragProxy
+                            drag.target: dragProxy; drag.smoothed: false
                             onPressed: (m) => root.dragStart(dma, m, root.playlistMode ? "item" : "doc", root.playlistMode ? index : modelData.path, modelData.name)
                             onPositionChanged: root.dragMove(dma)
                             onReleased: root.dragFinish()

@@ -15,6 +15,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QImageReader>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QQuickTextDocument>
 #include <QScreen>
@@ -379,13 +380,34 @@ EditorOps::EditorOps(QObject *parent) : QObject(parent)
     qGuiApp->installEventFilter(this);
 }
 
-// Fields save when they lose the focus. On aboutToQuit the windows are closed already and have no focus to lose.
+// A one-line field that is being typed in, not one in a popup: a dialog minds its own fields
+static QQuickItem *typedField(QQuickWindow *w)
+{
+    auto *f = w ? w->activeFocusItem() : nullptr;
+    if (!f || !f->inherits("QQuickTextInput")) return nullptr;
+    for (auto *i = f; i; i = i->parentItem()) if (i->inherits("QQuickOverlay")) return nullptr;
+    return f;
+}
+
+// Fields save when they lose the focus, and while they have it the keys are theirs. Rows and slides take no focus when they
+// are clicked, so a click anywhere else in the window ends the typing first; so does closing the window.
+// On aboutToQuit the windows are closed already and have no focus to lose.
 bool EditorOps::eventFilter(QObject *o, QEvent *e)
 {
     if (e->type() == QEvent::Quit && o == qGuiApp) {
         const auto windows = QGuiApplication::allWindows();
         for (QWindow *w : windows)
             if (auto *q = qobject_cast<QQuickWindow *>(w); q && q->activeFocusItem() && q->activeFocusItem()->property("cursorPosition").isValid()) q->contentItem()->forceActiveFocus();
+    } else if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::Close) {
+        auto *w = qobject_cast<QQuickWindow *>(o);
+        auto *f = typedField(w);
+        if (!f) return false;
+        if (e->type() == QEvent::MouseButtonPress) {
+            const QPointF at = static_cast<QMouseEvent *>(e)->scenePosition();
+            auto in = [&](QQuickItem *i) { return i && i->isVisible() && i->contains(i->mapFromScene(at)); };
+            if (in(f) || in(w->property("menuBar").value<QQuickItem *>())) return false;   // Edit ▸ Paste is for the field
+        }
+        f->setFocus(false, Qt::MouseFocusReason);   // the root item would hand it back to the field
     }
     return false;
 }

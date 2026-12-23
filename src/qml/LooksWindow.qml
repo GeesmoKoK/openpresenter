@@ -44,6 +44,7 @@ ScreensToolWindow {
                     clip: true
                     model: Screens.looks
                     delegate: Rectangle {
+                        objectName: "look-" + modelData.name
                         required property var modelData
                         width: ListView.view.width; height: 28;
                         color: win.sel === modelData.uuid ? Theme.picked : "transparent"
@@ -71,6 +72,7 @@ ScreensToolWindow {
                     anchors.fill: parent; anchors.margins: 8
                     TextField {   // rename by clicking the name in the header
                         Layout.preferredWidth: 260; implicitHeight: 26
+                        objectName: "lookName"
                         text: win.look.name || ""
                         font.bold: true
                         background: Rectangle { color: parent.activeFocus ? Theme.control : "transparent" }
