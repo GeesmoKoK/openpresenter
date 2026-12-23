@@ -3536,6 +3536,14 @@ private slots:
         QTRY_COMPARE(QGuiApplication::focusWindow(), win);
     }
 
+    // a playlist made just now, scrolled into view: a long list is cut off, and the mouse would be on what lies below it
+    QQuickItem *lastPlaylists(const QString &name)
+    {
+        QQuickItem *list = item("outlineList");
+        QMetaObject::invokeMethod(list, "positionViewAtEnd");
+        return labelled(name, list);
+    }
+
     void mediaDropsKeepWhatWasSet()
     {
         auto *bin = MediaPlaylists::instance();
@@ -3555,9 +3563,9 @@ private slots:
         // on the name of a playlist that is not open
         app->setCurrentPlaylist(open);
         QQuickItem *name = nullptr;
-        QTRY_VERIFY((name = labelled("Shut one", item("outlineList"))) && settled(name));
+        QTRY_VERIFY((name = lastPlaylists("Shut one")) && settled(name));
         drop(name, &cues);
-        QTRY_VERIFY((name = labelled("Shut one", item("outlineList"))) && settled(name));   // the rows are made anew
+        QTRY_VERIFY((name = lastPlaylists("Shut one")) && settled(name));   // the rows are made anew
         drop(name, &file);
         QCOMPARE(app->playlistItems().size(), 0);
         app->setCurrentPlaylist(shut);
@@ -3575,6 +3583,8 @@ private slots:
         // two on an empty timeline: in order, a second apart, on the minute that is shown
         app->setCurrentPlaylist({});
         select("Amazing Grace");
+        DocStore::instance()->get(f)->clear_timeline();   // an earlier test gave it a minute
+        DocStore::instance()->touch(f);
         const auto was = *DocStore::instance()->get(f);
         click(item("timelineButton"));
         QTRY_VERIFY(item("timelinePanel")->isVisible());
@@ -4541,7 +4551,7 @@ private slots:
         const QString one = app->createPlaylist("Drop 1"), two = app->createPlaylist("Drop 2");
         const auto restore = qScopeGuard([&] { for (const QString &id : {one, two}) app->deletePlaylist(id); });
         app->setCurrentPlaylist({});
-        auto playlist = [&](const QString &id) { return labelled(id == one ? "Drop 1" : "Drop 2", item("outlineList")); };
+        auto playlist = [&](const QString &id) { return lastPlaylists(id == one ? "Drop 1" : "Drop 2"); };
         auto song = [&] { QQuickItem *r = nullptr; QMetaObject::invokeMethod(item("detailList"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, r), Q_ARG(int, 0)); return r; };
         QTRY_VERIFY(playlist(one) && playlist(two) && song());
         QTest::qWait(100);
