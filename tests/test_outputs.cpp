@@ -1259,6 +1259,7 @@ private slots:
         // stored in the file, retimed and played back in order
         tl->move(path, c[0].toMap()["index"].toInt(), 0.35);
         tl->move(path, c[1].toMap()["index"].toInt(), 0.1);
+        tl->move(path, c[2].toMap()["index"].toInt(), 0.7);   // recorded later than 0.9 on a slow computer
         tl->set(path, "duration", 0.9);
         tl->remove(path, 99);
         DocStore::instance()->forget(path);
