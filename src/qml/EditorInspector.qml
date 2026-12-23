@@ -89,7 +89,7 @@ Rectangle {
             color: Theme.text
             selectByMouse: true
             horizontalAlignment: Text.AlignRight
-            background: Rectangle { color: Theme.control; radius: 4; border.color: tf.activeFocus ? Theme.select : "transparent" }
+            background: Rectangle { color: Theme.field; border.color: tf.activeFocus ? Theme.select : "transparent" }
             readonly property real value: Number(num.ed.props[num.key] || 0) * num.factor
             text: value.toFixed(num.decimals) + num.suffix
             function commit(v) {
@@ -105,10 +105,10 @@ Rectangle {
     }
     component Tick: Rectangle {
         property bool on
-        implicitWidth: 14; implicitHeight: 14; radius: 3
-        color: on ? Theme.select : Theme.control
+        implicitWidth: 14; implicitHeight: 14;
+        color: on ? Theme.select : "transparent"
         border.color: on ? Theme.select : Theme.textDisabled
-        Icon { anchors.centerIn: parent; visible: parent.on; name: "check"; size: 12; stroke: 2.6; color: "white" }
+        Icon { anchors.centerIn: parent; visible: parent.on; name: "check"; size: 12; stroke: 2.6; color: Theme.selectInk }
     }
     component Chk: CheckBox {
         id: chk
@@ -151,7 +151,7 @@ Rectangle {
         Lbl { text: clr.label; visible: clr.label.length > 0 }
         Rectangle {
             Layout.preferredWidth: 44; Layout.preferredHeight: 20
-            radius: 3; border.color: Theme.controlHover
+ border.color: Theme.controlHover
             color: clr.ed.props[clr.key] || "transparent"
             MouseArea { anchors.fill: parent; onClicked: dlg.open() }
         }
@@ -178,7 +178,7 @@ Rectangle {
             font.pixelSize: Theme.small
             color: Theme.text
             placeholderText: tx.placeholder
-            background: Rectangle { color: Theme.control; radius: 4; border.color: tfield.activeFocus ? Theme.select : "transparent" }
+            background: Rectangle { color: Theme.field; border.color: tfield.activeFocus ? Theme.select : "transparent" }
             text: tx.ed.props[tx.key] || ""
             onEditingFinished: { tx.ed.setProp(tx.key, text); text = Qt.binding(() => tx.ed.props[tx.key] || "") }
         }
@@ -203,8 +203,8 @@ Rectangle {
                 text: modelData
                 font.pixelSize: Theme.tiny
                 readonly property var val: seg.values ? seg.values[index] : index
-                highlighted: seg.ed.props[seg.key] === val
-                background: Rectangle { color: parent.highlighted ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control; radius: 3 }
+                readonly property bool on: seg.ed.props[seg.key] === val
+                background: Rectangle { color: parent.on ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control }
                 onClicked: seg.ed.setProp(seg.key, val)
             }
         }
@@ -216,7 +216,7 @@ Rectangle {
         implicitWidth: 30; implicitHeight: 24
         font.pixelSize: Theme.small
         checked: !!tog.ed.props[key]
-        background: Rectangle { color: parent.checked ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control; radius: 3 }
+        background: Rectangle { color: parent.checked ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control }
         onClicked: tog.ed.setProp(key, !tog.ed.props[key])
     }
     component ShadowSec: Sec {
@@ -277,7 +277,7 @@ Rectangle {
                         implicitHeight: 24
                         visible: index > 0 || insp.hasText
                         readonly property bool on: (insp.stage ? insp.shownTab : insp.hasObject ? insp.objectTab : insp.slideTab) === index
-                        background: Rectangle { radius: 4; color: parent.on ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control }
+                        background: Rectangle { color: parent.on ? Theme.controlPressed : parent.hovered ? Theme.controlHover : Theme.control }
                         onClicked: if (insp.hasObject) insp.objectTab = index; else insp.slideTab = index
                     }
                 }
@@ -668,9 +668,9 @@ Rectangle {
                         RowLayout {
                             id: customSize
                             visible: false
-                            TextField { id: cw; Layout.fillWidth: true; implicitHeight: 24; text: insp.ed.props["pres.w"] || 1920; color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 } }
+                            TextField { id: cw; Layout.fillWidth: true; implicitHeight: 24; text: insp.ed.props["pres.w"] || 1920; color: Theme.text; background: Rectangle { color: Theme.field } }
                             Text { text: "×"; color: Theme.textDim }
-                            TextField { id: ch; Layout.fillWidth: true; implicitHeight: 24; text: insp.ed.props["pres.h"] || 1080; color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 } }
+                            TextField { id: ch; Layout.fillWidth: true; implicitHeight: 24; text: insp.ed.props["pres.h"] || 1080; color: Theme.text; background: Rectangle { color: Theme.field } }
                             Button { text: qsTr("Set"); implicitHeight: 24; onClicked: { insp.ed.setProp("pres.size", Qt.size(Number(cw.text), Number(ch.text))); customSize.visible = false } }
                         }
                         Text {
@@ -701,7 +701,7 @@ Rectangle {
                             id: presNotes
                             Layout.fillWidth: true; Layout.preferredHeight: 80
                             wrapMode: TextEdit.Wrap; color: Theme.text; font.pixelSize: Theme.small
-                            background: Rectangle { color: Theme.control; radius: 4 }
+                            background: Rectangle { color: Theme.control }
                             text: insp.ed.props["pres.notes"] || ""
                             onEditingFinished: { insp.ed.setProp("pres.notes", text); text = Qt.binding(() => insp.ed.props["pres.notes"] || "") }
                         }

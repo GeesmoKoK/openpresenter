@@ -173,7 +173,7 @@ Rectangle {
                 if (m.button === Qt.RightButton) canvas.contextMenuRequested(m.x, m.y)
             }
         }
-        Rectangle { id: band; visible: false; color: "#203D8EF7"; border.color: Theme.select; border.width: 1; z: 10 }
+        Rectangle { id: band; visible: false; color: Qt.alpha(Theme.canvas, 0.15); border.color: Theme.canvas; border.width: 1; z: 10 }
 
         Item {
             id: page
@@ -278,7 +278,7 @@ Rectangle {
                         anchors.margins: -1
                         color: "transparent"
                         border.width: box.selected ? 1.5 : 1
-                        border.color: box.selected ? (box.elocked ? Theme.textDim : Theme.select) : "#88FFFFFF"
+                        border.color: box.selected ? (box.elocked ? Theme.textDim : Theme.canvas) : "#88FFFFFF"
                         visible: box.selected || body.containsMouse
                     }
                     Icon {
@@ -295,8 +295,8 @@ Rectangle {
                             required property int index
                             readonly property int sx: [-1, 0, 1, 1, 1, 0, -1, -1][index]
                             readonly property int sy: [-1, -1, -1, 0, 1, 1, 1, 0][index]
-                            width: 9; height: 9; radius: 2
-                            color: "white"; border.color: Theme.select
+                            width: 9; height: 9;
+                            color: "white"; border.color: Theme.canvas
                             x: (sx + 1) / 2 * box.width - width / 2
                             y: (sy + 1) / 2 * box.height - height / 2
                             property var g0
@@ -330,9 +330,9 @@ Rectangle {
                     // rotation handle
                     Rectangle {
                         visible: box.selected && !box.elocked && canvas.editing !== box.index && EditorOps.selection.length === 1
-                        x: box.width / 2 - 0.5; y: -22; width: 1; height: 18; color: Theme.select
+                        x: box.width / 2 - 0.5; y: -22; width: 1; height: 18; color: Theme.canvas
                         Rectangle {
-                            width: 11; height: 11; radius: 6; color: "white"; border.color: Theme.select
+                            width: 11; height: 11; radius: 6; color: "white"; border.color: Theme.canvas
                             x: -5; y: -10
                             MouseArea {
                                 anchors.fill: parent; anchors.margins: -3
@@ -353,7 +353,7 @@ Rectangle {
                     // text overflow "+" (SPEC §3.2.1): click grows the box to fit
                     Rectangle {
                         visible: box.eoverflow && canvas.editing !== box.index
-                        width: 16; height: 16; radius: 3
+                        width: 16; height: 16;
                         color: Theme.warn
                         x: box.width / 2 - 8; y: box.height - 8
                         Text { anchors.centerIn: parent; text: "+"; font.bold: true; color: "black" }
@@ -367,7 +367,7 @@ Rectangle {
                         sourceComponent: Item {
                             readonly property var p: EditorOps.props
                             readonly property real k: EditorOps.dpi / 72   // TextEdit px per slide unit
-                            Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.select; border.width: 1.5 }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.canvas; border.width: 1.5 }
                             TextEdit {
                                 id: te
                                 objectName: "canvasTextEdit"
@@ -383,7 +383,7 @@ Rectangle {
                                 font.family: "Arial"; font.pointSize: 72
                                 selectByMouse: true
                                 persistentSelection: true
-                                selectionColor: "#663D8EF7"
+                                selectionColor: Qt.alpha(Theme.canvas, 0.45)
                                 verticalAlignment: [TextEdit.AlignTop, TextEdit.AlignVCenter, TextEdit.AlignBottom][p.valign || 0]
                                 Component.onCompleted: {
                                     EditorOps.beginText(textDocument, box.index)

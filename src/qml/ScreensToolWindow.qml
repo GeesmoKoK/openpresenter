@@ -8,13 +8,13 @@ ApplicationWindow {
     font.pixelSize: Theme.body
     palette.window: Theme.panel
     palette.windowText: Theme.text
-    palette.base: Theme.control
+    palette.base: Theme.field
     palette.alternateBase: Theme.panelAlt
     palette.text: Theme.text
     palette.button: Theme.control
     palette.buttonText: Theme.text
     palette.highlight: Theme.select
-    palette.highlightedText: "white"
+    palette.highlightedText: Theme.selectInk
     palette.mid: Theme.controlHover
     palette.light: Theme.controlHover
     palette.midlight: Theme.controlHover

@@ -70,7 +70,7 @@ ShowControlsWindow {
                             color: "white"
                             font.family: "Arial"; font.pointSize: 72
                             selectByMouse: true
-                            selectionColor: "#663D8EF7"
+                            selectionColor: Qt.alpha(Theme.canvas, 0.45)
                             verticalAlignment: [TextEdit.AlignTop, TextEdit.AlignVCenter, TextEdit.AlignBottom][p.valign || 0]
                             Component.onCompleted: box.loaded = EditorOps.quickLoad(textDocument, win.path, p)
                         }

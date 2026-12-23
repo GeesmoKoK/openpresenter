@@ -15,7 +15,7 @@ Popup {
     property var style: ({})    // what the user changed
     width: 340
     padding: 10
-    background: Rectangle { color: Theme.panel; radius: 6; border.color: Theme.separator }
+    background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
     onAboutToShow: { start = App.selectedPath ? EditorOps.slideTextStyle(App.selectedPath, cue) : {}; style = {} }
 
     function val(k, def) { return style[k] !== undefined ? style[k] : start[k] !== undefined ? start[k] : def }
@@ -36,14 +36,14 @@ Popup {
         onToggled: pop.set(key, checked)
         implicitWidth: 30; implicitHeight: 24
         font.pixelSize: Theme.body
-        background: Rectangle { radius: 4; color: tg.checked ? Theme.select : tg.hovered ? Theme.controlHover : Theme.control }
+        background: Rectangle { color: tg.checked ? Theme.controlPressed : tg.hovered ? Theme.controlHover : Theme.control }
     }
     component Swatch: Rectangle {
         id: sw
         property string key
         property color def: "white"
         implicitWidth: 40; implicitHeight: 20
-        radius: 3; border.color: Theme.controlHover
+ border.color: Theme.controlHover
         color: pop.val(key, def)
         MouseArea { anchors.fill: parent; onClicked: dlg.open() }
         ColorDialog { id: dlg; selectedColor: sw.color; options: ColorDialog.ShowAlphaChannel; onAccepted: pop.set(sw.key, selectedColor) }
@@ -58,7 +58,7 @@ Popup {
         palette.text: Theme.text; palette.base: Theme.control
         value: Math.round(pop.val(key, def))
         onValueModified: pop.set(key, value)
-        background: Rectangle { radius: 3; color: Theme.control }
+        background: Rectangle { color: Theme.control }
         down.indicator: Item { width: 18; height: parent.height; Icon { anchors.centerIn: parent; name: "minus"; size: 10; color: Theme.textDim } }
         up.indicator: Item { x: parent.width - width; width: 18; height: parent.height; Icon { anchors.centerIn: parent; name: "plus"; size: 10; color: Theme.textDim } }
     }
@@ -107,7 +107,7 @@ Popup {
                     required property string modelData
                     implicitWidth: 30; implicitHeight: 24
                     ToolTip.text: [qsTr("Left"), qsTr("Center"), qsTr("Right"), qsTr("Justify")][index]; ToolTip.visible: hovered
-                    background: Rectangle { radius: 4; color: pop.val("align", -1) === al.index ? Theme.select : al.hovered ? Theme.controlHover : Theme.control }
+                    background: Rectangle { color: pop.val("align", -1) === al.index ? Theme.controlPressed : al.hovered ? Theme.controlHover : Theme.control }
                     contentItem: Item { Icon { anchors.centerIn: parent; name: al.modelData; size: 15 } }
                     onClicked: pop.set("align", index)
                 }

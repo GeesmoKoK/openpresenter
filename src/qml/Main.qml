@@ -16,13 +16,13 @@ ApplicationWindow {
     font.pixelSize: Theme.body
     palette.window: Theme.panel
     palette.windowText: Theme.text
-    palette.base: Theme.control
+    palette.base: Theme.field
     palette.text: Theme.text
     palette.placeholderText: Theme.textDim
     palette.button: Theme.control
     palette.buttonText: Theme.text
     palette.highlight: Theme.select
-    palette.highlightedText: "white"
+    palette.highlightedText: Theme.selectInk
     palette.mid: Theme.controlHover
     palette.light: Theme.controlHover
     palette.dark: Theme.separator
@@ -41,6 +41,7 @@ ApplicationWindow {
     }
 
     menuBar: MainMenu {
+        background: Rectangle { implicitHeight: 28; color: Theme.window }
         onModeRequested: (m) => win.setMode(m)
         onMediaBinToggled: toolbar.mediaBinOpen = !toolbar.mediaBinOpen
         onToggleAudience: Screens.audienceEnabled = !Screens.audienceEnabled
@@ -82,28 +83,32 @@ ApplicationWindow {
 
     SplitView {
         id: mainSplit
-        anchors.fill: parent
+        anchors { fill: parent; margins: Theme.gutter; topMargin: 0 }
         orientation: Qt.Horizontal
-        handle: Rectangle { implicitWidth: 1; color: Theme.separator }
+        handle: SplitBar {}
 
         // left + centre, media bin under both
         SplitView {
             SplitView.fillWidth: true
             orientation: Qt.Vertical
-            handle: Rectangle { implicitHeight: 1; color: Theme.separator }
+            handle: SplitBar {}
 
             SplitView {
                 SplitView.fillHeight: true
                 orientation: Qt.Horizontal
-                handle: Rectangle { implicitWidth: 1; color: Theme.separator }
+                handle: SplitBar {}
                 LibraryPanel { id: library; SplitView.preferredWidth: 240; SplitView.minimumWidth: 160; visible: win.mode === "show" || win.mode === "reflow" }
-                StackLayout {
+                Item {
                     SplitView.fillWidth: true
-                    currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode === "theme" ? "edit" : win.mode)
-                    SlideGrid { id: grid; playlistShown: library.playlistMode; onEditSlide: (cue) => { editor.cue = cue; win.setMode("edit") } }
-                    EditorView { id: editor; theme: win.mode === "theme"; path: theme ? win.themePath : App.selectedPath; onThemePicked: (p) => win.editTheme(p) }
-                    ReflowView { id: reflow; path: App.selectedPath }
-                    BibleView {}
+                    StackLayout {
+                        anchors.fill: parent
+                        currentIndex: ["show", "edit", "reflow", "bible"].indexOf(win.mode === "theme" ? "edit" : win.mode)
+                        SlideGrid { id: grid; playlistShown: library.playlistMode; onEditSlide: (cue) => { editor.cue = cue; win.setMode("edit") } }
+                        EditorView { id: editor; theme: win.mode === "theme"; path: theme ? win.themePath : App.selectedPath; onThemePicked: (p) => win.editTheme(p) }
+                        ReflowView { id: reflow; path: App.selectedPath }
+                        BibleView {}
+                    }
+                    SheetEdge {}
                 }
             }
             MediaBin {
@@ -127,6 +132,7 @@ ApplicationWindow {
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.separator }
                 ShowControls { Layout.fillWidth: true; Layout.fillHeight: true }
             }
+            SheetEdge {}
         }
     }
 

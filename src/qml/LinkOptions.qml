@@ -46,7 +46,7 @@ ColumnLayout {
                 Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small
                 color: Theme.text
                 placeholderText: row.o.hint || ""
-                background: Rectangle { color: Theme.control; radius: 4; border.color: field.activeFocus ? Theme.select : "transparent" }
+                background: Rectangle { color: Theme.field; border.color: field.activeFocus ? Theme.select : "transparent" }
                 text: row.o.names ? "" : row.o.value || ""
                 onEditingFinished: { const o = row.o, t = text; text = Qt.binding(() => row.o.names ? "" : row.o.value || ""); if (!o.names && t !== (o.value || "")) root.ed.setProp("link." + o.key, t) }
             }

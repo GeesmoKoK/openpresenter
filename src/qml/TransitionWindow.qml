@@ -53,8 +53,8 @@ ScreensToolWindow {
                 clip: true
                 model: win.shown
                 delegate: Rectangle {
-                    width: ListView.view.width; height: 26; radius: 4
-                    color: win.draft.type === modelData.type ? Theme.select : "transparent"
+                    width: ListView.view.width; height: 26;
+                    color: win.draft.type === modelData.type ? Theme.picked : "transparent"
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                         Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text }
@@ -109,7 +109,7 @@ ScreensToolWindow {
                     model: ["#000000", "#FFFFFF", "#3D8EF7", "#E5484D", "#F5A623", "#34C759"]
                     Rectangle {
                         required property string modelData
-                        width: 22; height: 22; radius: 4; color: modelData
+                        width: 22; height: 22; color: modelData
                         border.width: String(win.draft.color || "#000000").toUpperCase() === modelData.toUpperCase() ? 2 : 1; border.color: border.width > 1 ? Theme.select : Theme.controlPressed
                         MouseArea { anchors.fill: parent; onClicked: win.commit(Object.assign({}, win.draft, { color: parent.modelData })) }
                     }

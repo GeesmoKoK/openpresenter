@@ -13,7 +13,7 @@ SpinBox {
     textFromValue: (v) => (v / 10).toFixed(1) + "s"
     valueFromText: (t) => { const n = parseFloat(t.replace(",", ".")); return isNaN(n) ? value : Math.round(n * 10) }
     validator: null
-    background: Rectangle { radius: 3; color: Theme.control }
+    background: Rectangle { color: Theme.control }
     down.indicator: Item { width: 18; height: parent.height; Icon { anchors.centerIn: parent; name: "minus"; size: 10; color: Theme.textDim } }
     up.indicator: Item { x: parent.width - width; width: 18; height: parent.height; Icon { anchors.centerIn: parent; name: "plus"; size: 10; color: Theme.textDim } }
 }

@@ -50,7 +50,7 @@ ScreensToolWindow {
             text: Prefs.value(parent.key, parent.def)
             placeholderText: parent.hint
             echoMode: parent.password ? TextInput.Password : TextInput.Normal
-            color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+            color: Theme.text; background: Rectangle { color: Theme.field }
             onEditingFinished: Prefs.setValue(parent.key, text)
         }
     }
@@ -77,12 +77,12 @@ ScreensToolWindow {
             model: cl.items
             RowLayout {
                 spacing: 6
-                Rectangle { width: 22; height: 22; radius: 4; color: modelData.color; border.color: Theme.separator
+                Rectangle { width: 22; height: 22; color: modelData.color; border.color: Theme.separator
                             MouseArea { anchors.fill: parent; onClicked: { colorDlg.target = cl; colorDlg.index = index; colorDlg.selectedColor = modelData.color; colorDlg.open() } } }
-                TextField { Layout.preferredWidth: 220; text: modelData.name; color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+                TextField { Layout.preferredWidth: 220; text: modelData.name; color: Theme.text; background: Rectangle { color: Theme.field }
                             onEditingFinished: if (text !== modelData.name) cl.update(index, "name", text) }
                 TextField { visible: cl.hotKeys; Layout.preferredWidth: 50; text: modelData.hotKey || ""; maximumLength: 1; placeholderText: qsTr("Key")
-                            color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+                            color: Theme.text; background: Rectangle { color: Theme.field }
                             onEditingFinished: cl.update(index, "hotKey", text.toUpperCase()) }
                 ToolButton { text: "▲"; enabled: index > 0; onClicked: { const a = cl.items.slice(); a.splice(index - 1, 0, a.splice(index, 1)[0]); cl.edited(a) } }
                 ToolButton { text: "▼"; enabled: index < cl.items.length - 1; onClicked: { const a = cl.items.slice(); a.splice(index + 1, 0, a.splice(index, 1)[0]); cl.edited(a) } }
@@ -109,7 +109,7 @@ ScreensToolWindow {
                 model: win.tabs
                 delegate: Rectangle {
                     width: side.width; height: 28
-                    color: win.tab === index ? Theme.select : sma.containsMouse ? Theme.panelAlt : "transparent"
+                    color: win.tab === index ? Theme.picked : sma.containsMouse ? Theme.panelAlt : "transparent"
                     Icon { id: sic; name: modelData.i; size: 15; x: 12; anchors.verticalCenter: parent.verticalCenter; color: win.tab === index ? "white" : Theme.textDim }
                     Text { anchors.left: sic.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: modelData.t; color: win.tab === index ? "white" : Theme.text; font.pixelSize: Theme.body }
                     MouseArea { id: sma; anchors.fill: parent; hoverEnabled: true; onClicked: win.tab = index }
@@ -123,11 +123,11 @@ ScreensToolWindow {
 
             Page { // General
                 Label { text: qsTr("OpenPresenter %1. No account, no crash reports, no usage analytics.").arg(Prefs.version); color: Theme.textDim }
-                Section { text: qsTr("UPDATES") }
+                Section { text: qsTr("Updates") }
                 Check { objectName: "autoUpdate"; key: "updates/auto"; def: true; text: qsTr("Automatically check for updates") }
                 Label { text: qsTr("Asks GitHub for the latest version when the program opens. Nothing is installed without asking you."); color: Theme.textDim; font.pixelSize: Theme.small }
                 Button { text: qsTr("Check Now"); onClicked: Updates.check(true) }
-                Section { text: qsTr("COPYRIGHT DISPLAY") }
+                Section { text: qsTr("Copyright Display") }
                 Field { key: "ccli/license"; text: qsTr("CCLI License Number") }
                 Check { key: "ccli/display"; text: qsTr("Display copyright information") }
                 Choice { key: "ccli/when"; text: qsTr("Show on"); options: [qsTr("First Slide"), qsTr("Last Slide"), qsTr("First and Last Slides"), qsTr("All Slides")] }
@@ -140,32 +140,32 @@ ScreensToolWindow {
                 Button { text: qsTr("Configure Screens…"); onClicked: Screens.openWindow("screens") }
             }
             Page { // Import
-                Section { text: qsTr("SCALING") }
+                Section { text: qsTr("Scaling") }
                 Choice { key: "import/fgScale"; text: qsTr("Foreground"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
                 Choice { key: "import/bgScale"; text: qsTr("Background"); options: [qsTr("Scale to Fit"), qsTr("Scale to Fill"), qsTr("Stretch to Fill")] }
                 Check { key: "import/blur"; text: qsTr("Blur fill behind scaled media") }
-                Section { text: qsTr("IMAGE") }
+                Section { text: qsTr("Image") }
                 Choice { key: "import/imageLayer"; text: qsTr("Layer"); options: [qsTr("Background"), qsTr("Foreground")] }
-                Section { text: qsTr("VIDEO") }
+                Section { text: qsTr("Video") }
                 Choice { key: "import/videoLayer"; text: qsTr("Layer"); options: [qsTr("Background"), qsTr("Foreground")] }
                 Choice { key: "import/videoPlayback"; text: qsTr("Playback"); options: [qsTr("By layer (backgrounds loop)"), qsTr("Stop"), qsTr("Loop")] }
                 Choice { key: "import/videoEnd"; text: qsTr("End behavior"); options: [qsTr("Stop"), qsTr("Stop on Black"), qsTr("Stop on Clear"), qsTr("Fade to Black"), qsTr("Fade to Clear")] }
-                Section { text: qsTr("AUDIO") }
+                Section { text: qsTr("Audio") }
                 Choice { key: "import/audioPlayback"; text: qsTr("Playback"); options: [qsTr("Stop"), qsTr("Loop")] }
                 Check { key: "import/audioNext"; text: qsTr("Play next track") }
-                Section { text: qsTr("FILES") }
+                Section { text: qsTr("Files") }
                 Check { key: "import/overwrite"; text: qsTr("Replace presentations of the same name (the old one goes to the trash)") }
                 Check { key: "import/pptBackgrounds"; text: qsTr("PowerPoint: import slide backgrounds") }
             }
             Page { // Library & Media
-                Section { text: qsTr("STORAGE") }
+                Section { text: qsTr("Storage") }
                 RowLayout {
                     Label { text: qsTr("Workspace folder"); color: Theme.text; Layout.preferredWidth: 200 }
                     Label { textFormat: Text.PlainText; text: App.proRoot; color: Theme.textDim; elide: Text.ElideMiddle; Layout.preferredWidth: 260 }
                     Button { text: qsTr("Change…"); onClicked: { folderDlg.apply = p => App.proRoot = p; folderDlg.open() } }
                 }
                 Label { textFormat: Text.PlainText; text: qsTr("Libraries: %1").arg(App.libraries.join(", ")); color: Theme.textDim }
-                Section { text: qsTr("MEDIA") }
+                Section { text: qsTr("Media") }
                 Check { key: "media/manage"; def: true; text: qsTr("Manage Media Automatically (copy into the workspace)") }
                 RowLayout {
                     Button { objectName: "cleanUpMedia"; text: qsTr("Clean Up Media…"); onClicked: cleanUp.ask() }
@@ -200,7 +200,7 @@ ScreensToolWindow {
                 Number { key: "network/port"; text: qsTr("Port"); def: 50001; from: 1024 }
                 RowLayout {
                     Label { text: qsTr("Password"); color: Theme.text; Layout.preferredWidth: 200 }
-                    TextField { id: netPassword; objectName: "networkPassword"; Layout.preferredWidth: 240; echoMode: TextInput.Password; color: Theme.text; placeholderText: NetworkApi.hasPassword ? qsTr("Set") : qsTr("None"); background: Rectangle { color: Theme.control; radius: 4 } }
+                    TextField { id: netPassword; objectName: "networkPassword"; Layout.preferredWidth: 240; echoMode: TextInput.Password; color: Theme.text; placeholderText: NetworkApi.hasPassword ? qsTr("Set") : qsTr("None"); background: Rectangle { color: Theme.field } }
                     Button { text: qsTr("Set"); enabled: netPassword.text.length > 0; onClicked: { NetworkApi.setPassword(netPassword.text); netPassword.clear() } }
                     Button { text: qsTr("Remove"); visible: NetworkApi.hasPassword; onClicked: NetworkApi.setPassword("") }
                 }

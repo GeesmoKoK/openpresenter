@@ -77,7 +77,7 @@ Item {
                     required property var modelData
                     required property int index
                     width: tracks.width; height: Theme.rowHeight + 2
-                    color: modelData.playing ? Theme.select : index % 2 ? Theme.panel : Theme.panelAlt
+                    color: modelData.playing ? Theme.picked : index % 2 ? Theme.panel : Theme.panelAlt
                     RowLayout {
                         anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
                         spacing: 6
@@ -85,9 +85,9 @@ Item {
                         Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: trow.modelData.name; color: trow.modelData.missing ? Theme.textDisabled : Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
                         Text { visible: tracks.width > 330; Layout.preferredWidth: 90; textFormat: Text.PlainText; text: trow.modelData.artist; color: Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
                         Text { visible: text.length > 0; text: ({ loop: "↻", count: "↻×" + trow.modelData.amount, time: "↻ " + trow.modelData.amount + "s" })[trow.modelData.playback] || ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
-                        Text { visible: !trow.modelData.playing && trow.modelData.duration > 0; text: root.fmt(trow.modelData.duration); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                        Text { visible: !trow.modelData.playing && trow.modelData.duration > 0; text: root.fmt(trow.modelData.duration); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits }
                         Text { text: trow.modelData.sound ? qsTr("SFX") : ""; color: Theme.textDim; font.pixelSize: Theme.tiny }
-                        Text { visible: trow.modelData.playing; text: root.fmt((MediaEngine.audioPosition - (trow.modelData.in || 0) * 1000) / (trow.modelData.rate || 1)) + " / " + root.fmt(trow.modelData.duration); color: "white"; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                        Text { visible: trow.modelData.playing; text: root.fmt((MediaEngine.audioPosition - (trow.modelData.in || 0) * 1000) / (trow.modelData.rate || 1)) + " / " + root.fmt(trow.modelData.duration); color: "white"; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits }
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -137,8 +137,8 @@ Item {
                 Rectangle {
                     required property int index
                     readonly property real db: MediaEngine.audioPeaks[index] > 0 ? 20 * Math.log10(MediaEngine.audioPeaks[index]) : -60
-                    width: meters.width; height: 4; radius: 1; color: Theme.control
-                    Rectangle { objectName: "audioLevel"; width: parent.width * Math.max(0, 1 + parent.db / 60); height: parent.height; radius: 1; color: parent.db > -3 ? Theme.err : parent.db > -12 ? Theme.warn : Theme.on }
+                    width: meters.width; height: 4; color: Theme.control
+                    Rectangle { objectName: "audioLevel"; width: parent.width * Math.max(0, 1 + parent.db / 60); height: parent.height; color: parent.db > -3 ? Theme.err : parent.db > -12 ? Theme.warn : Theme.on }
                 }
             }
         }

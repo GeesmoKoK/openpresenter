@@ -55,7 +55,7 @@ Rectangle {
     function setOpt(view, key, v) { const o = Object.assign({}, viewOpts); o[view + "." + key] = v; viewOpts = o; Prefs.setValue("show/viewOptions", o) }
     function pickColor(view, key, current) { colorDialog.view = view; colorDialog.key = key; colorDialog.selectedColor = current; colorDialog.open() }
     readonly property color thumbBg: opt("grid", "bg", "transparent")
-    color: viewMode !== "table" && thumbBg.a > 0 ? thumbBg : Theme.window
+    color: viewMode !== "table" && thumbBg.a > 0 ? thumbBg : Theme.panel
     readonly property bool groupedGrid: viewMode !== "table" && opt(viewMode, "byGroup", false)
     readonly property int currentCue: { if (slides.count < 0) return -1; return slides.cueAt(selectedRow) }
 
@@ -142,8 +142,10 @@ Rectangle {
         }
     }
 
+    readonly property int inset: footer.glass ? footer.height : 0   // the end of the slide view that is under the footer
     ColumnLayout {
         anchors.fill: parent
+        anchors.bottomMargin: footer.glass ? 0 : footer.height
         spacing: 0
 
         Loader {
@@ -153,33 +155,33 @@ Rectangle {
         }
         TimelinePanel { Layout.fillWidth: true; Layout.preferredHeight: 190; visible: root.timelineOpen && root.path.length > 0; path: root.path; slides: slides }
 
-        // footer
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: Theme.footerHeight
-            color: Theme.toolbar
-            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: Theme.separator }
-            RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8
-                spacing: 4
-                ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; enabled: root.path.length > 0
-                    onClicked: root.slideOp(() => [SlideOps.addSlide(root.path, "", root.currentCue)]); ToolTip.text: qsTr("New Slide") }
-                TransitionButton { objectName: "slideTransition"; which: "slide" }
-                Text { textFormat: Text.PlainText; text: Transitions.slide.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
-                Item { Layout.fillWidth: true }
-                Text { textFormat: Text.PlainText; objectName: "typedNumber"; visible: KeyMap.number !== ""; text: qsTr("Go to slide %1 ↵").arg(KeyMap.number); color: Theme.live; font.pixelSize: Theme.body; font.bold: true }
-                Text { textFormat: Text.PlainText; objectName: "selectionCount"; visible: root.rows.length > 1; text: qsTr("%1 slides selected").arg(root.rows.length); color: Theme.textDim; font.pixelSize: Theme.small }
-                ToolButtonPP { objectName: "viewGrid"; iconName: "grid"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "grid"; onClicked: root.viewMode = "grid" }
-                ToolButtonPP { objectName: "viewTable"; iconName: "list"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "table"; onClicked: root.viewMode = "table" }
-                ToolButtonPP { objectName: "viewEasy"; iconName: "easy"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "easy"; onClicked: root.viewMode = "easy" }
-                ToolButtonPP { objectName: "viewOptions"; iconName: "dots"; showLabel: false; implicitWidth: 28; implicitHeight: 24; ToolTip.text: qsTr("View Options"); onClicked: viewMenu.popup() }
-                Slider {
-                    objectName: "zoomSlider"
-                    implicitWidth: 110
-                    from: 12; to: 2; stepSize: 1
-                    value: root.columns
-                    onMoved: root.columns = value
-                }
+    }
+    GlassBar {
+        id: footer
+        objectName: "slideFooter"
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        under: view
+        glass: !root.timelineOpen || !root.path.length
+        RowLayout {
+            anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 8
+            spacing: 4
+            ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 28; implicitHeight: 24; enabled: root.path.length > 0
+                onClicked: root.slideOp(() => [SlideOps.addSlide(root.path, "", root.currentCue)]); ToolTip.text: qsTr("New Slide") }
+            TransitionButton { objectName: "slideTransition"; which: "slide" }
+            Text { textFormat: Text.PlainText; text: Transitions.slide.name || ""; color: Theme.textDim; font.pixelSize: Theme.small }
+            Item { Layout.fillWidth: true }
+            Text { textFormat: Text.PlainText; objectName: "typedNumber"; visible: KeyMap.number !== ""; text: qsTr("Go to slide %1 ↵").arg(KeyMap.number); color: Theme.live; font.pixelSize: Theme.body; font.bold: true }
+            Text { textFormat: Text.PlainText; objectName: "selectionCount"; visible: root.rows.length > 1; text: qsTr("%1 slides selected").arg(root.rows.length); color: Theme.textDim; font.pixelSize: Theme.small }
+            ToolButtonPP { objectName: "viewGrid"; iconName: "grid"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "grid"; onClicked: root.viewMode = "grid" }
+            ToolButtonPP { objectName: "viewTable"; iconName: "list"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "table"; onClicked: root.viewMode = "table" }
+            ToolButtonPP { objectName: "viewEasy"; iconName: "easy"; showLabel: false; implicitWidth: 28; implicitHeight: 24; active: root.viewMode === "easy"; onClicked: root.viewMode = "easy" }
+            ToolButtonPP { objectName: "viewOptions"; iconName: "dots"; showLabel: false; implicitWidth: 28; implicitHeight: 24; ToolTip.text: qsTr("View Options"); onClicked: viewMenu.popup() }
+            Slider {
+                objectName: "zoomSlider"
+                implicitWidth: 110
+                from: 12; to: 2; stepSize: 1
+                value: root.columns
+                onMoved: root.columns = value
             }
         }
     }
@@ -196,6 +198,7 @@ Rectangle {
             clip: true
             ScrollBar.vertical: ScrollBar {}
             boundsBehavior: Flickable.StopAtBounds
+            bottomMargin: root.inset
             property string playlist: App.currentPlaylist
             // a number, not the items: editing one item must not rebuild the sections or lose the place
             function load() {

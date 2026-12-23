@@ -16,7 +16,7 @@ Dialog {
         Rectangle {
             id: field
             objectName: "hotKeyField"
-            width: 280; height: 40; radius: 4
+            width: 280; height: 40;
             color: Theme.control; border.color: activeFocus ? Theme.select : Theme.separator
             property int cursorPosition: 0      // counts as a text input, so live keys stay quiet
             Keys.onShortcutOverride: (e) => e.accepted = e.key !== Qt.Key_Escape

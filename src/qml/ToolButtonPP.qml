@@ -12,7 +12,6 @@ AbstractButton {
     implicitHeight: showLabel ? Theme.toolbarHeight - 6 : 26
     hoverEnabled: true
     background: Rectangle {
-        radius: Theme.radius
         color: b.down ? Theme.controlPressed : b.active ? Theme.control : b.hovered ? Theme.controlHover : "transparent"
     }
     contentItem: Column {

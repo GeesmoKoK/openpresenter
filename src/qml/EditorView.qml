@@ -113,18 +113,22 @@ Rectangle {
         property string tip
         implicitWidth: 28; implicitHeight: 28
         contentItem: Icon { name: parent.iconName; size: 18; color: parent.enabled ? Theme.text : Theme.textDisabled }
-        background: Rectangle { radius: 4; color: parent.down ? Theme.controlPressed : parent.hovered ? Theme.controlHover : "transparent" }
+        background: Rectangle { color: parent.down ? Theme.controlPressed : parent.hovered ? Theme.controlHover : "transparent" }
         ToolTip.visible: hovered && tip.length > 0
         ToolTip.text: tip
         ToolTip.delay: 500
     }
 
+    SheetEdge { of: leftSheet }
+    SheetEdge { of: centreSheet }
+    SheetEdge { of: inspector }
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
         // ------------------------------------------------------------ left: navigator + object list
         SplitView {
+            id: leftSheet
             Layout.preferredWidth: 200; Layout.fillHeight: true
             orientation: Qt.Vertical
             handle: Rectangle { implicitHeight: 1; color: Theme.separator }
@@ -174,17 +178,17 @@ Rectangle {
                     ListView {
                         id: nav
                         objectName: "editorNavigator"
-                        Layout.fillWidth: true; Layout.fillHeight: true; Layout.leftMargin: 10
+                        Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true
                         model: slides
                         spacing: 6
                         topMargin: 6; bottomMargin: 6
                         ScrollBar.vertical: ScrollBar {}
                         section.property: "group"
-                        section.delegate: Text { height: 18; textFormat: Text.PlainText; text: section; color: Theme.textDim; font.pixelSize: Theme.tiny; verticalAlignment: Text.AlignVCenter }
+                        section.delegate: Text { leftPadding: 10; height: 18; textFormat: Text.PlainText; text: section; color: Theme.textDim; font.pixelSize: Theme.tiny; verticalAlignment: Text.AlignVCenter }
                         delegate: SlideTile {
                             required property var model
-                            width: nav.width - 10; height: width * 9 / 16 + 20
+                            width: nav.width; inset: 10; height: (width - 20) * 9 / 16 + 22
                             path: root.path; cue: model.cue; number: model.number; group: model.group; groupColor: model.groupColor
                             label: model.label; labelColor: model.labelColor || "transparent"
                             selected: root.cue === model.cue
@@ -240,7 +244,7 @@ Rectangle {
                             readonly property var e: EditorOps.elements[el] || ({})
                             readonly property bool sel: EditorOps.selection.indexOf(el) >= 0
                             width: objList.width; height: Theme.rowHeight
-                            color: sel ? Theme.select : index % 2 ? Theme.panelAlt : "transparent"
+                            color: sel ? Theme.picked : index % 2 ? Theme.panelAlt : "transparent"
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -289,10 +293,11 @@ Rectangle {
                 }
             }
         }
-        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
+        SplitBar { Layout.fillHeight: true }
 
         // ------------------------------------------------------------ centre: toolbar, canvas, footer
         ColumnLayout {
+            id: centreSheet
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 0
             Rectangle {
@@ -388,7 +393,7 @@ Rectangle {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                     spacing: 6
                     Button { id: notesBtn; text: qsTr("Notes"); checkable: true; checked: true; font.pixelSize: Theme.small; implicitHeight: 22
-                             background: Rectangle { radius: 4; color: notesBtn.checked ? Theme.controlPressed : Theme.control } }
+                             background: Rectangle { color: notesBtn.checked ? Theme.controlPressed : Theme.control } }
                     IconBtn { iconName: "ruler"; tip: qsTr("Rulers"); opacity: canvas.rulers ? 1 : 0.4; onClicked: canvas.rulers = !canvas.rulers }
                     Text {
                         Layout.fillWidth: true
@@ -406,11 +411,11 @@ Rectangle {
                         onMoved: canvas.setZoom(value)
                     }
                     Button { text: qsTr("Fit"); font.pixelSize: Theme.small; implicitHeight: 22; onClicked: canvas.fit()
-                             background: Rectangle { radius: 4; color: canvas.autoFit ? Theme.controlPressed : Theme.control } }
+                             background: Rectangle { color: canvas.autoFit ? Theme.controlPressed : Theme.control } }
                 }
             }
         }
-        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
+        SplitBar { Layout.fillHeight: true }
 
         // ------------------------------------------------------------ right: inspector
         EditorInspector {

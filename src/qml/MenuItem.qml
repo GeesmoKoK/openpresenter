@@ -18,14 +18,14 @@ C.MenuItem {
         text: m.plainText
         textFormat: Text.PlainText   // names of groups, themes… come from files
         font: m.font
-        color: !m.enabled ? Theme.textDisabled : m.highlighted ? "white" : Theme.text
+        color: !m.enabled ? Theme.textDisabled : m.highlighted ? Theme.selectInk : Theme.text
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
     indicator: Item {
         width: 24; height: m.height
         Icon { anchors.centerIn: parent; visible: m.checkable && m.checked; name: "check"; size: 13; stroke: 2; color: label.color }
-        Rectangle { anchors.centerIn: parent; visible: !m.checkable && m.swatch.a > 0; width: 10; height: 10; radius: 2; color: m.swatch }
+        Rectangle { anchors.centerIn: parent; visible: !m.checkable && m.swatch.a > 0; width: 10; height: 10; color: m.swatch }
     }
     arrow: Icon {
         x: m.width - width - 6; y: (m.height - height) / 2
@@ -34,7 +34,6 @@ C.MenuItem {
     background: Rectangle {
         implicitHeight: 24
         x: 4; width: m.width - 8
-        radius: 4
         color: m.highlighted && m.enabled ? Theme.select : "transparent"
     }
 }

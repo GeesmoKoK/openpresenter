@@ -26,7 +26,7 @@ ShowControlsWindow {
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 width: docs.width; height: Theme.rowHeight
-                color: win.path === modelData.path ? Theme.select : "transparent"
+                color: win.path === modelData.path ? Theme.picked : "transparent"
                 Text { x: 10; width: parent.width - 14; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; elide: Text.ElideRight; font.pixelSize: Theme.body }
                 MouseArea { anchors.fill: parent; onClicked: { win.contentItem.forceActiveFocus(); win.path = modelData.path } }
             }

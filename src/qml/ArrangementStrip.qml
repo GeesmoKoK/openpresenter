@@ -41,16 +41,16 @@ Rectangle {
         property string uuid; property int from: -1
         property alias text: pt.text
         visible: Drag.active; z: 10
-        width: pt.implicitWidth + 16; height: 24; radius: 4; color: Theme.select
+        width: pt.implicitWidth + 16; height: 24; color: Theme.select
         Drag.keys: ["group"]; Drag.hotSpot.x: 8; Drag.hotSpot.y: 12
-        Text { id: pt; anchors.centerIn: parent; color: "white"; font.pixelSize: Theme.small; font.bold: true }
+        Text { id: pt; anchors.centerIn: parent; color: Theme.selectInk; font.pixelSize: Theme.small; font.bold: true }
     }
     component Token: Rectangle {
         id: tok
         property var group
         property int seqIndex: -1      // position in the sequence, -1 for palette tokens
         signal tapped(var mouse)
-        height: 24; width: tl.implicitWidth + 16; radius: 4
+        height: 24; width: tl.implicitWidth + 16;
         color: group.color
         Text { id: tl; anchors.centerIn: parent; text: tok.group.name; textFormat: Text.PlainText; font.pixelSize: Theme.small; font.bold: true
                color: (tok.color.r * 0.299 + tok.color.g * 0.587 + tok.color.b * 0.114) > 0.6 ? "black" : "white" }

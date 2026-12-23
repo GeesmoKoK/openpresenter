@@ -24,7 +24,7 @@ ScreensToolWindow {
             model: win.patterns
             delegate: Rectangle {
                 width: ListView.view.width; height: 28
-                color: win.tp.type === modelData[0] ? Theme.select : "transparent"
+                color: win.tp.type === modelData[0] ? Theme.picked : "transparent"
                 Text { anchors.verticalCenter: parent.verticalCenter; x: 10; text: modelData[1]; color: Theme.text }
                 MouseArea { anchors.fill: parent; onClicked: win.set("type", modelData[0]) }
             }

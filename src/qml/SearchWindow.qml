@@ -16,7 +16,7 @@ Popup {
     closePolicy: Popup.NoAutoClose   // CloseOnEscape would also turn off the shortcuts of the main window
     padding: 0
     property var results: []
-    background: Rectangle { color: Theme.panelAlt; radius: 8; border.color: Theme.separator }
+    background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
     onOpened: takeKeys()
     function open() { if (visible) takeKeys(); else visible = true }   // Ctrl+F also brings the keys back
     function takeKeys() { field.selectAll(); field.forceActiveFocus() }
@@ -46,11 +46,11 @@ Popup {
         parent: root.visible ? root.parent : null   // an overlay with a child is shown and takes the clicks of the window
         z: 1000
         visible: Drag.active
-        width: ghostLabel.implicitWidth + 20; height: 22; radius: 4
+        width: ghostLabel.implicitWidth + 20; height: 22;
         color: Theme.select; opacity: 0.9
         Drag.keys: [kind]
         Drag.hotSpot.x: 8; Drag.hotSpot.y: 11
-        Text { id: ghostLabel; anchors.centerIn: parent; textFormat: Text.PlainText; color: "white"; font.pixelSize: Theme.small }
+        Text { id: ghostLabel; anchors.centerIn: parent; textFormat: Text.PlainText; color: Theme.selectInk; font.pixelSize: Theme.small }
     }
     Menu {
         id: rowMenu
@@ -101,7 +101,7 @@ Popup {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Search presentations and lyrics")
                 color: Theme.text; font.pixelSize: 15
-                background: Rectangle { color: Theme.control; radius: 5 }
+                background: Rectangle { color: Theme.control }
                 onTextChanged: debounce.restart()
                 Keys.onUpPressed: list.decrementCurrentIndex()
                 Keys.onDownPressed: list.incrementCurrentIndex()
@@ -123,8 +123,7 @@ Popup {
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 width: list.width; height: col.implicitHeight + 10
-                color: ListView.isCurrentItem ? Theme.select : ma.containsMouse ? Theme.control : "transparent"
-                radius: 4
+                color: ListView.isCurrentItem ? Theme.picked : ma.containsMouse ? Theme.control : "transparent"
                 Icon { id: ic; name: "doc"; size: 14; x: 8; y: 7; color: parent.ListView.isCurrentItem ? "white" : Theme.textDim }
                 Column {
                     id: col

@@ -28,7 +28,7 @@ ScreensToolWindow {
         ScrollView {
             Layout.fillWidth: true; Layout.fillHeight: true
             visible: win.st === "available" || win.st === "downloading"
-            TextArea { readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; text: Updates.notes; color: Theme.text; background: Rectangle { color: Theme.panelAlt; radius: 4 } }
+            TextArea { readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; text: Updates.notes; color: Theme.text; background: Rectangle { color: Theme.panelAlt } }
         }
         Item { Layout.fillHeight: true; visible: !(win.st === "available" || win.st === "downloading") }
         Label {

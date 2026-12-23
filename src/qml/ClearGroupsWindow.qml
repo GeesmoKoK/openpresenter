@@ -63,7 +63,7 @@ ShowControlsWindow {
                 ShowControlsField { Layout.fillWidth: true; implicitHeight: 24; text: win.group ? win.group.name : ""; onEditingFinished: ClearGroups.rename(win.selected, text) }
                 Text { text: qsTr("Icon"); color: Theme.textDim; font.pixelSize: Theme.small }
                 RowLayout {
-                    Rectangle { implicitWidth: 30; implicitHeight: 30; radius: 4; color: Theme.control
+                    Rectangle { implicitWidth: 30; implicitHeight: 30; color: Theme.control
                         MacrosGlyph { anchors.centerIn: parent; size: 18; kind: win.group ? ClearGroups.iconNames[win.group.imageType] : ""; color: win.group && win.group.tinted ? win.group.tint : Theme.text } }
                     ShowControlsCombo { implicitHeight: 24; Layout.fillWidth: true; font.pixelSize: Theme.small; model: ClearGroups.iconNames; currentIndex: win.group ? win.group.imageType : 0; onActivated: ClearGroups.setIcon(win.selected, currentIndex) }
                 }
@@ -72,7 +72,7 @@ ShowControlsWindow {
                     ShowControlsCheck { checked: win.group ? win.group.tinted : false; onToggled: ClearGroups.setTint(win.selected, checked, win.group.tint) }
                     Repeater {
                         model: win.tints
-                        Rectangle { implicitWidth: 16; implicitHeight: 16; radius: 8; color: modelData
+                        Rectangle { implicitWidth: 16; implicitHeight: 16; color: modelData
                             border.color: win.group && Qt.colorEqual(win.group.tint, modelData) ? Theme.select : "transparent"; border.width: 2
                             MouseArea { anchors.fill: parent; onClicked: ClearGroups.setTint(win.selected, true, modelData) } }
                     }

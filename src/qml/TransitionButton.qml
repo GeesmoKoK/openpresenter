@@ -12,7 +12,7 @@ AbstractButton {
     readonly property color tint: which === "media" ? Theme.media : Theme.live
     implicitWidth: row.implicitWidth + 10; implicitHeight: 24
     hoverEnabled: true
-    background: Rectangle { radius: 4; color: b.down ? Theme.controlPressed : b.hovered ? Theme.controlHover : "transparent" }
+    background: Rectangle { color: b.down ? Theme.controlPressed : b.hovered ? Theme.controlHover : "transparent" }
     contentItem: Row {
         id: row
         spacing: 3; leftPadding: 4
@@ -26,7 +26,7 @@ AbstractButton {
         id: pop
         y: -implicitHeight - 4
         width: 220; padding: 8
-        background: Rectangle { radius: 8; color: Theme.panel; border.color: "#66000000" }
+        background: Rectangle { color: Theme.panel; border.color: "#66000000" }
         contentItem: ColumnLayout {
             spacing: 4
             RadioButton { text: qsTr("Cut"); checked: b.t.type === "cut"; onClicked: Transitions.setGlobal(b.which, { type: "cut", duration: 0 }) }

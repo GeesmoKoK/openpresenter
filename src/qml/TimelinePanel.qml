@@ -19,7 +19,7 @@ Rectangle {
     property real zoom: 1                  // 1 = the whole timeline fits
     readonly property real pps: (view.width - 20) * zoom / duration
     readonly property var tracks: [qsTr("Slides"), qsTr("Media"), qsTr("Audio"), qsTr("Actions")]
-    readonly property var tints: [Theme.live, Theme.media, Theme.on, Theme.select]
+    readonly property var tints: [Theme.live, Theme.media, Theme.on, Theme.canvas]
 
     // with timecode on: offset + position as HH:MM:SS:FF (30 frames), as the reference timecode reads
     function clock(s) {
@@ -55,7 +55,7 @@ Rectangle {
                 }
                 ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 26; implicitHeight: 24; ToolTip.text: qsTr("Go to Beginning"); onClicked: Timeline.seek(root.path, 0) }
                 ToolButtonPP { objectName: "timelinePlay"; iconName: root.st.playing ? "pause" : "play"; showLabel: false; implicitWidth: 26; implicitHeight: 24; tint: root.st.playing ? Theme.live : Theme.text; onClicked: Timeline.toggle(root.path) }
-                Text { text: root.clock(root.st.position || 0); color: Theme.text; font.family: "monospace"; font.pixelSize: Theme.body; Layout.preferredWidth: 86 }
+                Text { text: root.clock(root.st.position || 0); color: Theme.text; font.family: Theme.font; font.features: Theme.digits; font.pixelSize: Theme.body; Layout.preferredWidth: 86 }
                 Text { text: qsTr("Duration"); color: Theme.textDim; font.pixelSize: Theme.small }
                 ShowControlsField {
                     objectName: "timelineDuration"
@@ -123,7 +123,7 @@ Rectangle {
                         objectName: "timelineAudio"
                         visible: !!root.st.audio
                         y: 18 + 2 * view.rowH + 3; width: root.duration * root.pps; height: view.rowH - 6
-                        radius: 3; color: Qt.alpha(Theme.on, 0.25); border.color: Theme.on
+ color: Qt.alpha(Theme.on, 0.25); border.color: Theme.on
                         Text { x: Math.min(view.contentX, parent.width / 2) + 6; width: Math.max(0, parent.width - x - 6); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.st.audio || ""; color: Theme.text; font.pixelSize: Theme.tiny }
                         MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: audioMenu.popup() }
                     }
@@ -134,7 +134,6 @@ Rectangle {
                             required property var modelData
                             x: modelData.time * root.pps; y: 18 + modelData.track * view.rowH + 3
                             width: Math.max(16, Math.min(120, chipText.implicitWidth + 12)); height: view.rowH - 6
-                            radius: 3
                             color: modelData.track === 0 ? modelData.color : Theme.control
                             border.color: root.tints[modelData.track]; border.width: 1
                             Rectangle { width: 2; height: parent.height; color: root.tints[chip.modelData.track] }
@@ -154,7 +153,7 @@ Rectangle {
                     }
                     Rectangle {   // playhead
                         x: (root.st.position || 0) * root.pps - 1; width: 2; height: parent.height; color: root.st.recording ? Theme.clearAll : Theme.live
-                        Rectangle { x: -4; width: 10; height: 8; radius: 2; color: parent.color }
+                        Rectangle { x: -4; width: 10; height: 8; color: parent.color }
                     }
                     Rectangle {   // drag the end to change the duration
                         x: root.duration * root.pps; width: 6; height: parent.height; color: Theme.controlPressed

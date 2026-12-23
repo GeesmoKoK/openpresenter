@@ -7,10 +7,9 @@ C.ComboBox {
     id: c
     implicitHeight: 24
     font.pixelSize: Theme.small
-    leftPadding: 8; rightPadding: 20; topPadding: 0; bottomPadding: 0
+    leftPadding: 0; rightPadding: 20; topPadding: 0; bottomPadding: 0   // the text has a margin of its own
     background: Rectangle {
         implicitWidth: 100
-        radius: 4
         color: c.down ? Theme.controlPressed : c.hovered ? Theme.controlHover : Theme.control
         border.color: Theme.select; border.width: c.visualFocus ? 1 : 0
     }

@@ -19,7 +19,7 @@ ScreensToolWindow {
     function setS(key, v) { Screens.setScreen(win.sel, key, v) }
     onSelChanged: outIdx = 0
 
-    component Section: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; font.capitalization: Font.AllUppercase; topPadding: 8 }
+    component Section: Text { textFormat: Text.PlainText; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 8 }
     component Combo: ComboBox { Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small }
     component Check: CheckBox { font.pixelSize: Theme.small; implicitHeight: 22 }
 
@@ -78,8 +78,8 @@ ScreensToolWindow {
                                 model: { if (Screens.revision < 0) return undefined; return Screens.screens.filter(s => s.type === sect.type) }
                                 delegate: Rectangle {
                                     required property var modelData
-                                    width: listCol.width; height: 40; radius: 4
-                                    color: win.sel === modelData.uuid ? Theme.select : ma.containsMouse ? Theme.controlHover : "transparent"
+                                    width: listCol.width; height: 40;
+                                    color: win.sel === modelData.uuid ? Theme.picked : ma.containsMouse ? Theme.controlHover : "transparent"
                                     opacity: modelData.enabled ? 1 : 0.45
                                     Column {
                                         anchors.verticalCenter: parent.verticalCenter; x: 8; width: parent.width - 16
@@ -234,7 +234,7 @@ ScreensToolWindow {
                             Check { checked: !!win.cur.colorEnabled; onToggled: win.setS("colorEnabled", checked) }
                             Repeater {
                                 model: ["#000000", "#FFFFFF", "#1E3A8A", "#14532D", "#7F1D1D", "#00B140"]
-                                Rectangle { width: 20; height: 20; radius: 3; color: modelData; border.color: Qt.colorEqual(win.cur.color, modelData) ? Theme.select : Theme.textDisabled; border.width: 2
+                                Rectangle { width: 20; height: 20; color: modelData; border.color: Qt.colorEqual(win.cur.color, modelData) ? Theme.select : Theme.textDisabled; border.width: 2
                                             MouseArea { anchors.fill: parent; onClicked: { win.setS("color", modelData); win.setS("colorEnabled", true) } } }
                             }
                         }

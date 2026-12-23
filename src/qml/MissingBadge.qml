@@ -7,7 +7,7 @@ Rectangle {
     property var missing: []
     objectName: "missingBadge"
     visible: missing.length > 0
-    width: 20; height: 18; radius: 3
+    width: 20; height: 18;
     color: "#CC000000"
     Icon { anchors.centerIn: parent; name: "warning"; size: 14; color: Theme.warn }
     HoverHandler { id: over }

@@ -31,8 +31,8 @@ ScreensToolWindow {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     model: { if (Screens.revision < 0) return undefined; return Screens.masks }
                     delegate: Rectangle {
-                        width: ListView.view.width; height: 26; radius: 4
-                        color: win.sel === modelData.uuid ? Theme.select : "transparent"
+                        width: ListView.view.width; height: 26;
+                        color: win.sel === modelData.uuid ? Theme.picked : "transparent"
                         Text { anchors.verticalCenter: parent.verticalCenter; x: 8; textFormat: Text.PlainText; text: modelData.name; color: Theme.text }
                         MouseArea { anchors.fill: parent; onClicked: win.sel = modelData.uuid }
                     }

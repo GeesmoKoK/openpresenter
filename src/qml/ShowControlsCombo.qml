@@ -7,7 +7,7 @@ ComboBox {
     id: c
     implicitHeight: 22
     font.pixelSize: Theme.small
-    leftPadding: 6; rightPadding: 18; topPadding: 0; bottomPadding: 0
-    background: Rectangle { radius: 3; color: c.hovered ? Theme.controlHover : Theme.control }
+    leftPadding: 0; rightPadding: 18; topPadding: 0; bottomPadding: 0
+    background: Rectangle { color: c.hovered ? Theme.controlHover : Theme.control }
     indicator: Icon { anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter; name: "chevron"; size: 11; color: Theme.textDim }
 }

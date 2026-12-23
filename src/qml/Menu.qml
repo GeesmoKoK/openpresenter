@@ -14,7 +14,6 @@ C.Menu {
     background: Rectangle {
         implicitWidth: 180
         color: Theme.panelAlt
-        border.color: Theme.separator
-        radius: 6
+        border.color: Theme.controlHover
     }
 }

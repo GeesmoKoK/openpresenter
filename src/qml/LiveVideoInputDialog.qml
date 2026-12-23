@@ -38,7 +38,7 @@ Dialog {
         anchors.fill: parent
         spacing: 6
         TextField { id: nameField; Layout.fillWidth: true; placeholderText: dlg.deviceName || qsTr("Name"); color: Theme.text; selectByMouse: true }
-        Text { text: qsTr("DEVICE"); color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; Layout.topMargin: 6 }
+        Text { text: qsTr("Device"); color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; Layout.topMargin: 6 }
         Repeater {
             model: dlg.devices
             ColumnLayout {

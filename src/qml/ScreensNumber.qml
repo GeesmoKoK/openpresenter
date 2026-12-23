@@ -20,7 +20,7 @@ TextField {
     rightPadding: suffix ? 22 : 6
     text: Number(value).toFixed(decimals)
     validator: DoubleValidator { bottom: f.from; top: f.to }
-    background: Rectangle { radius: 4; color: Theme.control; border.color: f.activeFocus ? Theme.select : "transparent" }
+    background: Rectangle { color: Theme.field; border.color: f.activeFocus ? Theme.select : "transparent" }
     Text { anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; text: f.suffix; color: Theme.textDisabled; font.pixelSize: Theme.tiny }
     onEditingFinished: { const v = Math.max(from, Math.min(to, Number(text))); if (!isNaN(v) && v !== value) committed(v); text = Qt.binding(() => Number(f.value).toFixed(f.decimals)) }
 }

@@ -120,7 +120,7 @@ Item {
                     onActiveFocusChanged: Qt.callLater(sync)
                     Component.onCompleted: sync()
                     Connections { target: root; function onSelectedChanged() { Qt.callLater(msgText.sync) } }
-                    background: Rectangle { radius: 3; color: Theme.control; border.color: msgText.activeFocus ? Theme.select : "transparent" }
+                    background: Rectangle { color: Theme.field; border.color: msgText.activeFocus ? Theme.select : "transparent" }
                     onEditingFinished: Messages.setText(root.selected, text)
                     function insertToken(n) { insert(cursorPosition, "{" + n + "}"); Messages.setText(root.selected, text) }
                 }
@@ -134,9 +134,9 @@ Item {
                         Layout.fillWidth: true
                         RowLayout {
                             Rectangle {
-                                radius: 8; implicitHeight: 18; implicitWidth: tk.implicitWidth + 14
+ implicitHeight: 18; implicitWidth: tk.implicitWidth + 14
                                 color: token.modelData.kind === "text" ? Theme.select : token.modelData.kind === "timer" ? Theme.live : Theme.media
-                                Text { id: tk; anchors.centerIn: parent; textFormat: Text.PlainText; text: token.modelData.name; color: "white"; font.pixelSize: Theme.tiny }
+                                Text { id: tk; anchors.centerIn: parent; textFormat: Text.PlainText; text: token.modelData.name; color: Theme.selectInk; font.pixelSize: Theme.tiny }
                             }
                             ShowControlsField {
                                 Layout.fillWidth: true
@@ -207,7 +207,7 @@ Item {
                     implicitHeight: 24; font.pixelSize: Theme.small; text: qsTr("Show")
                     enabled: root.msg !== null
                     onClicked: { if (msgText.activeFocus) Messages.setText(root.selected, msgText.text); Messages.show(root.selected) }
-                    background: Rectangle { radius: 3; color: parent.enabled ? Theme.select : Theme.control; opacity: parent.down ? 0.7 : 1 }
+                    highlighted: true
                 }
             }
         }

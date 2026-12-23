@@ -54,11 +54,17 @@ Item {
     }
     function showRow(row) {
         const cell = grouped ? cells.indexOf(row) : row
-        if (!feed) { grid.positionViewAtIndex(cell, GridView.Contain); table.positionViewAtIndex(row, ListView.Contain); return }
+        if (!feed) {
+            const v = isTable ? table : grid, i = isTable ? row : cell
+            v.positionViewAtIndex(i, isTable ? ListView.Contain : GridView.Contain)
+            const at = v.itemAtIndex(i), hidden = at ? at.y + at.height - v.contentY - v.height + view.inset : 0
+            if (hidden > 0) v.contentY += hidden   // it was behind the footer
+            return
+        }
         const h = isTable ? 118 : grid.cellHeight   // a table row may have a group bar on it
         const y = sec.y + bodyY + (isTable ? row * 96 : Math.floor(cell / view.columns) * h)
         if (y < feed.contentY) feed.contentY = y
-        else if (y + h > feed.contentY + feed.height) feed.contentY = Math.min(y, y + h + 10 - feed.height)
+        else if (y + h > feed.contentY + feed.height - view.inset) feed.contentY = Math.min(y, y + h + 10 - feed.height + view.inset)
         grid.sync()
     }
 
@@ -79,8 +85,8 @@ Item {
             at = row < 0 ? null : grid.itemAtIndex(i)
             if (at) { along = p.x - at.x; length = at.width }
         }
-        const edge = many ? length / 2 : Math.min(24, length / 5)
-        let side = !media ? 0 : along < edge ? -1 : along > length - edge ? 1 : 0
+        const edge = Math.min(24, length / 5)
+        let side = !media ? 0 : many ? (along < length / 2 ? -1 : 1) : along < edge ? -1 : along > length - edge ? 1 : 0
         if (!at) {
             if (!media) return null
             side = 1
@@ -184,13 +190,15 @@ Item {
         onCountChanged: Qt.callLater(sync)
         interactive: !sec.feed
         cacheBuffer: sec.feed ? 0 : 320
+        bottomMargin: sec.feed ? 0 : sec.view.inset
         clip: !sec.feed
         // Slides by Group: each group starts a new row; -1 cells are the padding
         model: sec.grouped ? sec.cells : slides
-        leftMargin: 10; topMargin: sec.feed ? 0 : 10; rightMargin: 10
+        leftMargin: 12; topMargin: sec.feed ? 0 : 10; rightMargin: 8
+        readonly property int gap: 12
         readonly property real tileW: Math.max(20, Math.floor((width - 20) / sec.view.columns))
         cellWidth: tileW
-        cellHeight: (tileW - 10) * 9 / 16 + 20 + 10
+        cellHeight: (tileW - gap) * 9 / 16 + 22 + gap
         ScrollBar.vertical: ScrollBar { visible: !sec.feed }
         delegate: SlideTile {
             id: tileCell
@@ -199,8 +207,8 @@ Item {
             readonly property int row: sec.grouped ? (sec.cells[index] ?? -1) : index
             readonly property var m: !sec.grouped ? model : row >= 0 && slides.count >= 0 ? slides.get(row) : ({})
             visible: row >= 0
-            width: grid.cellWidth - 10
-            height: grid.cellHeight - 10
+            width: grid.cellWidth - grid.gap
+            height: grid.cellHeight - grid.gap
             path: sec.path
             cue: m.cue ?? -1
             number: m.number ?? 0
@@ -240,21 +248,22 @@ Item {
         height: sec.feed ? sec.tableFull : sec.height - sec.bodyY
         interactive: !sec.feed
         cacheBuffer: sec.feed ? 0 : 320
+        bottomMargin: sec.feed ? 0 : sec.view.inset
         clip: !sec.feed
         model: sec.isTable ? slides : null
         ScrollBar.vertical: ScrollBar { visible: !sec.feed }
-        // U1: a label row at the top of each group, on the group colour (Slides by Group, on by default here)
+        // U1: a label row at the top of each group, with the group colour (Slides by Group, on by default here)
         section.property: sec.view.opt("table", "byGroup", true) ? "groupId" : ""
         section.delegate: Rectangle {
             id: bar2
             required property string section
             readonly property var g: { if (slides.count < 0) return undefined; return slides.groups.find(x => x.uuid === bar2.section) }
             objectName: "tableGroupHeader"
-            width: table.width; height: g ? 22 : 0
+            width: table.width; height: g ? 26 : 0
             visible: !!g
-            color: g ? g.color : "transparent"
-            readonly property color ink: (color.r * 0.299 + color.g * 0.587 + color.b * 0.114) > 0.6 ? "black" : "white"
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: bar2.g ? bar2.g.name : ""; textFormat: Text.PlainText; color: bar2.ink; font.family: Theme.font; font.pixelSize: 12; font.bold: true }
+            color: Theme.toolbar
+            Rectangle { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 12; color: bar2.g ? bar2.g.color : "transparent" }
+            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: bar2.g ? bar2.g.name : ""; textFormat: Text.PlainText; color: Theme.text; font.family: Theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
         }
         delegate: Rectangle {
             id: trow
@@ -267,7 +276,7 @@ Item {
             color: base.a > 0 ? (index % 2 ? Qt.darker(base, 1.08) : base) : index % 2 ? Theme.panel : Theme.panelAlt
             border.color: sec.live && App.liveRow === index ? Theme.live : picked ? Theme.select : "transparent"
             border.width: 2
-            Rectangle { width: 6; height: parent.height; color: trow.model.groupColor }
+            Rectangle { width: 3; height: parent.height; color: trow.model.groupColor }
             Rectangle { visible: trow.picked; anchors.fill: parent; color: Theme.select; opacity: 0.18 }
             Column {
                 id: num
@@ -349,7 +358,7 @@ Item {
             objectName: "dropMark"
             readonly property var box: drops.at ? drops.at.box : Qt.rect(0, 0, 0, 0)
             visible: drops.containsDrag && !!drops.at
-            x: box.x; y: box.y; width: box.width; height: box.height; radius: 3
+            x: box.x; y: box.y; width: box.width; height: box.height;
             color: drops.at && drops.at.side ? Theme.media : "transparent"
             border.color: Theme.media; border.width: 3
         }

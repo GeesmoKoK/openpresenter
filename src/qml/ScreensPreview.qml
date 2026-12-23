@@ -24,10 +24,10 @@ ColumnLayout {
     AbstractButton {
         id: picker
         objectName: "previewScreenPicker"
-        Layout.fillWidth: true; Layout.margins: 4
+        Layout.fillWidth: true; Layout.margins: 6
         implicitHeight: 24
         hoverEnabled: true
-        background: Rectangle { radius: 4; color: picker.hovered ? Theme.controlHover : Theme.control }
+        background: Rectangle { color: picker.hovered ? Theme.controlHover : Theme.control }
         contentItem: RowLayout {
             Icon { Layout.leftMargin: 6; name: root.stage ? "stage" : "audience"; size: 14; color: Theme.textDim }
             Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: root.cur.name || qsTr("No Screen"); color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }

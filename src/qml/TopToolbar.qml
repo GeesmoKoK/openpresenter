@@ -19,10 +19,9 @@ Rectangle {
     property var cues: cue >= 0 ? [cue] : []   // every selected slide
     property int cue: -1                 // slide the Theme picker can restyle alone
     signal themeRequested(string path)   // "" = whichever was open last
-    color: Theme.toolbar
+    color: Theme.window
     implicitHeight: Theme.toolbarHeight
     readonly property bool compact: width < 1440
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.separator }
 
     RowLayout {
         anchors.fill: parent
@@ -37,10 +36,9 @@ Rectangle {
 
         // mode segmented control
         Rectangle {
-            radius: Theme.radius + 1
-            color: Theme.control
-            implicitWidth: modes.implicitWidth + 4
-            implicitHeight: Theme.toolbarHeight - 8
+            color: Theme.panel
+            implicitWidth: modes.implicitWidth
+            implicitHeight: modes.implicitHeight
             Row {
                 id: modes
                 anchors.centerIn: parent
@@ -53,11 +51,12 @@ Rectangle {
                         text: modelData.t; iconName: modelData.i
                         active: bar.mode === modelData.m
                         showLabel: !bar.compact
+                        implicitWidth: Math.max(bar.compact ? 46 : 58, implicitContentWidth + 12)
                         onClicked: bar.modeRequested(modelData.m)
                     }
                 }
                 ToolButtonPP {
-                    text: qsTr("More"); iconName: "more"; showLabel: !bar.compact
+                    text: qsTr("More"); iconName: "more"; showLabel: !bar.compact; implicitWidth: bar.compact ? 46 : 58
                     onClicked: moreMenu.popup()
                     Menu {
                         id: moreMenu
@@ -115,7 +114,7 @@ Rectangle {
                 y: parent.height + 4; x: parent.width - width
                 width: 360; height: Math.min(420, Math.max(90, list.contentHeight + 50))
                 padding: 0
-                background: Rectangle { color: Theme.panel; radius: 6; border.color: Theme.separator }
+                background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
                 ColumnLayout {
                     anchors.fill: parent; spacing: 0
                     RowLayout {

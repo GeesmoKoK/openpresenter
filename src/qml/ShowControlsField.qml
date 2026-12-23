@@ -25,5 +25,5 @@ TextField {
     leftPadding: 5; rightPadding: 5; topPadding: 2; bottomPadding: 2
     verticalAlignment: Text.AlignVCenter
     color: enabled ? Theme.text : Theme.textDisabled
-    background: Rectangle { radius: 3; color: Theme.control; border.color: f.activeFocus ? Theme.select : "transparent" }
+    background: Rectangle { color: Theme.field; border.color: f.activeFocus ? Theme.select : "transparent" }
 }

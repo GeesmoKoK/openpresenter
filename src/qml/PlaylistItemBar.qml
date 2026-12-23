@@ -57,7 +57,7 @@ Rectangle {
         objectName: "headerSettings"
         x: bar.width - width - 8; y: bar.height
         width: 330; padding: 12; focus: true
-        background: Rectangle { color: Theme.panel; radius: 6; border.color: Theme.separator }
+        background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
         onAboutToHide: nameField.commit()
         readonly property int at: bar.actions.findIndex(a => a.type === "timer")   // the one these controls change
         readonly property var act: at < 0 ? null : bar.actions[at]
@@ -78,7 +78,7 @@ Rectangle {
             Lbl { text: qsTr("Color") }
             Rectangle {
                 objectName: "headerColor"
-                Layout.preferredWidth: 60; Layout.preferredHeight: 22; radius: 3
+                Layout.preferredWidth: 60; Layout.preferredHeight: 22;
                 color: bar.isHeader ? bar.item.color : "transparent"; border.color: Theme.controlHover
                 MouseArea { anchors.fill: parent; onClicked: { colors.selectedColor = parent.color; colors.open() } }
             }

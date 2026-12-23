@@ -31,7 +31,7 @@ CG ClearGroups::defaultGroup()
     g.set_name(tr("Clear All").toStdString());
     g.set_image_type(CG::ImageTypeAll);
     g.set_is_icon_tinted(true);
-    pro::setColor(g.mutable_icon_tint_color(), QColor("#E5484D"));
+    pro::setColor(g.mutable_icon_tint_color(), QColor("#F0EFEC"));
     for (const auto &e : kElems) setElement(g, e.key, true);
     setElement(g, "stopPresentationTimeline", true);
     setElement(g, "stopAnnouncementsTimeline", true);

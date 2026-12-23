@@ -13,6 +13,7 @@ Item {
     property color labelColor: "transparent"
     property string hotKey
     property bool live: false
+    property int inset: 0           // room at the sides for the outline, in a list that clips it
     property bool selected: false
     property bool enabled: true
     property var actions: []        // icons on the label bar: {type}, and for a macro its own {color, kind}
@@ -40,16 +41,13 @@ Item {
 
     Rectangle {
         id: frame
-        anchors.fill: parent
-        radius: 3
-        color: "black"
-        border.width: tile.live ? 3 : tile.selected ? 2 : 0
-        border.color: tile.live ? Theme.live : Theme.select
-        clip: true
+        anchors { fill: parent; leftMargin: tile.inset; rightMargin: tile.inset }
+        color: "transparent"
 
+        Rectangle { anchors.fill: view; color: "black" }
         SlideThumb {
             id: view
-            anchors { left: parent.left; right: parent.right; top: parent.top; margins: frame.border.width }
+            anchors { left: parent.left; right: parent.right; top: parent.top }
             height: width * 9 / 16
             path: tile.path
             cue: tile.cue
@@ -69,20 +67,27 @@ Item {
                 horizontalAlignment: [Text.AlignLeft, Text.AlignHCenter, Text.AlignRight][tile.easyAlign] ?? Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             }
         }
-        Rectangle {
+        Rectangle {   // on air, or chosen: around the picture, which keeps its size
+            anchors { fill: view; margins: -border.width }
+            visible: tile.live || tile.selected
+            color: "transparent"
+            border.width: tile.live ? 3 : 2
+            border.color: tile.live ? Theme.live : Theme.select
+        }
+        Item {
             id: barRect
-            anchors { left: parent.left; right: parent.right; top: view.bottom; bottom: parent.bottom; margins: frame.border.width; topMargin: 0 }
-            color: tile.barColor
-            readonly property color ink: (barRect.color.r * 0.299 + barRect.color.g * 0.587 + barRect.color.b * 0.114) > 0.6 ? "black" : "white"
+            anchors { left: parent.left; right: parent.right; top: view.bottom; topMargin: 3; bottom: parent.bottom }
+            readonly property color ink: tile.live ? Theme.live : Theme.text
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 4; height: 12; color: tile.barColor }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                x: 5
+                x: 10
                 text: tile.number + "  " + (tile.label.length ? tile.label : tile.group)
                 textFormat: Text.PlainText
                 color: barRect.ink
-                font.family: Theme.font; font.pixelSize: Theme.small; font.bold: true
+                font.family: Theme.font; font.pixelSize: Theme.small; font.weight: tile.live ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
-                width: icons.x - 8
+                width: icons.x - 13
             }
             Row {
                 id: icons
@@ -102,7 +107,7 @@ Item {
                                 objectName: "macroIcon"
                                 readonly property color tint: icon.modelData.color
                                 function lin(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
-                                implicitWidth: 15; implicitHeight: 15; radius: 3
+                                implicitWidth: 15; implicitHeight: 15;
                                 color: 0.2126 * lin(tint.r) + 0.7152 * lin(tint.g) + 0.0722 * lin(tint.b) > 0.179 ? "black" : "white"
                                 MacrosGlyph { anchors.centerIn: parent; size: 12; kind: icon.modelData.kind; color: parent.tint }
                             }
@@ -117,7 +122,7 @@ Item {
         Rectangle {
             visible: tile.hotKey.length > 0
             anchors { right: parent.right; top: parent.top; margins: 4 }
-            width: Math.max(16, hk.implicitWidth + 6); height: 16; radius: 3
+            width: Math.max(16, hk.implicitWidth + 6); height: 16;
             color: "#CC000000"
             Text { textFormat: Text.PlainText; id: hk; anchors.centerIn: parent; text: tile.hotKey; color: "white"; font.pixelSize: 10; font.bold: true }
         }

@@ -85,8 +85,8 @@ ScreensToolWindow {
                     clip: true
                     model: StageLayouts.layouts
                     delegate: Rectangle {
-                        width: ListView.view.width; height: 92; radius: 4
-                        color: win.sel === modelData.uuid ? Theme.select : "transparent"
+                        width: ListView.view.width; height: 92;
+                        color: win.sel === modelData.uuid ? Theme.picked : "transparent"
                         StageView { x: 6; y: 6; width: 112; height: 63; layout: modelData.uuid }
                         Text { x: 126; y: 8; width: parent.width - 132; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; wrapMode: Text.Wrap; font.pixelSize: Theme.small }
                         Text {
@@ -131,7 +131,7 @@ ScreensToolWindow {
                     Text { text: qsTr("Background"); color: Theme.textDim; font.pixelSize: Theme.small }
                     Repeater {
                         model: ["#000000", "#1B1B1C", "#0B2545", "#1F1F2E", "#2B0F0F"]
-                        Rectangle { width: 18; height: 18; radius: 3; color: modelData; border.color: Theme.textDisabled; MouseArea { anchors.fill: parent; onClicked: StageLayouts.setBackground(win.sel, modelData) } }
+                        Rectangle { width: 18; height: 18; color: modelData; border.color: Theme.textDisabled; MouseArea { anchors.fill: parent; onClicked: StageLayouts.setBackground(win.sel, modelData) } }
                     }
                 }
             }
@@ -154,7 +154,7 @@ ScreensToolWindow {
                             width: Math.max(8, (modelData.w + dw) * canvas.k); height: Math.max(8, (modelData.h + dh) * canvas.k)
                             rotation: modelData.rotation
                             color: "transparent"
-                            border.color: selected ? Theme.select : moveArea.containsMouse ? "#80FFFFFF" : "#30FFFFFF"
+                            border.color: selected ? Theme.canvas : moveArea.containsMouse ? "#80FFFFFF" : "#30FFFFFF"
                             border.width: selected ? 2 : 1
                             MouseArea {
                                 id: moveArea
@@ -167,7 +167,7 @@ ScreensToolWindow {
                             }
                             Rectangle {
                                 visible: box.selected && !modelData.locked
-                                width: 10; height: 10; color: Theme.select
+                                width: 10; height: 10; color: Theme.canvas
                                 anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: -5
                                 MouseArea {
                                     anchors.fill: parent; anchors.margins: -4
@@ -206,7 +206,7 @@ ScreensToolWindow {
                 Text { objectName: "stageKind"; text: win.el ? (StageLayouts.objectKinds.find(k => k.kind === win.el.kind) || { name: win.el.kind }).name : ""; textFormat: Text.PlainText; color: Theme.text; font.bold: true }
                 ScreensField { visible: win.el && win.el.kind === "text"; label: qsTr("Content"); TextField { Layout.fillWidth: true; implicitHeight: 24; text: win.el ? win.el.text || "" : ""; onEditingFinished: win.set("text", text) } }
                 // data-link options
-                Text { text: qsTr("OPTIONS"); visible: opts.visible; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 6 }
+                Text { text: qsTr("Options"); visible: opts.visible; color: Theme.textDim; font.pixelSize: Theme.tiny; font.bold: true; topPadding: 6 }
                 ColumnLayout {
                     id: opts
                     Layout.fillWidth: true
@@ -216,7 +216,7 @@ ScreensToolWindow {
                     ScreensField {
                         visible: win.el && win.el.kind === "stageMessage"; label: qsTr("Flash Color")
                         Repeater { model: ["#B00020", "#FF9500", "#FFCC00", "#3D8EF7"]
-                            Rectangle { width: 18; height: 18; radius: 3; color: modelData; border.color: win.el && win.el.flashColor && Qt.colorEqual(win.el.flashColor, modelData) ? "white" : "transparent"; border.width: 2
+                            Rectangle { width: 18; height: 18; color: modelData; border.color: win.el && win.el.flashColor && Qt.colorEqual(win.el.flashColor, modelData) ? "white" : "transparent"; border.width: 2
                                         MouseArea { anchors.fill: parent; onClicked: win.set("flashColor", modelData) } } }
                     }
                     ScreensField {

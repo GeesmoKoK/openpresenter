@@ -2548,6 +2548,30 @@ private slots:
     }
 
     // F2: modifiers select without going on air; commands are for the selection
+    // the footer is glass over the list: the slide that is shown is never behind it
+    void theFooterHidesNoSlide()
+    {
+        app->setSelectedPath(lib("Amazing Grace"));
+        const QVariant columns = js("grid.columns");
+        js("grid.columns = 2");
+        for (const QString &mode : {"grid", "table"}) {
+            js(QString("grid.viewMode = '%1'").arg(mode));
+            const char *name = mode == "grid" ? "slideGrid" : "slideTable";
+            QTRY_VERIFY(item(name) && item(name)->isVisible());
+            QQuickItem *view = item(name), *row = nullptr;
+            const int last = view->property("count").toInt() - 1;
+            QVERIFY(last > 3);
+            js("grid.showRow(0)");
+            QTRY_VERIFY((js(QString("grid.showRow(%1)").arg(last)),
+                         QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, last)), row));
+            const double footer = item("slideFooter")->mapToScene({}).y();
+            QVERIFY2(row->mapToScene({0, row->height()}).y() <= footer + 1, qPrintable(mode));
+            QVERIFY(view->mapToScene({0, view->height()}).y() > footer);   // and the list does run under it
+        }
+        js("grid.viewMode = 'grid'");
+        js(QString("grid.columns = %1").arg(columns.toInt()));
+    }
+
     void severalCuesCanBeSelected()
     {
         auto *bin = MediaPlaylists::instance();

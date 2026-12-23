@@ -45,8 +45,8 @@ ScreensToolWindow {
                     model: Screens.looks
                     delegate: Rectangle {
                         required property var modelData
-                        width: ListView.view.width; height: 28; radius: 4
-                        color: win.sel === modelData.uuid ? Theme.select : "transparent"
+                        width: ListView.view.width; height: 28;
+                        color: win.sel === modelData.uuid ? Theme.picked : "transparent"
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
                             Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; elide: Text.ElideRight }
@@ -73,7 +73,7 @@ ScreensToolWindow {
                         Layout.preferredWidth: 260; implicitHeight: 26
                         text: win.look.name || ""
                         font.bold: true
-                        background: Rectangle { radius: 4; color: parent.activeFocus ? Theme.control : "transparent" }
+                        background: Rectangle { color: parent.activeFocus ? Theme.control : "transparent" }
                         onEditingFinished: if (text !== win.look.name) Screens.renameLook(win.sel, text)
                     }
                     Item { Layout.fillWidth: true }

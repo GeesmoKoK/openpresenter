@@ -88,7 +88,6 @@ Item {
                 width: grid.cellWidth; height: grid.cellHeight
                 Rectangle {
                     anchors.fill: parent; anchors.margins: 3
-                    radius: 6
                     color: root.flashing === cell.modelData.uuid ? Qt.lighter(cell.modelData.color, 1.5) : ma.pressed ? Qt.darker(cell.modelData.color, 1.3) : cell.modelData.color
                     border.color: ma.containsMouse ? Theme.text : "transparent"
                     MacrosGlyph { anchors.horizontalCenter: parent.horizontalCenter; y: 10; size: 24; color: "white"; kind: Macros.iconNames[cell.modelData.imageType] }
@@ -125,7 +124,7 @@ Item {
                 color: root.flashing === modelData.uuid ? Theme.highlight : index % 2 ? Theme.panel : Theme.panelAlt
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
-                    Rectangle { implicitWidth: 26; implicitHeight: 26; radius: 4; color: trow.modelData.color
+                    Rectangle { implicitWidth: 26; implicitHeight: 26; color: trow.modelData.color
                         MacrosGlyph { anchors.centerIn: parent; size: 15; color: "white"; kind: Macros.iconNames[trow.modelData.imageType] } }
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 0

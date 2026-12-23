@@ -320,6 +320,12 @@ Each tab has a "+" at top right to add an item [KB]. Detailed behaviour in §4.
 There is no published palette. Values below match the look of ProPresenter 7–22 screenshots.
 Define them as QML singletons so they can be tuned.
 
+**OpenPresenter keeps the arrangement, not these colours.** Its own look is in `src/qml/Theme.qml`: each panel is a sheet
+(#1D1D1D) on a darker ground (#101010), 8 px apart (`SplitBar`, `SheetEdge`); what is pressed has right angles and no
+border, gradient or shadow; one light colour (#DCDAD5) marks the chosen song and the main button, other selections are
+grey; orange, purple and green keep the meanings below. The two footers over a list are glass (`GlassBar`): the list runs
+under them and keeps that height free after its last row. Group colours are a tick beside the name.
+
 | Token | Hex | Use |
 |-------|-----|-----|
 | `bg.window` | #1B1B1C | Deepest background (slide view canvas, media grid) |

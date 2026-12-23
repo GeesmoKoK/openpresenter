@@ -86,15 +86,15 @@ ScreensToolWindow {
                 }
                 Icon { anchors.centerIn: parent; visible: win.audio && !win.m.missing; name: "audio"; size: 72; color: Theme.iconIdle }
                 Text { anchors.centerIn: parent; visible: win.m.missing === true; text: qsTr("File not found"); color: Theme.err }
-                Rectangle { visible: win.onAir; anchors { right: parent.right; top: parent.top; margins: 6 } width: airText.implicitWidth + 10; height: 18; radius: 3; color: Theme.live
+                Rectangle { visible: win.onAir; anchors { right: parent.right; top: parent.top; margins: 6 } width: airText.implicitWidth + 10; height: 18; color: Theme.live
                             Text { id: airText; anchors.centerIn: parent; text: qsTr("LIVE"); font.pixelSize: Theme.tiny; font.bold: true; color: "black" } }
             }
             Item {   // scrubber with the in / out range
                 visible: win.timed
                 Layout.fillWidth: true; Layout.preferredHeight: 28
                 readonly property real k: width / Math.max(0.01, win.length)
-                Rectangle { anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6; radius: 3; color: Theme.control }
-                Rectangle { x: (win.m.in || 0) * parent.k; width: Math.max(2, (win.outPoint - (win.m.in || 0)) * parent.k); y: 6; height: parent.height - 12; color: "#663D8EF7"; border.color: Theme.select }
+                Rectangle { anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6; color: Theme.control }
+                Rectangle { x: (win.m.in || 0) * parent.k; width: Math.max(2, (win.outPoint - (win.m.in || 0)) * parent.k); y: 6; height: parent.height - 12; color: Qt.alpha(Theme.select, 0.35); border.color: Theme.select }
                 Repeater { model: win.m.markers || []; Rectangle { x: modelData.time * parent.k - 1; width: 3; height: 8; color: modelData.color } }
                 Rectangle { x: local.position / 1000 * parent.k - 1; width: 2; height: parent.height; color: Theme.live }
                 MouseArea { anchors.fill: parent; onPressed: (e) => go(e.x); onPositionChanged: (e) => go(e.x)
@@ -105,11 +105,11 @@ ScreensToolWindow {
                 ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 28; onClicked: local.position = (win.m.in || 0) * 1000 }
                 ToolButtonPP { iconName: local.playbackState === MediaPlayer.PlayingState ? "pause" : "play"; showLabel: false; implicitWidth: 28
                                onClicked: local.playbackState === MediaPlayer.PlayingState ? local.pause() : local.play() }
-                Text { text: win.clock(local.position / 1000); color: Theme.text; font.family: "monospace"; font.pixelSize: Theme.small }
+                Text { text: win.clock(local.position / 1000); color: Theme.text; font.family: Theme.font; font.features: Theme.digits; font.pixelSize: Theme.small }
                 Item { Layout.fillWidth: true }
                 Button { text: qsTr("Set In"); implicitHeight: 24; font.pixelSize: Theme.small; onClicked: win.set("in", local.position / 1000) }
                 Button { text: qsTr("Set Out"); implicitHeight: 24; font.pixelSize: Theme.small; onClicked: win.set("out", local.position / 1000) }
-                Text { text: "-" + win.clock(win.outPoint - local.position / 1000); color: Theme.textDim; font.family: "monospace"; font.pixelSize: Theme.small }
+                Text { text: "-" + win.clock(win.outPoint - local.position / 1000); color: Theme.textDim; font.family: Theme.font; font.features: Theme.digits; font.pixelSize: Theme.small }
             }
             Text { visible: win.timed; text: qsTr("The preview is silent and separate from the live output."); color: Theme.textDisabled; font.pixelSize: Theme.tiny }
             Item { Layout.fillHeight: true }
@@ -140,7 +140,7 @@ ScreensToolWindow {
 
                     ColumnLayout {   // Information
                         ScreensField { label: qsTr("Name"); TextField { Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small; color: Theme.text; text: win.m.name || ""; onEditingFinished: if (text !== win.m.name) win.set("name", text) } }
-                        Head { text: qsTr("DETAILS") }
+                        Head { text: qsTr("Details") }
                         Repeater {
                             model: [[qsTr("Codec"), win.info.codec], [qsTr("Resolution"), win.info.width > 0 ? win.info.width + " × " + win.info.height : ""],
                                     [qsTr("Frame Rate"), win.info.fps > 0 ? Number(win.info.fps).toFixed(2) : ""], [qsTr("Artist"), win.m.artist], [qsTr("Duration"), win.timed ? win.clock(win.length) : ""],
@@ -166,7 +166,7 @@ ScreensToolWindow {
                                 columns: 3; spacing: 2
                                 Repeater {
                                     model: [1, 2, 3, 8, 0, 4, 7, 6, 5]   // Media.ScaleAlignment, row by row
-                                    Rectangle { required property int modelData; width: 20; height: 14; radius: 2; color: win.m.align === modelData ? Theme.select : Theme.control
+                                    Rectangle { required property int modelData; width: 20; height: 14; color: win.m.align === modelData ? Theme.select : Theme.control
                                                 MouseArea { anchors.fill: parent; onClicked: win.set("align", parent.modelData) } }
                                 }
                             }
@@ -183,7 +183,7 @@ ScreensToolWindow {
                             Repeater { model: ["cropL", "cropT", "cropR", "cropB"]; Num { key: modelData; decimals: 0; implicitWidth: 56; enabled: win.m.crop === true } }
                         }
                         ScreensField { visible: win.audio; label: qsTr("Type"); Pick { key: "sound"; values: [false, true]; model: [qsTr("Tune"), qsTr("Sound Effect")] } }
-                        Head { visible: win.timed; text: qsTr("PLAYBACK") }
+                        Head { visible: win.timed; text: qsTr("Playback") }
                         ScreensField {
                             visible: win.timed; label: qsTr("Behavior")
                             Pick { key: "behavior"; values: [0, 1, 2, 3]; model: [qsTr("Stop"), qsTr("Loop"), qsTr("Loop for Count"), qsTr("Loop for Time")] }
@@ -207,7 +207,7 @@ ScreensToolWindow {
                                        Slider { Layout.fillWidth: true; from: 0.25; to: 4; value: win.m.rate || 1; onMoved: win.set("rate", Math.round(value * 20) / 20) }
                                        Num { key: "rate"; from: 0.1; to: 8; suffix: "×" } }
                         ScreensField { visible: win.timed; label: qsTr("Duration"); Text { text: win.clock((win.outPoint - (win.m.in || 0)) / (win.m.rate || 1)); color: Theme.text; font.pixelSize: Theme.small } }
-                        Head { visible: win.video; text: qsTr("PLAYBACK MARKERS") }
+                        Head { visible: win.video; text: qsTr("Playback Markers") }
                         Repeater {
                             model: win.video ? (win.m.markers || []).length : 0
                             RowLayout {
@@ -215,7 +215,7 @@ ScreensToolWindow {
                                 required property int index
                                 readonly property var k: win.m.markers[index] || ({})
                                 function put(key, v) { const l = win.m.markers.slice(); l[index] = Object.assign({}, l[index]); l[index][key] = v; win.set("markers", l) }
-                                Rectangle { width: 16; height: 16; radius: 3; color: mk.k.color || "white"; MouseArea { anchors.fill: parent; onClicked: { markColor.at = mk.index; markColor.selectedColor = mk.k.color; markColor.open() } } }
+                                Rectangle { width: 16; height: 16; color: mk.k.color || "white"; MouseArea { anchors.fill: parent; onClicked: { markColor.at = mk.index; markColor.selectedColor = mk.k.color; markColor.open() } } }
                                 TextField { Layout.fillWidth: true; implicitHeight: 24; font.pixelSize: Theme.small; color: Theme.text; text: mk.k.name || ""; onEditingFinished: if (text !== mk.k.name) mk.put("name", text) }
                                 ScreensNumber { Layout.fillWidth: false; decimals: 2; from: 0; suffix: "s"; value: mk.k.time || 0; onCommitted: (v) => mk.put("time", v) }
                                 Button { text: (mk.k.actions || []).length ? qsTr("Actions (%1)").arg(mk.k.actions.length) : qsTr("Actions…"); implicitHeight: 24; font.pixelSize: Theme.small; onClicked: { markActions.at = mk.index; markActions.open() } }
@@ -250,7 +250,7 @@ ScreensToolWindow {
                             Rectangle {
                                 required property int index
                                 readonly property var e: fxPage.list[index] || ({})
-                                Layout.fillWidth: true; Layout.preferredHeight: 64; radius: 4; color: Theme.panelAlt
+                                Layout.fillWidth: true; Layout.preferredHeight: 64; color: Theme.panelAlt
                                 ColumnLayout {
                                     anchors.fill: parent; anchors.margins: 4; spacing: 0
                                     RowLayout {
@@ -264,7 +264,7 @@ ScreensToolWindow {
                                         visible: e.mode > 0
                                         Slider { Layout.fillWidth: true; Layout.leftMargin: 26; from: 0; to: 1; value: e.amount || 0; onMoved: fxPage.put(index, "amount", value) }
                                         Text { text: Math.round((e.amount || 0) * 100) + "%"; color: Theme.textDim; font.pixelSize: Theme.tiny; Layout.preferredWidth: 32 }
-                                        Rectangle { visible: e.hasColor === true; width: 22; height: 16; radius: 3; color: e.color || "white"; border.color: Theme.controlPressed
+                                        Rectangle { visible: e.hasColor === true; width: 22; height: 16; color: e.color || "white"; border.color: Theme.controlPressed
                                                     MouseArea { anchors.fill: parent; onClicked: { fxColor.at = index; fxColor.selectedColor = e.color; fxColor.open() } } }
                                     }
                                 }
@@ -291,7 +291,7 @@ ScreensToolWindow {
         anchors.centerIn: parent
         width: Math.min(parent.width - 20, 640); height: 320
         modal: true; padding: 8
-        background: Rectangle { color: Theme.panel; border.color: Theme.separator; radius: 6 }
+        background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
         ActionListEditor {
             anchors.fill: parent
             actions: markActions.mark.actions || []

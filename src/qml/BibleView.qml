@@ -8,7 +8,7 @@ import OpenPresenter
 // generated slides (centre, triggerable), Slide Options and the cog menu (bottom).
 Rectangle {
     id: root
-    color: Theme.window
+    color: Theme.panel
     property var opts: Object.assign({ versesPerSlide: 1, verseNumbers: true, reference: "each", translation: true, redLetters: true, secondary: [], theme: "" }, Bibles.savedOptions())
     readonly property string mainAbbreviation: (Bibles.translations[Bibles.current] || {}).abbreviation || ""
     function toggleSecondary(a) { const l = (opts.secondary || []).slice(); const i = l.indexOf(a); if (i >= 0) l.splice(i, 1); else l.push(a); setOpt("secondary", l) }
@@ -21,6 +21,8 @@ Rectangle {
     }
     function setOpt(k, v) { const o = Object.assign({}, opts); o[k] = v; opts = o; if (Bibles.reference) Bibles.show(Bibles.reference, opts) }
 
+    SheetEdge { of: leftSheet }
+    SheetEdge { of: rightSheet }
     SlidesModel { id: slides; path: Bibles.previewPath }
 
     RowLayout {
@@ -28,17 +30,18 @@ Rectangle {
         spacing: 0
         // translations
         Rectangle {
+            id: leftSheet
             Layout.preferredWidth: 200; Layout.fillHeight: true; color: Theme.panel
             ColumnLayout {
                 anchors.fill: parent; spacing: 0
-                Text { Layout.margins: 10; text: qsTr("TRANSLATIONS"); color: Theme.textDim; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
+                Text { Layout.margins: 10; text: qsTr("Translations"); color: Theme.textDim; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
                 ListView {
                     id: transList
                     Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                     model: Bibles.translations
                     delegate: Rectangle {
                         width: transList.width; height: Theme.rowHeight + 4
-                        color: index === Bibles.current ? Theme.select : tma.containsMouse ? Theme.panelAlt : "transparent"
+                        color: index === Bibles.current ? Theme.picked : tma.containsMouse ? Theme.panelAlt : "transparent"
                         Icon { id: bic; name: "bible"; size: 14; x: 10; anchors.verticalCenter: parent.verticalCenter; color: index === Bibles.current ? "white" : Theme.textDim }
                         Text { anchors.left: bic.right; anchors.leftMargin: 6; anchors.right: ab.left; anchors.verticalCenter: parent.verticalCenter
                                textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; color: index === Bibles.current ? "white" : Theme.text; font.pixelSize: Theme.body }
@@ -70,8 +73,9 @@ Rectangle {
                 }
             }
         }
-        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: Theme.separator }
+        SplitBar { Layout.fillHeight: true }
         ColumnLayout {
+            id: rightSheet
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
             // top bar
             Rectangle {
@@ -84,7 +88,7 @@ Rectangle {
                         objectName: "biblePassage"
                         Layout.preferredWidth: 260
                         placeholderText: qsTr("Passage (e.g. John 3:16-18, Juan 3 16 18)")
-                        color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+                        color: Theme.text; background: Rectangle { color: Theme.field }
                         onAccepted: root.go(text)
                     }
                     ToolButtonPP { iconName: "begin"; showLabel: false; implicitWidth: 30; implicitHeight: 28; enabled: !!Bibles.reference; onClicked: { Bibles.step("", -1); passage.text = Bibles.reference } ToolTip.text: qsTr("Previous Verse") }
@@ -94,7 +98,7 @@ Rectangle {
                     TextField {
                         Layout.preferredWidth: 200
                         placeholderText: qsTr("Search words")
-                        color: Theme.text; background: Rectangle { color: Theme.control; radius: 4 }
+                        color: Theme.text; background: Rectangle { color: Theme.field }
                         onAccepted: root.results = Bibles.search(text)
                     }
                 }
@@ -172,7 +176,7 @@ Rectangle {
         id: optionsPopup
         x: parent.width - width - 230; y: 40
         padding: 12
-        background: Rectangle { color: Theme.panelAlt; radius: 6; border.color: Theme.separator }
+        background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
         ColumnLayout {
             spacing: 6
             Label { text: qsTr("Slide Options"); font.bold: true; color: Theme.text }

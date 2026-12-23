@@ -8,7 +8,7 @@ import OpenPresenter
 // Edits go straight to the document through EditorOps' undo and autosave.
 Rectangle {
     id: root
-    color: Theme.window
+    color: Theme.panel
     property string path
     readonly property int row: list.currentIndex   // the block with the cursor
 
@@ -154,17 +154,18 @@ Rectangle {
                         Rectangle {
                             id: divider
                             objectName: "reflowDivider"
-                            width: parent.width; height: 22
-                            color: block.groupColor
-                            readonly property color ink: (color.r * 0.299 + color.g * 0.587 + color.b * 0.114) > 0.6 ? "black" : "white"
+                            width: parent.width; height: 26
+                            color: Theme.panelAlt
+                            readonly property color ink: Theme.text
+                            Rectangle { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 4; height: 12; color: block.groupColor }
                             RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 14
+                                anchors.fill: parent; anchors.leftMargin: 20; anchors.rightMargin: 14
                                 spacing: 8
                                 Text { objectName: "reflowNumber"; text: block.index + 1; color: divider.ink; font.family: Theme.font; font.pixelSize: Theme.body; font.bold: true }
                                 Text { objectName: "reflowGroup"; Layout.fillWidth: true; text: block.group; textFormat: Text.PlainText; color: divider.ink; font.family: Theme.font; font.pixelSize: Theme.body; font.weight: Font.DemiBold; elide: Text.ElideRight }
                                 Rectangle {
                                     visible: block.label.length > 0
-                                    Layout.preferredWidth: Math.min(200, labelText.implicitWidth + 12); Layout.preferredHeight: 16; radius: 3
+                                    Layout.preferredWidth: Math.min(200, labelText.implicitWidth + 12); Layout.preferredHeight: 16;
                                     color: block.labelColor.a > 0 ? block.labelColor : Theme.control
                                     Text { id: labelText; anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; verticalAlignment: Text.AlignVCenter; text: block.label; textFormat: Text.PlainText; elide: Text.ElideRight
                                            color: (parent.color.r * 0.299 + parent.color.g * 0.587 + parent.color.b * 0.114) > 0.6 ? "black" : "white"; font.family: Theme.font; font.pixelSize: Theme.tiny }
@@ -176,7 +177,7 @@ Rectangle {
                                     focusPolicy: Qt.NoFocus
                                     hoverEnabled: true
                                     Accessible.name: qsTr("Slide %1 options").arg(block.index + 1)
-                                    background: Rectangle { radius: 3; color: divider.ink; opacity: arrow.down ? 0.35 : arrow.hovered ? 0.2 : 0 }
+                                    background: Rectangle { color: divider.ink; opacity: arrow.down ? 0.35 : arrow.hovered ? 0.2 : 0 }
                                     contentItem: Item { Icon { anchors.centerIn: parent; name: "chevron"; size: 16; stroke: 2; color: divider.ink } }
                                     onClicked: { edit.forceActiveFocus(); slideMenu.popup(arrow, 0, arrow.height) }
                                 }
@@ -192,7 +193,7 @@ Rectangle {
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
                             color: Theme.text
-                            selectionColor: Theme.select
+                            selectionColor: Theme.select; selectedTextColor: Theme.selectInk
                             font.family: Theme.font; font.pixelSize: 15
                             leftPadding: 24; rightPadding: 24; topPadding: 8; bottomPadding: 12
                             background: Rectangle { color: edit.activeFocus ? Theme.panelAlt : "transparent" }
@@ -220,7 +221,7 @@ Rectangle {
             Rectangle {
                 SplitView.preferredWidth: thumbSize.value + 40
                 SplitView.minimumWidth: 140
-                color: Theme.window
+                color: Theme.panel
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 0

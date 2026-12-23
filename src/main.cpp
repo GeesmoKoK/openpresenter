@@ -34,6 +34,15 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon(":/openpresenter/icon.png"));
     Prefs::migrateSettings();   // settings of the app's former name, copied once
     QQuickStyle::setStyle("Basic");
+    QFont ui = QGuiApplication::font();   // one typeface for the whole interface, whatever the desktop uses
+#if defined(Q_OS_MACOS)
+    ui.setFamily("SF Pro Text");
+#elif defined(Q_OS_WIN)
+    ui.setFamily("Segoe UI Variable");
+#else
+    ui.setFamily("Noto Sans");
+#endif
+    QGuiApplication::setFont(ui);
 
     // Automation hooks used by tests and the UI audit loop.
     QCommandLineParser cli;

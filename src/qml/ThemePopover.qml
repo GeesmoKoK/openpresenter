@@ -15,7 +15,7 @@ Popup {
     width: 520; height: 520
     padding: 0
     onAboutToShow: { Themes.refresh(); if (cue < 0) oneSlide = false }
-    background: Rectangle { color: Theme.panel; radius: 6; border.color: Theme.separator }
+    background: Rectangle { color: Theme.panelAlt; border.color: Theme.controlHover }
 
     function use(theme, slide) {
         if (!App.selectedPath) return
@@ -35,7 +35,7 @@ Popup {
                 model: [qsTr("All Slides"), pop.cues.length > 1 ? qsTr("Selected Slides") : qsTr("This Slide")]
                 Button {
                     id: scope
-                    background: Rectangle { radius: 4; color: scope.checked ? Theme.select : Theme.control }
+                    background: Rectangle { color: scope.checked ? Theme.controlPressed : Theme.field }
                     required property int index
                     required property string modelData
                     text: modelData; font.pixelSize: Theme.small; implicitHeight: 24

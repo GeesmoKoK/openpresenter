@@ -86,9 +86,9 @@ Rectangle {
     property bool outlineCollapsed: Prefs.value("show/outlineCollapsed", false)
     onOutlineCollapsedChanged: Prefs.setValue("show/outlineCollapsed", outlineCollapsed)
     readonly property var outlineModel: {
-        const out = [{ section: qsTr("LIBRARIES") }]
+        const out = [{ section: qsTr("Libraries") }]
         for (const l of App.libraries) out.push({ kind: "library", name: l })
-        out.push({ section: qsTr("PLAYLISTS") })
+        out.push({ section: qsTr("Playlists") })
         let hide = -1
         for (const p of App.playlists) {
             if (hide >= 0 && p.depth > hide) continue
@@ -123,11 +123,11 @@ Rectangle {
         property alias label: dragLabel.text
         z: 100
         visible: Drag.active
-        width: dragLabel.implicitWidth + 20; height: 22; radius: 4
+        width: dragLabel.implicitWidth + 20; height: 22;
         color: Theme.select; opacity: 0.9
         Drag.keys: [kind]
         Drag.hotSpot.x: 8; Drag.hotSpot.y: 11
-        Text { id: dragLabel; anchors.centerIn: parent; color: "white"; font.pixelSize: Theme.small }
+        Text { id: dragLabel; anchors.centerIn: parent; color: Theme.selectInk; font.pixelSize: Theme.small }
     }
     // MouseArea helper: drag.target = dragProxy, call start() on press and finish() on release
     function dragStart(area, mouse, kind, payload, label) {
@@ -176,7 +176,7 @@ Rectangle {
                                 readonly property bool isLib: modelData.kind === "library"
                                 readonly property bool sel: root.selection === modelData.kind + ":" + (isLib ? modelData.name : modelData.uuid)
                                 height: Theme.rowHeight
-                                color: drop.containsDrag ? Theme.controlHover : sel ? Theme.select : oma.containsMouse ? Theme.panelAlt : "transparent"
+                                color: drop.containsDrag ? Theme.controlHover : sel ? Theme.picked : oma.containsMouse ? Theme.panelAlt : "transparent"
                                 Icon {
                                     id: disc
                                     visible: !!modelData.folder
@@ -324,7 +324,7 @@ Rectangle {
                         Rectangle { visible: rowDrop.containsDrag; width: parent.width; height: 2; color: Theme.select; z: 2 }
                         Icon {
                             id: liveIc
-                            visible: drow.live; name: "speaker"; size: 12; color: Theme.live
+                            visible: drow.live; name: "speaker"; size: 12; color: drow.sel && !drow.isHeader ? Theme.selectInk : Theme.live
                             x: 3; anchors.verticalCenter: parent.verticalCenter
                         }
                         Icon {
@@ -332,7 +332,7 @@ Rectangle {
                             visible: !drow.isHeader
                             name: modelData.kind === "placeholder" ? "placeholder" : modelData.missing ? "warning" : modelData.kind === "cue" ? (/\.(mp3|wav|aac|m4a|flac|ogg|aiff?|wma|opus)$/i.test(modelData.file || "") ? "audio" : "media") : "doc"
                             size: 14; x: 16; anchors.verticalCenter: parent.verticalCenter
-                            color: modelData.missing ? Theme.warn : drow.sel ? "white" : drow.live ? Theme.live : Theme.textDim
+                            color: modelData.missing ? Theme.warn : drow.sel ? Theme.selectInk : drow.live ? Theme.live : Theme.textDim
                         }
                         Row {
                             anchors.left: dic.right; anchors.leftMargin: 6; anchors.right: parent.right; anchors.rightMargin: 6
@@ -342,16 +342,16 @@ Rectangle {
                                 width: parent.width - (root.playlistMode ? (badge.visible ? 20 : 0) : root.columns.filter(k => k !== "name").length * 84) - (sched.visible ? 20 : 0) - 4
                                 textFormat: Text.PlainText
                                 text: modelData.name + (modelData.arrangementName ? "  ·  " + modelData.arrangementName : "")
-                                color: drow.isHeader || drow.sel ? "white" : Theme.text
+                                color: drow.isHeader ? Theme.ink(drow.color) : drow.sel ? Theme.selectInk : Theme.text
                                 font.family: Theme.font; font.pixelSize: Theme.body; font.bold: drow.isHeader
                                 font.italic: modelData.kind === "placeholder"
                                 elide: Text.ElideRight
                             }
                             Repeater {
                                 model: root.playlistMode ? [] : root.columns.filter(k => k !== "name")
-                                Text { width: 78; textFormat: Text.PlainText; text: root.cell(drow.doc, modelData); color: drow.sel ? "white" : Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                                Text { width: 78; textFormat: Text.PlainText; text: root.cell(drow.doc, modelData); color: drow.sel ? Theme.selectInk : Theme.textDim; font.pixelSize: Theme.small; elide: Text.ElideRight }
                             }
-                            Icon { id: sched; objectName: "scheduledIcon"; visible: root.scheduled.indexOf(root.playlistMode ? modelData.uuid : modelData.path) >= 0; name: "calendar"; size: 13; color: drow.isHeader || drow.sel ? "white" : Theme.text; anchors.verticalCenter: parent.verticalCenter }
+                            Icon { id: sched; objectName: "scheduledIcon"; visible: root.scheduled.indexOf(root.playlistMode ? modelData.uuid : modelData.path) >= 0; name: "calendar"; size: 13; color: drow.isHeader ? Theme.ink(drow.color) : drow.sel ? Theme.selectInk : Theme.text; anchors.verticalCenter: parent.verticalCenter }
                             Icon { id: badge; visible: !!modelData.announcements; name: "target"; size: 13; color: Theme.announce; anchors.verticalCenter: parent.verticalCenter }
                         }
                         MouseArea {
@@ -412,7 +412,7 @@ Rectangle {
                             placeholderText: qsTr("Filter")
                             font.pixelSize: Theme.small
                             color: Theme.text
-                            background: Rectangle { radius: 4; color: Theme.control }
+                            background: Rectangle { color: Theme.field }
                             onTextChanged: root.filter = text
                         }
                     }
@@ -600,4 +600,5 @@ Rectangle {
         standardButtons: Dialog.Ok
         Label { id: errorText; width: 320; wrapMode: Text.Wrap }
     }
+    SheetEdge {}
 }

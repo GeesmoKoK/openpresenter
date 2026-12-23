@@ -23,11 +23,12 @@ Rectangle {
         property bool layerActive: false
         property color layerColor: Theme.live
         implicitWidth: 30; implicitHeight: 30
+        Layout.fillWidth: true; Layout.minimumWidth: 20; Layout.maximumWidth: 30   // a narrow column takes from these, not from Clear All
         hoverEnabled: true
-        background: Rectangle { radius: 4; color: cb.down ? Theme.controlPressed : cb.hovered ? Theme.controlHover : Theme.control }
+        background: Rectangle { color: cb.down ? Theme.controlPressed : cb.hovered ? Theme.controlHover : Theme.control }
         contentItem: Item {
             Icon { anchors.centerIn: parent; name: cb.iconName; size: 16; color: cb.layerActive ? Theme.iconActive : Theme.iconIdle }
-            Rectangle { visible: cb.layerActive; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; width: 14; height: 2; radius: 1; color: cb.layerColor }
+            Rectangle { visible: cb.layerActive; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter; width: 14; height: 2; color: cb.layerColor }
         }
         ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: text
     }
@@ -41,8 +42,8 @@ Rectangle {
 
         // clear row
         RowLayout {
-            Layout.fillWidth: true; Layout.margins: 4
-            spacing: 3
+            Layout.fillWidth: true; Layout.margins: 6; Layout.topMargin: 2
+            spacing: 4
             // main clear group (default "Clear All"); right-click ▸ Configure Clear Groups… (SPEC §4.4)
             AbstractButton {
                 id: clearAllBtn
@@ -50,15 +51,20 @@ Rectangle {
                 readonly property var group: ClearGroups.list.length ? ClearGroups.list[0] : null
                 readonly property color tint: group && group.tinted ? group.tint : Theme.control
                 Layout.fillWidth: true
+                Layout.minimumWidth: contentItem.implicitWidth
                 implicitHeight: 30
                 hoverEnabled: true
                 onClicked: group ? ClearGroups.trigger(group.uuid) : App.clearAll()
-                background: Rectangle { radius: 4; color: clearAllBtn.down ? Qt.darker(clearAllBtn.tint, 1.3) : clearAllBtn.hovered ? Qt.lighter(clearAllBtn.tint, 1.1) : clearAllBtn.tint }
-                contentItem: Row {
-                    spacing: 4
-                    leftPadding: 6
-                    MacrosGlyph { kind: clearAllBtn.group ? ClearGroups.iconNames[clearAllBtn.group.imageType] : "All"; size: 14; color: "white"; anchors.verticalCenter: parent.verticalCenter }
-                    Text { textFormat: Text.PlainText; text: clearAllBtn.group ? clearAllBtn.group.name : qsTr("Clear All"); color: "white"; font.pixelSize: Theme.small; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                background: Rectangle { color: clearAllBtn.down ? Qt.darker(clearAllBtn.tint, 1.3) : clearAllBtn.hovered ? Qt.lighter(clearAllBtn.tint, 1.1) : clearAllBtn.tint }
+                readonly property color ink: Theme.ink(tint)
+                contentItem: Item {
+                  implicitWidth: clearName.implicitWidth + 30
+                  Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MacrosGlyph { kind: clearAllBtn.group ? ClearGroups.iconNames[clearAllBtn.group.imageType] : "All"; size: 13; color: clearAllBtn.ink; anchors.verticalCenter: parent.verticalCenter }
+                    Text { id: clearName; textFormat: Text.PlainText; text: clearAllBtn.group ? clearAllBtn.group.name : qsTr("Clear All"); color: clearAllBtn.ink; font.pixelSize: Theme.body; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                  }
                 }
                 ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: (group ? group.name : qsTr("Clear All")) + " (F1)"
                 MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: clearMenu.popup() }
@@ -71,7 +77,7 @@ Rectangle {
                     implicitWidth: 30; implicitHeight: 30
                     hoverEnabled: true
                     onClicked: ClearGroups.trigger(modelData.uuid)
-                    background: Rectangle { radius: 4; color: cgb.down ? Theme.controlPressed : cgb.hovered ? Theme.controlHover : Theme.control }
+                    background: Rectangle { color: cgb.down ? Theme.controlPressed : cgb.hovered ? Theme.controlHover : Theme.control }
                     contentItem: Item { MacrosGlyph { anchors.centerIn: parent; size: 15; kind: ClearGroups.iconNames[modelData.imageType]; color: modelData.tinted ? modelData.tint : Theme.iconActive } }
                     ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: modelData.name
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.RightButton; onClicked: clearMenu.popup() }
@@ -90,7 +96,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: root.transportLayer === "announcements" ? 88 : 64   // not by what plays: a loop would move the panels below
-            color: Theme.panelAlt
+            color: Theme.panel
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 4
                 spacing: 2
@@ -102,8 +108,8 @@ Rectangle {
                             implicitHeight: 18; implicitWidth: tt.implicitWidth + 12
                             objectName: "transport-" + modelData.k
                             onClicked: root.transportLayer = modelData.k
-                            background: Rectangle { radius: 3; color: root.transportLayer === modelData.k ? Theme.controlPressed : "transparent" }
-                            contentItem: Text { id: tt; text: modelData.t; color: Theme.textDim; font.pixelSize: Theme.tiny; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { color: root.transportLayer === modelData.k ? Theme.control : "transparent" }
+                            contentItem: Text { id: tt; text: modelData.t; color: root.transportLayer === modelData.k ? Theme.text : Theme.textDim; font.pixelSize: Theme.tiny; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
                     Item { Layout.fillWidth: true }
@@ -111,7 +117,7 @@ Rectangle {
                         objectName: "autoAdvance"
                         visible: Actions.autoAdvanceRemaining >= 0
                         text: qsTr("Next in %1s").arg(Math.ceil(Actions.autoAdvanceRemaining))
-                        color: Theme.live; font.pixelSize: Theme.tiny; font.family: "monospace"
+                        color: Theme.live; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits
                         MouseArea { anchors.fill: parent; onClicked: Actions.cancelAutoAdvance(); ToolTip.visible: containsMouse; hoverEnabled: true; ToolTip.text: qsTr("Click to cancel auto-advance") }
                     }
                 }
@@ -152,7 +158,7 @@ Rectangle {
                             }
                         }
                     }
-                    Text { textFormat: Text.PlainText; text: root.fmt(parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    Text { textFormat: Text.PlainText; text: root.fmt(parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits }
                     Slider {
                         objectName: "transportSlider"
                         Layout.fillWidth: true
@@ -161,7 +167,7 @@ Rectangle {
                         value: parent.position
                         onMoved: MediaEngine.seek(root.transportLayer, value)
                     }
-                    Text { textFormat: Text.PlainText; text: "-" + root.fmt(parent.duration - parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: "monospace" }
+                    Text { textFormat: Text.PlainText; text: "-" + root.fmt(parent.duration - parent.position); color: Theme.textDim; font.pixelSize: Theme.tiny; font.family: Theme.font; font.features: Theme.digits }
                 }
             }
         }
@@ -172,7 +178,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.margins: 4
             implicitHeight: 22
             onClicked: Screens.stageOnly = false
-            background: Rectangle { radius: 4; color: Theme.clearAll }
+            background: Rectangle { color: Theme.clearAll }
             contentItem: Text { text: qsTr("Stage Only"); color: "white"; font.bold: true; font.pixelSize: Theme.small; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             ToolTip.visible: hovered; ToolTip.text: qsTr("Slides go to stage screens only. Click to show them on audience screens again (Ctrl+0).")
         }

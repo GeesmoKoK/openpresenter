@@ -50,7 +50,7 @@ ScreensToolWindow {
     component Report: ScrollView {
         property alias text: area.text
         Layout.fillWidth: true
-        TextArea { id: area; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Theme.text; background: Rectangle { color: Theme.panelAlt; radius: 4 } }
+        TextArea { id: area; readOnly: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Theme.text; background: Rectangle { color: Theme.panelAlt } }
     }
 
     ColumnLayout {

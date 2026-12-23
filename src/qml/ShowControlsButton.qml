@@ -11,7 +11,7 @@ AbstractButton {
     property color tint: Theme.textDim
     implicitWidth: 22; implicitHeight: 22
     hoverEnabled: true
-    background: Rectangle { radius: 3; color: b.down ? Theme.controlPressed : b.active ? Theme.control : b.hovered ? Theme.controlHover : "transparent" }
+    background: Rectangle { color: b.down ? Theme.controlPressed : b.active ? Theme.control : b.hovered ? Theme.controlHover : "transparent" }
     contentItem: Item { Icon { anchors.centerIn: parent; name: b.iconName; size: b.iconSize; color: b.enabled ? (b.active ? Theme.text : b.tint) : Theme.textDisabled } }
     ToolTip.visible: hovered && ToolTip.text.length > 0
     ToolTip.delay: 600

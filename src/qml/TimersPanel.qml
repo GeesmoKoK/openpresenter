@@ -23,7 +23,7 @@ Item {
                 Text { text: qsTr("Clock"); color: Theme.textDim; font.pixelSize: Theme.small }
                 ShowControlsField { Layout.preferredWidth: 90; text: Timers.clockFormat; onEditingFinished: Timers.clockFormat = text; ToolTip.visible: hovered; ToolTip.text: qsTr("Clock format (e.g. h:mm AP, HH:mm:ss, ddd d MMM h:mm AP)") }
                 Item { Layout.fillWidth: true }
-                Text { objectName: "clockText"; textFormat: Text.PlainText; text: Timers.clockText; color: Theme.text; font.pixelSize: Theme.body; font.family: "monospace" }
+                Text { objectName: "clockText"; textFormat: Text.PlainText; text: Timers.clockText; color: Theme.text; font.pixelSize: Theme.body; font.family: Theme.font; font.features: Theme.digits }
             }
         }
         ListView {
@@ -78,15 +78,15 @@ Item {
                             objectName: "timerReadout"
                             textFormat: Text.PlainText; text: { if (Timers.tick < 0) return ""; return Timers.text(row.modelData.uuid) }
                             color: row.expired ? Theme.err : row.running ? Theme.text : Theme.textDim
-                            font.pixelSize: Theme.body; font.family: "monospace"
+                            font.pixelSize: Theme.body; font.family: Theme.font; font.features: Theme.digits
                         }
                         Button {
                             implicitHeight: 22; implicitWidth: 48
                             font.pixelSize: Theme.small
                             text: row.running ? qsTr("Stop") : qsTr("Start")
                             onClicked: Timers.toggle(row.modelData.uuid)
-                            background: Rectangle { radius: 3; color: row.running ? Theme.err : Theme.on; opacity: parent.down ? 0.7 : 1 }
-                            contentItem: Text { textFormat: Text.PlainText; text: parent.text; color: "white"; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { color: row.running ? Theme.select : Theme.control; opacity: parent.down ? 0.7 : 1 }
+                            contentItem: Text { textFormat: Text.PlainText; text: parent.text; color: row.running ? Theme.selectInk : Theme.text; font: parent.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
                     // configuration
