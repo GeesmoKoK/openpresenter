@@ -16,6 +16,7 @@
 #include "editorops.h"
 #include "reflow.h"
 #include "rtf.h"
+#include "search.h"
 #include "zip.h"
 
 static QString firstText(const rv::data::Cue &c)
@@ -267,6 +268,27 @@ private slots:
         QCOMPARE(p.cues_size(), 4);
         QCOMPARE(p.arrangements_size(), 0);
         QCOMPARE(imp::fromSongText("Song", "", mine).cues_size(), 0);
+
+        // SongSelect: the title and the credits are not lyrics
+        for (const QString &credits : {"CCLI Song # 4768151\nAnn Bee | Cee Dee\n", "Ann Bee | Cee Dee\nCCLI Song # 4768151\n"}) {
+            p = imp::fromSongText("Song", QString("Amazing Test\n\nVerse 1\na\nb\n\nChorus\nc\n\n") + credits
+                                              + QChar(0xA9) + " 2006 Some Music (Admin. by Other)\nFor use solely with the SongSelect Terms of Use.  All rights reserved. www.ccli.com\nCCLI License # 99", mine);
+            QCOMPARE(p.cues_size(), 2);
+            QCOMPARE(p.ccli().song_number(), 4768151u);
+            QCOMPARE(p.ccli().song_title(), std::string("Amazing Test"));
+            QCOMPARE(p.ccli().author(), std::string("Ann Bee, Cee Dee"));
+            QCOMPARE(p.ccli().copyright_year(), 2006u);
+            QCOMPARE(p.ccli().publisher(), std::string("Some Music (Admin. by Other)"));
+        }
+    }
+
+    void searchForgivesAccentsAndApostrophes()
+    {
+        QTemporaryDir dir;
+        QVERIFY(pro::savePresentation(dir.filePath("Canci\u00F3n.pro"), imp::fromSongText("x", QStringLiteral("first\nSe\u00F1or, you don\u2019t let go"), {})));
+        for (const char *q : {"don't let", "don\u2019t LET", "senor", "Se\u00F1or", "cancion"})
+            QCOMPARE(QuickSearch::searchDirs({dir.path()}, QString::fromUtf8(q), 9).size(), 1);
+        QCOMPARE(QuickSearch::searchDirs({dir.path()}, "senor", 9)[0].toMap()["snippet"].toString(), QStringLiteral("Se\u00F1or, you don\u2019t let go"));
 
         const QString words = QString::fromUtf8("Se\u00f1or, salv\u00f3 \u2014 \u201cs\u00ed\u201d \u20ac");
         QCOMPARE(imp::decodeText(words.toUtf8()), words);

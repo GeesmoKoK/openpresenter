@@ -223,8 +223,8 @@ private slots:
         QVERIFY(bytes() == before);
     }
 
-    // Our snapshots hold the whole document, so an edit made by another view must invalidate them.
-    void externalEditDropsUndo()
+    // Our snapshots hold the whole document: a change by other code is a step of its own, and a file read again ends the history
+    void changesElsewhereAreSteps()
     {
         ops->setSelection({0});
         ops->setProp("rotation", 10);
@@ -238,7 +238,27 @@ private slots:
         DocStore::instance()->touch(file);
         ops->endSlideOp();
         QVERIFY(ops->canUndo());
+        auto *p = DocStore::instance()->get(file);
+        const int slides = p->cues_size(), before = p->arrangements_size();
+        ops->beginSlideOp();
+        p->mutable_cues()->RemoveLast();
         DocStore::instance()->touch(file);
+        ops->endSlideOp();
+        p->add_arrangements()->set_name("Sunday");
+        DocStore::instance()->touch(file);
+        DocStore::instance()->touch(file);   // nothing changed: no step
+        ops->undo();
+        QCOMPARE(p->arrangements_size(), before);
+        QCOMPARE(p->cues_size(), slides - 1);
+        ops->undo();
+        QCOMPARE(p->cues_size(), slides);
+        ops->redo();
+        ops->redo();
+        QCOMPARE(p->arrangements_size(), before + 1);
+        ops->undo();
+        ops->undo();
+        QVERIFY(DocStore::instance()->save(file));
+        DocStore::instance()->reload(file);
         QVERIFY(!ops->canUndo());
         rv::data::Presentation saved;
         QVERIFY(pro::loadPresentation(file, saved));

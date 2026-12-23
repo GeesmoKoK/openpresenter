@@ -2008,6 +2008,21 @@ private slots:
         app->deletePlaylist(pl);
     }
 
+    // a countdown that ran out starts again from its duration
+    void startAfterTheEndStartsAgain()
+    {
+        const QString t = js("Timers.add('Again')").toString();
+        const auto gone = qScopeGuard([&] { js("Timers.remove('" + t + "')"); });
+        js("Timers.setType('" + t + "', 'countdown')");
+        js("Timers.setDuration('" + t + "', '0:01')");
+        js("Timers.start('" + t + "')");
+        QTRY_VERIFY(!js("Timers.isRunning('" + t + "')").toBool());
+        QCOMPARE(js("Timers.seconds('" + t + "')").toDouble(), 0.0);
+        js("Timers.start('" + t + "')");
+        QVERIFY(js("Timers.isRunning('" + t + "')").toBool());
+        QVERIFY(js("Timers.seconds('" + t + "')").toDouble() > 0.5);
+    }
+
     void dropDownsDoNotCutTheText()
     {
         QQmlComponent c(qmlEngine(win));

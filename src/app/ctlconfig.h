@@ -45,5 +45,6 @@ inline QString scratchPath(const QString &name)
     return QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
         .filePath(QStringLiteral("openpresenter-%1-%2.pro").arg(name).arg(QCoreApplication::applicationPid()));
 }
+inline bool isScratch(const QString &path) { return path.startsWith(scratchPath(QString()).section('-', 0, -3)) && path.endsWith(QStringLiteral("-%1.pro").arg(QCoreApplication::applicationPid())); }
 
 } // namespace ctl

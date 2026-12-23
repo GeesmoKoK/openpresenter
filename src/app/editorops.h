@@ -120,6 +120,8 @@ private:
     rv::data::Slide *slide() const;
     QList<int> selIdx() const;
     void snap(const QString &merge = {});
+    void changedElsewhere(const QString &path);
+    static std::string stateOf(const QString &path);
     void edited();
     void refresh();
     struct Snap { QString path; int cue; std::string data; };
@@ -135,6 +137,7 @@ private:
     QVariantList m_sel, m_elements;
     QVariantMap m_props;
     QVector<Snap> m_undo, m_redo;
+    QHash<QString, std::string> m_known;   // documents with a history or in view, as they were after the last change
     QString m_lastMerge;
     qint64 m_lastTime = 0;
     QSet<QString> m_pending;

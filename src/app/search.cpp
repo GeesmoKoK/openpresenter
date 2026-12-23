@@ -10,33 +10,45 @@ QHash<QString, QuickSearch::Doc> &QuickSearch::cache()
     return c;
 }
 
+// As it is typed in a hurry: no accents, straight apostrophes and quotes. Line breaks stay where they are.
+static QString fold(const QString &s)
+{
+    QString out;
+    for (QChar c : s.normalized(QString::NormalizationForm_D)) {
+        if (c.category() == QChar::Mark_NonSpacing) continue;
+        if (c == u'\u2019' || c == u'\u2018' || c == u'\u02BC') c = u'\'';
+        else if (c == u'\u201C' || c == u'\u201D') c = u'"';
+        out += c.toCaseFolded();
+    }
+    return out;
+}
+
 QVariantList QuickSearch::searchDirs(const QStringList &libraryDirs, const QString &query, int limit)
 {
     QVariantList names, texts;
-    const QStringList words = query.simplified().split(' ', Qt::SkipEmptyParts);
+    const QStringList words = fold(query).simplified().split(' ', Qt::SkipEmptyParts);
     if (words.isEmpty()) return {};
-    auto all = [&](const QString &s) { return std::all_of(words.begin(), words.end(), [&](const QString &w) { return s.contains(w, Qt::CaseInsensitive); }); };
+    auto all = [&](const QString &s) { return std::all_of(words.begin(), words.end(), [&](const QString &w) { return s.contains(w); }); };
     for (const QString &dir : libraryDirs) {
         for (const QFileInfo &fi : QDir(dir).entryInfoList({"*.pro"}, QDir::Files, QDir::Name | QDir::IgnoreCase)) {
             const QString path = fi.absoluteFilePath();
             Doc &d = cache()[path];
             if (d.mtime != fi.lastModified()) { // ponytail: whole-file text cache, an index if libraries reach 10k+ songs
                 rv::data::Presentation p;
-                d = {fi.lastModified(), fi.completeBaseName(), {}};
+                d = {fi.lastModified(), fi.completeBaseName(), {}, fold(fi.completeBaseName()), {}};
                 if (pro::loadPresentation(path, p)) {
                     QStringList t;
                     for (const auto &c : p.cues())
                         if (auto *s = pro::slideOf(c)) t << pro::slideText(s->base_slide());
                     d.text = t.join('\n');
+                    d.folded = fold(d.text);
                 }
             }
             QVariantMap m{{"path", path}, {"name", d.name}, {"library", QFileInfo(dir).fileName()}};
-            if (all(d.name)) { m["nameMatch"] = true; names << m; }
-            else if (all(d.text)) {
-                const int i = d.text.indexOf(words.first(), 0, Qt::CaseInsensitive);
-                const int s = qMax(0, d.text.lastIndexOf('\n', i) + 1);
-                int e = d.text.indexOf('\n', i);
-                m["snippet"] = d.text.mid(s, (e < 0 ? d.text.size() : e) - s).simplified();
+            if (all(d.foldedName)) { m["nameMatch"] = true; names << m; }
+            else if (all(d.folded)) {
+                const int line = QStringView(d.folded).left(d.folded.indexOf(words.first())).count(u'\n');
+                m["snippet"] = d.text.section('\n', line, line).simplified();
                 m["nameMatch"] = false;
                 texts << m;
             }

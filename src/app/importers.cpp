@@ -424,12 +424,49 @@ QString decodeText(const QByteArray &data)
     return out;
 }
 
+// The title above and the credits below the lyrics of a SongSelect text file, taken out of its lines:
+//   Author | Author / CCLI Song # 123 / (c) 2006 Publisher / For use solely with... / CCLI License # 456
+static rv::data::Presentation::CCLI takeSongSelect(QStringList &lines, const std::function<bool(const QString &)> &isSection)
+{
+    static const QRegularExpression song(R"(^\s*CCLI Song\s*(?:#|No\.?|Number:?)\s*(\d+))", QRegularExpression::CaseInsensitiveOption),
+        copyright(R"(^(?:\x{00A9}|\(c\)|copyright)\s*(?:\x{00A9}\s*)?((?:\d{4}[\s,]*)*)(.*)$)", QRegularExpression::CaseInsensitiveOption),
+        legal(R"(^(for use solely|all rights reserved|note: reproduction|www\.ccli|ccli licen[cs]e))", QRegularExpression::CaseInsensitiveOption);
+    rv::data::Presentation::CCLI out;
+    qsizetype at = lines.indexOf(song);
+    if (at < 0) return out;
+    out.set_song_number(song.match(lines[at]).captured(1).toUInt());
+    auto blank = [&](qsizetype i) { return i < 0 || i >= lines.size() || lines[i].trimmed().isEmpty(); };
+    if (!blank(at - 1) && blank(at - 2)) --at;   // the authors may come first
+    QStringList authors, publishers;
+    for (const QString &l : lines.mid(at)) {
+        const QString t = l.trimmed();
+        if (t.isEmpty() || song.match(t).hasMatch() || legal.match(t).hasMatch()) continue;
+        if (const auto c = copyright.match(t); c.hasMatch()) {
+            if (!out.copyright_year()) out.set_copyright_year(c.captured(1).left(4).toUInt());
+            publishers << c.captured(2).trimmed();
+        } else if (publishers.isEmpty()) authors << t;
+    }
+    out.set_author(authors.join(", ").replace(" | ", ", ").toStdString());
+    out.set_publisher(publishers.join("; ").toStdString());
+    lines = lines.mid(0, at);
+    qsizetype first = 0;
+    while (first < lines.size() && blank(first)) ++first;
+    qsizetype next = first + 1;
+    while (next < lines.size() && blank(next)) ++next;
+    if (next < lines.size() && !isSection(lines[first]) && isSection(lines[next])) {
+        out.set_song_title(lines[first].trimmed().toStdString());
+        lines = lines.mid(next);
+    }
+    return out;
+}
+
 Presentation fromSongText(const QString &name, const QString &text, const QStringList &groups, const ColorFor &colorFor)
 {
     static const QRegularExpression marked(R"(^\s*\[.*\]\s*$)", QRegularExpression::MultilineOption);
     static const QRegularExpression section(R"(^(verse|chorus|pre-?\s?chorus|bridge|tag|intro|outro|ending|interlude|vamp|refrain|estrofa|verso|coro|pre-?\s?coro|estribillo|puente)(\s*\d+)?\s*:?$)",
                                             QRegularExpression::CaseInsensitiveOption);
     QStringList lines = QString(text).replace("\r\n", "\n").replace('\r', '\n').split('\n');
+    const rv::data::Presentation::CCLI ccli = takeSongSelect(lines, [&](const QString &l) { return marked.match(l).hasMatch() || section.match(l.trimmed()).hasMatch() || groups.contains(l.trimmed(), Qt::CaseInsensitive); });
     if (!text.contains(marked))
         for (QString &l : lines) {
             QString t = l.trimmed();
@@ -468,6 +505,7 @@ Presentation fromSongText(const QString &name, const QString &text, const QStrin
         for (const QString &like : {plain, plain + " 1"}) if (colorFor && !c.isValid()) c = colorFor(like);
         return c;
     });
+    if (ccli.song_number()) *p.mutable_ccli() = ccli;
     if (!again) return p;
     auto *a = p.add_arrangements();
     pro::newUuid(a->mutable_uuid());

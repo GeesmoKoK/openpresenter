@@ -1,4 +1,5 @@
 #include "editorops.h"
+#include "ctlconfig.h"
 #include "settings.h"
 #include "docstore.h"
 #include "mediathumbs.h"
@@ -364,18 +365,13 @@ EditorOps::EditorOps(QObject *parent) : QObject(parent)
     connect(&m_saveTimer, &QTimer::timeout, this, &EditorOps::flush);
     connect(DocStore::instance(), &DocStore::documentRenamed, this, [this](const QString &from, const QString &to) {
         if (m_pending.remove(from)) m_pending.insert(to);
+        if (m_known.contains(from)) m_known[to] = m_known.take(from);
         for (auto *l : {&m_undo, &m_redo}) for (Snap &s : *l) if (s.path == from) s.path = to;   // documentChanged drops them: they have the old name
         if (m_path == from) { m_path = to; emit targetChanged(); }
     });
     connect(DocStore::instance(), &DocStore::documentChanged, this, [this](const QString &p) {
-        // edited by another view: our whole-document snapshots would silently revert that edit
-        if (!m_own) {
-            auto stale = [&](const Snap &s) { return s.path == p; };
-            m_undo.removeIf(stale);
-            m_redo.removeIf(stale);
-            m_lastMerge.clear();
-            emit undoChanged();
-        }
+        if (!m_own) changedElsewhere(p);
+        else if (m_known.contains(p)) m_known[p] = stateOf(p);
         if (p == m_path) refresh();
     });
     connect(qGuiApp, &QGuiApplication::aboutToQuit, this, [this] { endText(true); flush(); });
@@ -404,7 +400,9 @@ void EditorOps::setPath(const QString &p)
     if (p == m_path) return;
     endText(true);
     flush();
+    if (lastOf(m_undo, m_path) < 0 && lastOf(m_redo, m_path) < 0) m_known.remove(m_path);
     m_path = p;
+    if (!p.isEmpty() && !m_known.contains(p)) m_known.insert(p, stateOf(p));
     m_cue = -1;
     m_sel.clear();
     emit targetChanged();
@@ -475,6 +473,47 @@ void EditorOps::snap(const QString &merge)
     emit undoChanged();
 }
 
+std::string EditorOps::stateOf(const QString &path)
+{
+    std::string out;
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return out;
+    const auto date = std::exchange(*p->mutable_last_modified_date(), {});   // every save changes it
+    p->SerializeToString(&out);
+    *p->mutable_last_modified_date() = date;
+    return out;
+}
+
+// An action, a transition, an arrangement...: changed by other code than this. It becomes a step like ours, since our
+// whole-document snapshots would revert it unseen.
+// ponytail: an edit of ours less than 400 ms before (not flushed yet) goes into the same step
+void EditorOps::changedElsewhere(const QString &path)
+{
+    const auto known = m_known.find(path);
+    if (known == m_known.end() || ctl::isScratch(path) || !DocStore::instance()->isDirty(path)) {   // drawn or read again: another document
+        auto stale = [&](const Snap &s) { return s.path == path; };
+        m_undo.removeIf(stale);
+        m_redo.removeIf(stale);
+        m_lastMerge.clear();
+        if (known != m_known.end()) *known = stateOf(path);
+        emit undoChanged();
+        return;
+    }
+    std::string now = stateOf(path);
+    if (now == *known) return;
+    const QString merge = "elsewhere:" + path;
+    const qint64 time = QDateTime::currentMSecsSinceEpoch();
+    if (m_lastMerge != merge || time - m_lastTime >= 300) {   // a slider that is dragged is one step
+        m_undo.push_back({path, path == m_path ? m_cue : -1, std::move(*known)});
+        if (m_undo.size() > 60) m_undo.removeFirst();
+    }
+    m_lastMerge = merge;
+    m_lastTime = time;
+    *known = std::move(now);
+    m_redo.removeIf([&](const Snap &r) { return r.path == path; });
+    emit undoChanged();
+}
+
 void EditorOps::edited()
 {
     m_pending.insert(m_path);
@@ -514,7 +553,8 @@ void EditorOps::editDocument(const QString &path, const QString &merge, const st
 void EditorOps::beginSlideOp(const QString &path)
 {
     endText(true);
-    const QString keep = std::exchange(m_path, path.isEmpty() ? m_path : path);
+    const QString keep = m_path;
+    if (!path.isEmpty()) m_path = path;
     snap();
     m_path = keep;
     m_own = true;
@@ -598,7 +638,7 @@ void EditorOps::restore(QVector<Snap> &from, QVector<Snap> &to, const QString &p
     p->ParseFromString(s.data);
     m_lastMerge.clear();
     emit undoChanged();
-    if (s.path == m_path && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
+    if (s.path == m_path && s.cue >= 0 && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
     m_pending.insert(s.path);
     refresh();
     emit slideEdited(s.path);

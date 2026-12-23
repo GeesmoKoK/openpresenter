@@ -115,6 +115,13 @@ private slots:
         QCOMPARE(timermath::targetOfDay(t.countdown_to_time()), 15 * 3600.0);
         QCOMPARE(timermath::value(t, 0, 14 * 3600), 3600.0);
         QCOMPARE(timermath::value(t, 0, 16 * 3600), 0.0);
+        t.mutable_countdown_to_time()->set_time_of_day(12 * 3600);   // 12:00 AM, the coming one
+        t.mutable_countdown_to_time()->set_period(rv::data::Timer::Configuration::TimerTypeCountdownToTime::TIME_PERIOD_AM);
+        QCOMPARE(timermath::value(t, 0, 23 * 3600 + 50 * 60), 600.0);
+        QCOMPARE(timermath::value(t, 0, 11 * 3600), 13 * 3600.0);
+        QCOMPARE(timermath::value(t, 0, 60), 0.0);
+        t.set_allows_overrun(true);
+        QCOMPARE(timermath::value(t, 0, 60), -60.0);
     }
 
     void timerFormat()

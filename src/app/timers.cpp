@@ -39,7 +39,10 @@ bool isCountdown(const TCfg &c) { return !c.has_elapsed_time(); }
 double value(const TCfg &c, double run, double now)
 {
     double v;
-    if (c.has_countdown_to_time()) v = targetOfDay(c.countdown_to_time()) - now;
+    if (c.has_countdown_to_time()) {
+        v = targetOfDay(c.countdown_to_time()) - now;
+        if (v < -6 * 3600) v += 86400;   // ponytail: long past means tomorrow's (midnight, seen from the evening); a setting if someone needs another limit
+    }
     else if (c.has_elapsed_time()) {
         v = c.elapsed_time().start_time() + run;
         if (c.elapsed_time().has_end_time() && !c.allows_overrun()) v = std::min(v, c.elapsed_time().end_time());
@@ -374,7 +377,10 @@ QString Timers::text(const QString &uuid, const TFmt &f) const
 void Timers::start(const QString &uuid)
 {
     Run &r = m_run[uuid.toUpper()];
-    if (r.running || !find(uuid)) return;
+    const auto *t = find(uuid);
+    if (r.running || !t) return;
+    const auto &c = t->configuration();
+    if (r.accum > 0 && !c.allows_overrun() && !c.has_countdown_to_time() && isExpired(uuid)) { r.accum = 0; r.fired = false; }   // it ran out: from the beginning
     r.running = true;
     r.startMs = QDateTime::currentMSecsSinceEpoch();
     emit timersChanged();

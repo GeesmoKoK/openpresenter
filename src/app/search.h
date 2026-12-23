@@ -17,6 +17,6 @@ public:
     static QVariantList searchDirs(const QStringList &libraryDirs, const QString &query, int limit);
 
 private:
-    struct Doc { QDateTime mtime; QString name, text; };
+    struct Doc { QDateTime mtime; QString name, text, foldedName, folded; };
     static QHash<QString, Doc> &cache();
 };
