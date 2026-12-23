@@ -114,7 +114,10 @@ Rectangle {
                     DropArea {
                         anchors.fill: parent
                         onDropped: (d) => {
-                            if (d.formats.indexOf("application/x-openpresenter-media") >= 0) root.edit(() => d.getDataAsString("application/x-openpresenter-media").split(",").forEach((i, n) => Timeline.addMedia(root.path, Number(i), d.x / root.pps + n)))   // several: a second apart
+                            if (d.formats.indexOf("application/x-openpresenter-media") >= 0) {
+                                const at = d.x / root.pps   // of the ruler as it is now: a cue may make it longer
+                                root.edit(() => d.getDataAsString("application/x-openpresenter-media").split(",").forEach((i, n) => Timeline.addMedia(root.path, Number(i), at + n)))   // several: a second apart
+                            }
                             else root.dropAudio(d)
                         }
                         Rectangle { visible: parent.containsDrag; x: parent.drag.x; width: 2; height: parent.height; color: Theme.media }

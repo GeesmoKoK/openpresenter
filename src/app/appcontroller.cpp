@@ -4,6 +4,7 @@
 #include "editorops.h"
 #include "mediacue.h"
 #include "mediaengine.h"
+#include "mediaplaylists.h"
 #include "pp22.h"
 #include "actions.h"
 #include "keymap.h"
@@ -476,23 +477,27 @@ void AppController::addToPlaylist(const QString &docPath, int index, const QStri
     playlistEdited();
 }
 
-void AppController::addMediaToPlaylist(const QVariantList &files, int index, const QString &playlistUuid)
+void AppController::addMediaToPlaylist(const QVariantList &media, int index, const QString &playlistUuid)
 {
     auto *pl = findPlaylist(playlistUuid.isEmpty() ? m_playlist : playlistUuid);
     if (!pl || pl->type() == rv::data::Playlist::TYPE_GROUP) return;
     bool any = false;
-    for (const auto &u : files) {
-        const QString f = toLocalFile(u.toString());
+    for (const auto &u : media) {
+        const bool number = u.typeId() == QMetaType::Int || u.typeId() == QMetaType::Double;
+        const auto *bin = number ? MediaPlaylists::instance()->action(u.toInt()) : nullptr;   // keeps its name, layer and settings
+        const QString f = number ? QString() : toLocalFile(u.toString());
         const bool audio = isAudioFile(f);
-        if (!audio && !isVideoFile(f) && !isImageFile(f)) continue;
+        if (!bin && !audio && !isVideoFile(f) && !isImageFile(f)) continue;
         auto *it = insertItem(pl, index);
         if (index >= 0) ++index;
-        it->set_name(QFileInfo(f).completeBaseName().toStdString());
+        it->set_name(bin ? MediaPlaylists::instance()->items()[u.toInt()].toMap()["name"].toString().toStdString() : QFileInfo(f).completeBaseName().toStdString());
         auto *c = it->mutable_cue();
         pro::newUuid(c->mutable_uuid());
         c->set_name(it->name());
         c->set_isenabled(true);
-        *c->add_actions() = audio ? Actions::fromMap({{"type", "audio"}, {"name", QFileInfo(f).completeBaseName()}, {"file", f}}) : mediacue::make(f);
+        auto *a = c->add_actions();
+        *a = bin ? *bin : audio ? Actions::fromMap({{"type", "audio"}, {"name", QFileInfo(f).completeBaseName()}, {"file", f}}) : mediacue::make(f);
+        if (bin) pro::newUuid(a->mutable_uuid());
         any = true;
     }
     if (any) playlistEdited();

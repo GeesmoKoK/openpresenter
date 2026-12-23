@@ -91,6 +91,7 @@ void Timeline::insert(const QString &path, TL::Cue c)
 {
     c.set_trigger_time(std::clamp(c.trigger_time(), 0.0, kMaxSeconds));
     edit(path, [&](TL &t) {
+        if (!(t.duration() > 0)) t.set_duration(60);   // what the panel shows, and what Play takes
         if (t.duration() < c.trigger_time() + 1) t.set_duration(c.trigger_time() + 1);
         *t.add_cues_v2() = c;
     });

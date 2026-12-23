@@ -3291,6 +3291,63 @@ private slots:
         app->deletePlaylist(other);
     }
 
+    void mediaDropsKeepWhatWasSet()
+    {
+        auto *bin = MediaPlaylists::instance();
+        const QString binWas = bin->current(), list = bin->createPlaylist("Dropped"), png = tmp->filePath("root/Media/red.png");
+        const QString open = app->createPlaylist("Open one"), shut = app->createPlaylist("Shut one"), f = lib("Amazing Grace");
+        const auto restore = qScopeGuard([&] { bin->deletePlaylist(list); bin->setCurrent(binWas); app->deletePlaylist(open); app->deletePlaylist(shut); app->clearAll(); });
+        bin->setCurrent(list);
+        bin->addFiles({png, png});
+        QTRY_COMPARE(bin->items().size(), 2);
+        bin->setItem(0, "name", "Welcome loop");
+        bin->setItem(0, "foreground", true);
+        bin->setItem(1, "name", "Second");
+        QMimeData cue, cues, file;
+        cue.setData("application/x-openpresenter-media", "0");
+        cues.setData("application/x-openpresenter-media", "0,1");
+        file.setUrls({QUrl::fromLocalFile(png)});
+        // on the name of a playlist that is not open
+        app->setCurrentPlaylist(open);
+        QQuickItem *name = nullptr;
+        QTRY_VERIFY((name = labelled("Shut one", item("outlineList"))) && settled(name));
+        drop(name, &cues);
+        QTRY_VERIFY((name = labelled("Shut one", item("outlineList"))) && settled(name));   // the rows are made anew
+        drop(name, &file);
+        QCOMPARE(app->playlistItems().size(), 0);
+        app->setCurrentPlaylist(shut);
+        QStringList names;
+        for (const auto &i : app->playlistItems()) names << i.toMap()["name"].toString();
+        QCOMPARE(names, (QStringList{"Welcome loop", "Second", "red"}));
+        app->triggerItem(0);
+        QTRY_VERIFY(MediaEngine::instance()->foreground());
+        // Content is a folder of files, not a playlist
+        QQuickItem *content = nullptr;
+        QTRY_VERIFY((content = labelled("Content", item("mediaOutline"))) && settled(content));
+        drop(content, &file);
+        QTest::qWait(150);
+        QCOMPARE(bin->items().size(), 2);
+        // two on an empty timeline: in order, a second apart, on the minute that is shown
+        app->setCurrentPlaylist({});
+        select("Amazing Grace");
+        const auto was = *DocStore::instance()->get(f);
+        click(item("timelineButton"));
+        QTRY_VERIFY(item("timelinePanel")->isVisible());
+        QTest::qWait(50);
+        QCOMPARE(Timeline::instance()->state(f)["duration"].toDouble(), 0.0);
+        drop(item("timelinePanel"), &cues);
+        const auto made = Timeline::instance()->cues(f);
+        QCOMPARE(made.size(), 2);
+        QCOMPARE(made[0].toMap()["name"].toString(), QString("Welcome loop"));
+        const double at = made[0].toMap()["time"].toDouble();
+        QVERIFY(at > 15 && at < 45);
+        QCOMPARE(made[1].toMap()["time"].toDouble(), at + 1);
+        QCOMPARE(Timeline::instance()->state(f)["duration"].toDouble(), 60.0);
+        js("EditorOps.undo()");
+        QCOMPARE(DocStore::instance()->get(f)->timeline().SerializeAsString(), was.timeline().SerializeAsString());
+        click(item("timelineButton"));
+    }
+
     // round 5, U3
     void timelineShowsItsAudio()
     {

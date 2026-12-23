@@ -27,13 +27,13 @@ Rectangle {
     onAppPlaylistChanged: selection = appPlaylist ? "playlist:" + appPlaylist : "library:" + App.currentLibrary
     function selectPlaylist(uuid) { App.currentPlaylist = uuid; selection = "playlist:" + uuid }
     // media files or a Media Bin cue dropped on a playlist become media items; false: something else
-    function dropMedia(d, index) {
+    function dropMedia(d, index, playlist) {
         const bin = d.formats.indexOf("application/x-openpresenter-media") >= 0
-        const files = bin ? d.getDataAsString("application/x-openpresenter-media").split(",").map(i => (MediaPlaylists.items[i] || {}).file).filter(f => !!f)
+        const media = bin ? d.getDataAsString("application/x-openpresenter-media").split(",").map(Number)
                           : d.hasUrls ? d.urls.map(String).filter(u => App.isMediaFile(u)) : []
-        if (!files.length) return bin
-        if (root.playlistMode) App.addMediaToPlaylist(files, index)
-        return bin || files.length === d.urls.length
+        if (!media.length) return bin
+        if (playlist || root.playlistMode) App.addMediaToPlaylist(media, index, playlist || "")
+        return bin || media.length === d.urls.length
     }
     function reveal(path) {   // Presentation > Reveal in Library
         const lib = path.split("/").slice(-2, -1)[0]
@@ -232,13 +232,15 @@ Rectangle {
                                     id: drop
                                     anchors.fill: parent
                                     enabled: !orow.isLib
-                                    keys: modelData.folder ? ["playlist"] : ["doc", "playlist"]
+                                    objectName: "outlineDrop"
+                                    keys: modelData.folder ? ["playlist"] : ["doc", "playlist", "text/uri-list", "application/x-openpresenter-media"]
                                     // a playlist or folder goes before or after this one; on the middle of a folder, into it
                                     readonly property bool sorts: containsDrag && drag.source && drag.source.kind === "playlist"
                                     readonly property int side: !sorts ? 0 : modelData.folder ? (drag.y < height / 4 ? -1 : drag.y > height * 3 / 4 ? 1 : 0) : drag.y < height / 2 ? -1 : 1
                                     onDropped: (d) => {
                                         const src = d.source
-                                        if (src.kind === "doc") App.addToPlaylist(src.payload, -1, modelData.uuid)
+                                        if (d.hasUrls || !src || !src.kind) { if (!root.dropMedia(d, -1, modelData.uuid)) d.accepted = false }
+                                        else if (src.kind === "doc") App.addToPlaylist(src.payload, -1, modelData.uuid)
                                         else if (src.kind === "playlist") { if (side) LibraryOps.movePlaylist(src.payload, "", modelData.uuid, side > 0); else LibraryOps.movePlaylist(src.payload, modelData.uuid) }
                                     }
                                 }

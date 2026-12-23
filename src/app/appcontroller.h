@@ -75,7 +75,8 @@ public:
     Q_INVOKABLE void setPlaylistHotKey(const QString &uuid, const QString &key);
     Q_INVOKABLE void deletePlaylist(const QString &uuid);
     Q_INVOKABLE void addToPlaylist(const QString &docPath, int index = -1, const QString &playlistUuid = {});
-    Q_INVOKABLE void addMediaToPlaylist(const QVariantList &files, int index = -1, const QString &playlistUuid = {});
+    Q_INVOKABLE void addMediaToPlaylist(const QVariantList &media,   /* files, or numbers: cues of the Media Bin */
+                                        int index = -1, const QString &playlistUuid = {});
     Q_INVOKABLE void triggerItem(int index);         // media item: shows or plays it; header: runs its actions
     Q_INVOKABLE void renamePlaylistItem(int index, const QString &name);
     Q_INVOKABLE void setHeaderColor(int index, const QColor &color);

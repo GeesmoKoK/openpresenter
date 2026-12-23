@@ -130,7 +130,7 @@ Rectangle {
                         }
                         DropArea {   // a cue dragged from the grid moves to this playlist; files are imported into it
                             anchors.fill: parent
-                            enabled: !prow.isInputs && !prow.modelData.folder
+                            enabled: !prow.isInputs && !prow.isContent && !prow.modelData.folder
                             onDropped: (d) => {
                                 if (d.formats.indexOf("application/x-openpresenter-media") >= 0) MediaPlaylists.moveToPlaylist(root.indexes(d), prow.modelData.uuid)
                                 else if (d.hasUrls) { MediaPlaylists.current = prow.modelData.uuid; root.inputs = false; MediaPlaylists.addFiles(d.urls) }

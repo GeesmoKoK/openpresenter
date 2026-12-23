@@ -24,3 +24,5 @@ Changes after 0.2.3, for the notes of the next version.
 - Renaming props, macros and audio: the keyboard is in the name field, and Return accepts. An empty name leaves the old one.
 - Screens and stage layouts: a name typed in the list is kept when you click elsewhere, and Escape leaves the old one.
 - Typing in the text of a message or in a number box: a click on a slide or on another tab stores it and gives Space and the arrows back to the show.
+- A cue dragged from the Media Bin to a playlist keeps its name, its layer (Foreground or Background) and its settings. Media can be dropped on the name of a playlist too.
+- Timeline: the first cue no longer shortens it, and several cues dropped at once stay in order.
