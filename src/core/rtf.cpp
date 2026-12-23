@@ -1,5 +1,6 @@
 #include "rtf.h"
 #include <QAbstractTextDocumentLayout>
+#include <QCoreApplication>
 #include <QFontDatabase>
 #include <QImage>
 #include <QTextBlock>
@@ -12,6 +13,23 @@
 #include <QMap>
 
 namespace {
+
+// Texts are laid out at 72 dpi, and Qt multiplies the letter spacing by the whole number document dpi / screen dpi: 0 with a
+// screen of 96, so no spacing at all. With 72 for the screen too, as on macOS, it stays. Sizes of the interface are pixels.
+// Programs started by this one get the variable as it was.
+QByteArray s_dpiBefore;
+bool s_dpiWasSet = false;
+[[maybe_unused]] const bool s_dpi = [] {
+    s_dpiWasSet = qEnvironmentVariableIsSet("QT_FONT_DPI");
+    s_dpiBefore = qgetenv("QT_FONT_DPI");
+    return qputenv("QT_FONT_DPI", "72");
+}();
+void restoreDpi()   // the screens exist by now and Qt has read it
+{
+    if (s_dpiWasSet) qputenv("QT_FONT_DPI", s_dpiBefore);
+    else qunsetenv("QT_FONT_DPI");
+}
+Q_COREAPP_STARTUP_FUNCTION(restoreDpi)
 
 // Windows-1252 0x80..0x9F; everything else is Latin-1.
 const char16_t kCp1252[32] = {0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,

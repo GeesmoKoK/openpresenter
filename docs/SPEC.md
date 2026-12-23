@@ -251,7 +251,9 @@ the empty area, it becomes a slide of its own as Foreground [KB "Backgrounds and
 results only]. A Media Bin cue keeps its own layer on a slide and becomes Foreground between slides; several files
 make one slide each, also when dropped on a slide (OpenPresenter). A macro dropped on a slide adds its action with
 the target set [KB]; the same for prop, timer, message and stage layout is a reading of that [INF]. Dropped on a selected slide
-they go to the whole selection. Not done: look, audio, media playlist and audio playlist drags.
+they go to the whole selection. Slides themselves are dragged with the mouse to another place in their presentation (no source; OpenPresenter): the
+selection goes along, slides join the group they are dropped in, and a whole group dropped beside another stays a group, moved in the song or,
+when an arrangement is in view, in that arrangement only. One undo step; a finger scrolls instead. Not done: look, audio, media playlist and audio playlist drags.
 
 ### 1.6 Right column: Preview, Clear, Transport
 

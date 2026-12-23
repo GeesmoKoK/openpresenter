@@ -15,6 +15,8 @@ public:
     Q_INVOKABLE int addSlide(const QString &path, const QString &text, int afterCue = -1);
     Q_INVOKABLE int duplicateSlide(const QString &path, int cue);
     Q_INVOKABLE QVariantList duplicateSlides(const QString &path, const QVariantList &cues);   // copies after the last one
+    // Rows of the view (its arrangement; "-" = Master) before (side -1) or after (1) row `to`; returns the moved cues.
+    Q_INVOKABLE QVariantList moveSlides(const QString &path, const QVariantList &rows, int to, int side, const QString &arrangement);
     Q_INVOKABLE void deleteSlide(const QString &path, int cue);
     Q_INVOKABLE void deleteSlides(const QString &path, QVariantList cues);
     // Group ▸ {name, color, hotKey, uuid}: from this slide to the end of its group

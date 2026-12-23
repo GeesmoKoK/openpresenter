@@ -610,6 +610,13 @@ static bool layoutBox(TextBox *box, const Graphics::Element &e, const QRectF &r,
     return true;
 }
 
+double textScale(const Graphics::Element &e)
+{
+    TextBox box;
+    const auto &s = e.bounds().size();
+    return layoutBox(&box, e, QRectF(0, 0, s.width(), s.height()), {}, nullptr) ? box.scale : 1;
+}
+
 static QVector<QRectF> lineRects(const TextBox &box)   // in element coordinates
 {
     QVector<QRectF> out;

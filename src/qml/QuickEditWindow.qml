@@ -63,10 +63,13 @@ ShowControlsWindow {
                             readonly property var p: box.modelData
                             x: (p.ml || 0) * win.zoom; y: (p.mt || 0) * win.zoom + shift * scale
                             property real shift: 0
-                            onContentHeightChanged: Qt.callLater(() => { if (te) shift = EditorOps.textShift(textDocument) })
-                            width: Math.max(1, p.w - (p.ml || 0) - (p.mr || 0)) * win.k
-                            height: Math.max(1, p.h - (p.mt || 0) - (p.mb || 0)) * win.k
-                            scale: win.zoom / win.k
+                            property real fit: 1        // of a text that is scaled to its box
+                            function relayout() { if (!te) return; fit = EditorOps.quickFit(textDocument, win.path, p); shift = EditorOps.textShift(textDocument) }
+                            onContentHeightChanged: Qt.callLater(relayout)
+                            onTextChanged: Qt.callLater(relayout)
+                            width: Math.max(1, p.w - (p.ml || 0) - (p.mr || 0)) * win.k / fit
+                            height: Math.max(1, p.h - (p.mt || 0) - (p.mb || 0)) * win.k / fit
+                            scale: win.zoom / win.k * fit
                             transformOrigin: Item.TopLeft
                             textFormat: TextEdit.RichText
                             wrapMode: TextEdit.Wrap

@@ -61,6 +61,11 @@ Item {
         else if (e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) view.pick(row, e.modifiers)   // selects, never triggers
         else { view.pick(row, 0); App.trigger(path, cue, row, itemIndex) }
     }
+    // the slide, with the others of the selection it belongs to
+    function dragged(row) { return JSON.stringify({ path: path, key: key, rows: active && view.rows.indexOf(row) >= 0 ? view.rows : [row] }) }
+    function moveSlides(to, rows) {
+        view.slideOp(() => { const c = SlideOps.moveSlides(path, rows, to.row, to.side, slides.arrangement || "-"); return c.length ? c : undefined })
+    }
     function showRow(row) {
         const cell = grouped ? cells.indexOf(row) : row
         if (!feed) {
@@ -200,6 +205,7 @@ Item {
         onContentYChanged: sync()
         onCountChanged: Qt.callLater(sync)
         interactive: !sec.feed
+        acceptedButtons: Qt.NoButton   // a finger scrolls, the mouse drags slides
         cacheBuffer: sec.feed ? 0 : 320
         bottomMargin: sec.feed ? 0 : sec.view.inset
         clip: !sec.feed
@@ -246,6 +252,7 @@ Item {
             live: sec.live && App.liveRow === row
             announced: row >= 0 && sec.announcedRow === row
             selected: sec.active && sec.view.rows.indexOf(row) >= 0
+            SlideDrag { payload: tileCell.row >= 0 ? sec.dragged(tileCell.row) : "" }
             onClicked: (e) => sec.hit(row, tileCell.cue, e)
             onDoubleClicked: { sec.activate(); sec.view.editSlide(tileCell.cue) }
         }
@@ -259,6 +266,7 @@ Item {
         y: sec.bodyY; width: parent.width
         height: sec.feed ? sec.tableFull : sec.height - sec.bodyY
         interactive: !sec.feed
+        acceptedButtons: Qt.NoButton   // a finger scrolls, the mouse drags slides
         cacheBuffer: sec.feed ? 0 : 320
         bottomMargin: sec.feed ? 0 : sec.view.inset
         clip: !sec.feed
@@ -323,6 +331,7 @@ Item {
                 text: trow.model.notes; textFormat: Text.PlainText; color: Theme.textDim; font.family: Theme.font; font.pixelSize: Theme.small
                 wrapMode: Text.Wrap; elide: Text.ElideRight
             }
+            SlideDrag { payload: sec.dragged(trow.index) }
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -343,11 +352,28 @@ Item {
         visible: sec.titled
         y: sec.bodyY; width: parent.width
         height: Math.max(sec.height - sec.bodyY, lastInFeed ? sec.feed.contentY + sec.feed.height - sec.y - sec.bodyY : 0)   // the rest of the list is its empty area
-        function track(d) { at = sec.spot(d.x, d.y, kind === "media" || kind === "files", files > 1) }
+        function track(d) { px = d.x; py = d.y; retrack() }
+        function retrack() { at = sec.spot(px, py, kind === "media" || kind === "files" || kind === "slides", files > 1 || kind === "slides") }
+        // near the upper or lower edge what is out of sight comes in
+        property real px: 0
+        property real py: 0
+        readonly property Flickable scroller: sec.feed || (sec.isTable ? table : grid)
+        Timer {
+            interval: 30; repeat: true; running: drops.containsDrag && !!drops.kind
+            onTriggered: {
+                const s = drops.scroller, y = drops.mapToItem(s, drops.px, drops.py).y, was = s.contentY
+                const by = y < 36 ? -14 : y > s.height - 36 - (sec.view.inset || 0) ? 14 : 0
+                if (!by) return
+                s.contentY = Math.max(s.originY - s.topMargin, Math.min(was + by, Math.max(s.originY - s.topMargin, s.originY + s.contentHeight + s.bottomMargin - s.height)))
+                if (sec.feed) drops.py += s.contentY - was   // the area moved under the pointer
+                if (s.contentY !== was) drops.retrack()
+            }
+        }
         onEntered: (d) => {
-            kind = ["media", "input", "target", "action"].find(k => d.formats.indexOf("application/x-openpresenter-" + k) >= 0) || (d.hasUrls ? "files" : "")
+            kind = ["slides", "media", "input", "target", "action"].find(k => d.formats.indexOf("application/x-openpresenter-" + k) >= 0) || (d.hasUrls ? "files" : "")
             files = kind === "files" ? MediaPlaylists.localMedia(d.urls).length : kind === "media" ? sec.indexes(d).length : 0
-            if (!kind || (kind === "files" && !files)) { d.accepted = false; return }
+            const own = kind === "slides" ? JSON.parse(d.getDataAsString("application/x-openpresenter-slides")) : null   // of this song, in this place of the playlist
+            if (!kind || (kind === "files" && !files) || (own && (own.path !== sec.path || own.key !== sec.key))) { kind = ""; d.accepted = false; return }
             track(d)
         }
         onPositionChanged: (d) => track(d)
@@ -359,7 +385,8 @@ Item {
             if (!to || (to.side === 0 && cue < 0)) { d.accepted = false; return }
             d.accept(Qt.CopyAction)
             sec.activate()
-            if (kind === "files") MediaPlaylists.dropFiles(sec.path, cue, to.side, d.urls)
+            if (kind === "slides") sec.moveSlides(to, JSON.parse(data).rows)
+            else if (kind === "files") MediaPlaylists.dropFiles(sec.path, cue, to.side, d.urls)
             else if (kind === "media" && to.side) MediaPlaylists.addSlides(sec.path, cue, to.side, sec.indexes(d))
             else if (kind === "media") sec.view.slideOp(() => { MediaPlaylists.addToSlide(sec.path, cue, sec.indexes(d)[0]) })
             else if (kind === "input") sec.view.slideOp(() => { LiveVideo.addToSlide(sec.path, cue, data) })

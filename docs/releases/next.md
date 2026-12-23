@@ -6,3 +6,9 @@ Changes after 0.2.5, for the notes of the next version.
 - Text pasted from a web page or a document that names no colour is no longer stored black, which made it invisible on a black screen.
 - A slide note that is being typed is kept when a new slide is added with Ctrl+Shift+N.
 - A text with a larger line height no longer moves up while it is being edited.
+- Slides can be put in another order by dragging them in the slide view, one or several; a whole group moves as a group.
+- Character spacing is drawn on Linux and Windows too; it was stored and seen while typing, but never shown.
+- A text that is scaled to its box is scaled while you edit it as well, so its first and last lines stay in sight.
+- A drag in the editor is one undo step, also when the mouse rests on the way.
+- Align, distribute, snapping and selecting with a rectangle follow a rotated object as it is seen.
+- Resizing an object snaps to the slide, the guides and the other objects; Alt turns it off.

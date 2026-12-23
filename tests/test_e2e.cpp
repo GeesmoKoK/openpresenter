@@ -37,6 +37,7 @@
 #include "notifications.h"
 #include "pp22.h"
 #include "settings.h"
+#include "slideops.h"
 #include "timers.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -2008,7 +2009,8 @@ private slots:
     // a panel that has just opened is laid out in the next frames: wait until the item stays where it is
     static bool settled(QQuickItem *i)
     {
-        return QTest::qWaitFor([&] { const QRectF r = i->mapRectToScene(i->boundingRect()); QTest::qWait(150); return !r.isEmpty() && r == i->mapRectToScene(i->boundingRect()); });
+        QPointer<QQuickItem> held(i);   // a row may be made anew meanwhile
+        return QTest::qWaitFor([&] { if (!held) return true; const QRectF r = i->mapRectToScene(i->boundingRect()); QTest::qWait(150); return held && !r.isEmpty() && r == i->mapRectToScene(i->boundingRect()); });
     }
 
     // F3: the button of the panel opens the transition window, and what is chosen there plays on the layer
@@ -2580,6 +2582,244 @@ private slots:
             key(Qt::Key_Escape);
             QTRY_VERIFY(!menu->property("visible").toBool() && !entry->isVisible());
         }
+    }
+
+    // letter spacing is drawn; a text scaled to its box is so while it is edited too
+    void spacingAndFitOfTexts()
+    {
+        const QString f = tmp->filePath("root/Libraries/Default/Fit Me.pro");
+        rv::data::Presentation p = pro::newPresentation("Fit Me");
+        p.clear_cues(); p.clear_cue_groups();
+        pro::addTextSlide(p, "one\ntwo\nthree\nfour\nfive");
+        QVERIFY(pro::savePresentation(f, p));
+        app->setCurrentPlaylist({});
+        app->refreshLibrary();
+        app->setSelectedPath(f);
+        js("win.setMode('edit')");
+        QQuickItem *canvas = item("editCanvas");
+        QTRY_VERIFY(canvas->width() > 100 && js("EditorOps.elements.length").toInt() == 1);
+        auto now = [&]() -> rv::data::Slide { return pro::slideOf(DocStore::instance()->get(f)->cues(0))->base_slide(); };
+        auto ink = [&] {                                    // how wide the text is drawn
+            const QImage i = render::slideImage(now(), {960, 540});
+            int l = i.width(), r = 0;
+            for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) if (qGray(i.pixel(x, y)) > 100) { l = std::min(l, x); r = std::max(r, x); }
+            return r - l;
+        };
+        js("EditorOps.selection = [0]; EditorOps.setProp('kerning', 0)");
+        const int tight = ink();
+        js("EditorOps.setProp('kerning', 40)");
+        QVERIFY2(ink() > tight + 50, qPrintable(QString("%1 -> %2").arg(tight).arg(ink())));   // 3 gaps or more of 20 px
+        js("EditorOps.setProp('kerning', 0); EditorOps.setProp('font.size', 300)");
+        const int behavior = now().elements(0).element().text().scale_behavior();
+        QCOMPARE(behavior, int(rv::data::Graphics::Text::SCALE_BEHAVIOR_SCALE_FONT_DOWN));
+        const double scale = render::textScale(now().elements(0).element());
+        QVERIFY(scale < 0.9);
+        QTest::mouseDClick(win, Qt::LeftButton, {}, canvas->mapToScene(QPointF(canvas->width() / 2, canvas->height() / 2)).toPoint());
+        QTRY_VERIFY(item("canvasTextEdit") && item("canvasTextEdit")->hasActiveFocus());
+        QQuickItem *te = item("canvasTextEdit");
+        QTRY_COMPARE(te->property("fit").toDouble(), scale);
+        QTRY_VERIFY(te->property("contentHeight").toDouble() <= te->height() + 2);   // all lines are in the box
+        key(Qt::Key_End, Qt::ControlModifier);
+        key(Qt::Key_Return);
+        for (Qt::Key k : {Qt::Key_S, Qt::Key_I, Qt::Key_X}) key(k);                       // and it follows what is typed
+        QTRY_VERIFY(te->property("fit").toDouble() < scale - 0.01);
+        QTRY_VERIFY(te->property("contentHeight").toDouble() <= te->height() + 2);
+        const double typed = te->property("fit").toDouble();
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!item("canvasTextEdit"));
+        QCOMPARE(render::textScale(now().elements(0).element()), typed);
+        js("win.setMode('show')");
+        QVERIFY(app->deletePresentation(f));
+    }
+
+    // a drag is one step however long it takes; resizing snaps; turned objects are aligned and chosen as they are seen
+    void draggingAndTurnedObjects()
+    {
+        const QString f = tmp->filePath("root/Libraries/Default/Turn Me.pro");
+        rv::data::Presentation p = pro::newPresentation("Turn Me");
+        p.clear_cues(); p.clear_cue_groups();
+        pro::addTextSlide(p, "x");
+        QVERIFY(pro::savePresentation(f, p));
+        app->setCurrentPlaylist({});
+        app->refreshLibrary();
+        app->setSelectedPath(f);
+        js("win.setMode('edit')");
+        QQuickItem *canvas = item("editCanvas");
+        QTRY_VERIFY(canvas->width() > 100 && js("EditorOps.elements.length").toInt() == 1);
+        auto box = [&] { const auto &b = pro::slideOf(DocStore::instance()->get(f)->cues(0))->base_slide().elements(0).element().bounds(); return QRectF(b.origin().x(), b.origin().y(), b.size().width(), b.size().height()); };
+        QVERIFY(settled(item("editPage")));
+        auto at = [&](double x, double y) {                 // a place on the slide
+            QQuickItem *page = item("editPage");
+            const double zoom = page->width() / 1920;
+            return page->mapToScene(QPointF(x * zoom, y * zoom)).toPoint();
+        };
+        auto go = [&](QPoint a, QPoint b, Qt::KeyboardModifiers m = {}) { for (int i = 1; i <= 6; ++i) { QTest::mouseMove(win, a + (b - a) * i / 6); QTest::qWait(8); } Q_UNUSED(m) };
+        js("EditorOps.selection = [0]; EditorOps.setGeometry(0, 600, 400, 400, 200)");
+        QTest::qWait(1600);
+        const QPoint a = at(800, 500), b = at(850, 540), c = at(905, 575);
+        QTest::mousePress(win, Qt::LeftButton, {}, a);
+        go(a, b);
+        QTest::qWait(1700);                                 // the hand rests
+        go(b, c);
+        QTest::mouseRelease(win, Qt::LeftButton, {}, c);
+        QVERIFY2(box().x() > 680, qPrintable(QString("%1").arg(box().x())));
+        js("EditorOps.undo()");
+        QCOMPARE(box(), QRectF(600, 400, 400, 200));
+        // the right handle
+        const QPoint h = at(1000, 500), edge = at(1914, 500);
+        js("EditorOps.selection = [0]");
+        QTest::qWait(60);
+        QTest::mousePress(win, Qt::LeftButton, {}, h);
+        go(h, edge);
+        QCOMPARE(item("editorCanvas")->property("snapX").toDouble(), 1920.0);
+        QTest::mouseRelease(win, Qt::LeftButton, {}, edge);
+        QCOMPARE(box(), QRectF(600, 400, 1320, 200));
+        QVERIFY(item("editorCanvas")->property("snapX").isNull());
+        js("EditorOps.undo()");
+        // a bar on its end: seen from 950 to 1050 and from 150 to 950
+        js("EditorOps.setGeometry(0, 600, 500, 800, 100); EditorOps.setRotation(0, 90)");
+        auto marquee = [&](double x0, double y0, double x1, double y1) {
+            js("EditorOps.selection = []");
+            QTest::mousePress(win, Qt::LeftButton, {}, at(x0, y0));
+            go(at(x0, y0), at(x1, y1));
+            QTest::mouseRelease(win, Qt::LeftButton, {}, at(x1, y1));
+            return js("EditorOps.selection.length").toInt();
+        };
+        QCOMPARE(marquee(900, 100, 1100, 300), 1);
+        QCOMPARE(marquee(500, 450, 700, 650), 0);
+        js("EditorOps.setRotation(0, 45)");
+        QCOMPARE(marquee(720, 780, 800, 840), 0);           // in the box around it, not on it
+        js("EditorOps.setRotation(0, 90); EditorOps.selection = [0]; EditorOps.align('left')");
+        QCOMPARE(box(), QRectF(-350, 500, 800, 100));       // seen from 0 to 100
+        js("EditorOps.align('bottom')");
+        QCOMPARE(box(), QRectF(-350, 630, 800, 100));       // and from 280 to 1080
+        js("EditorOps.setRotation(0, 0); EditorOps.align('left')");
+        QCOMPARE(box().x(), 0.0);
+        js("win.setMode('show')");
+        QVERIFY(app->deletePresentation(f));
+    }
+
+    // slides are put in another order with the mouse; a whole group stays a group
+    void slidesMoveByDragging()
+    {
+        const QString f = tmp->filePath("root/Libraries/Default/Move Me.pro");
+        rv::data::Presentation p = pro::newPresentation("Move Me");
+        p.clear_cues(); p.clear_cue_groups(); p.clear_arrangements();
+        const QList<QPair<QString, QStringList>> song{{"V1", {"a", "b", "c"}}, {"C", {"d"}}, {"V2", {"e", "f"}}};
+        for (const auto &[name, slides] : song) for (const QString &t : slides) pro::addTextSlide(p, t);
+        p.clear_cue_groups();
+        int next = 0;
+        for (const auto &[name, slides] : song) {
+            auto *g = p.add_cue_groups();
+            pro::newUuid(g->mutable_group()->mutable_uuid());
+            g->mutable_group()->set_name(name.toStdString());
+            for (int i = 0; i < slides.size(); ++i) *g->add_cue_identifiers() = p.cues(next++).uuid();
+        }
+        auto *arr = p.add_arrangements();
+        pro::newUuid(arr->mutable_uuid());
+        arr->set_name("Twice");
+        for (int g : {0, 1, 2, 1}) *arr->add_group_identifiers() = p.cue_groups(g).group().uuid();
+        const QString twice = pro::uuid(arr->uuid());
+        QVERIFY(pro::savePresentation(f, p));
+        app->setCurrentPlaylist({});
+        app->refreshLibrary();
+        app->setSelectedPath(f);
+        js("win.setMode('show'); grid.viewMode = 'grid'");
+        QTRY_VERIFY(tile(5));
+        QVERIFY(settled(tile(5)));
+        auto order = [&](const QString &a = "-") {          // V1:abc C:d V2:ef
+            QString s, last;
+            const auto *d = DocStore::instance()->get(f);
+            for (const auto &r : pro::slidesInOrder(*d, a)) { if (r.groupName != last) s += (s.isEmpty() ? "" : " ") + r.groupName + ":"; last = r.groupName; s += pro::slideText(pro::slideOf(d->cues(r.cueIndex))->base_slide()); }
+            return s;
+        };
+        auto drag = [&](int from, int to, int side) {
+            QVERIFY(settled(tile(5)));
+            QQuickItem *t = tile(from);
+            QTest::mousePress(win, Qt::LeftButton, {}, t->mapToScene(QPointF(t->width() / 2, 20)).toPoint());
+            QByteArray data;
+            for (QQuickItem *c : t->childItems()) if (c->property("payload").isValid()) data = c->property("payload").toByteArray();
+            // outside of it: neither a click nor, as in one step, a drag of the system
+            QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
+            QVERIFY(!data.isEmpty());
+            QMimeData mime;
+            mime.setData("application/x-openpresenter-slides", data);
+            drop(edge(tile(to), side), &mime);
+        };
+        QCOMPARE(order(), QString("V1:abc C:d V2:ef"));
+        click(tile(1));                                     // b is on air
+        QCOMPARE(app->liveRow(), 1);
+        drag(0, 2, 1);                                      // inside its group
+        QCOMPARE(order(), QString("V1:bca C:d V2:ef"));
+        QCOMPARE(app->liveRow(), 0);                        // still b
+        focusSlides();
+        key(Qt::Key_Right);
+        QCOMPARE(app->liveRow(), 1);                        // and then what follows it now
+        js("EditorOps.undo('" + f + "')");
+        QCOMPARE(order(), QString("V1:abc C:d V2:ef"));
+        drag(1, 4, 1);                                      // into another group
+        QCOMPARE(order(), QString("V1:ac C:d V2:ebf"));
+        js("EditorOps.undo('" + f + "')");
+        drag(3, 0, -1);                                     // the only slide of a group, before a group: the group moves
+        QCOMPARE(order(), QString("C:d V1:abc V2:ef"));
+        QCOMPARE(order(twice), QString("V1:abc C:d V2:ef C:d"));   // an arrangement has its own order
+        js("EditorOps.undo('" + f + "')");
+        drag(3, 4, 1);                                      // in the middle of one it joins it
+        QCOMPARE(order(), QString("V1:abc V2:edf"));
+        js("EditorOps.undo('" + f + "')");
+        QCOMPARE(order(twice), QString("V1:abc C:d V2:ef C:d"));
+        clickWith(tile(0), {});                             // several at once, from the selection
+        clickWith(tile(2), Qt::ControlModifier);
+        drag(2, 5, 1);
+        QCOMPARE(order(), QString("V1:b C:d V2:efac"));
+        QTRY_COMPARE(js("grid.rows.length").toInt(), 2);
+        js("EditorOps.undo('" + f + "')");
+        const QString same = order();
+        const bool undo = js("EditorOps.canUndo").toBool();
+        drag(1, 0, 1);                                      // to where it is: nothing, no step to undo
+        QCOMPARE(order(), same);
+        QCOMPARE(js("EditorOps.canUndo").toBool(), undo);
+        // moving the mouse with the button down starts it (the drag of the system itself does not exist offscreen, and cannot be driven on Wayland)
+        if (QGuiApplication::platformName() == "offscreen") {
+            QQuickItem *t = tile(0), *start = nullptr;
+            for (QQuickItem *c : t->childItems()) if (c->property("payload").isValid()) start = c;
+            QVERIFY(start && settled(t));
+            const QPoint from = t->mapToScene(QPointF(t->width() / 2, 20)).toPoint();
+            const int live = app->liveRow();
+            QTest::mouseMove(win, from);
+            QTest::qWait(50);
+            QTest::mousePress(win, Qt::LeftButton, {}, from);
+            QVERIFY(!start->property("dragging").toBool());
+            for (int i = 1; i < 6; ++i) QTest::mouseMove(win, from + QPoint(0, 6 * i));   // upright, where a list would flick
+            QVERIFY(start->property("dragging").toBool());
+            QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
+            QVERIFY(!start->property("dragging").toBool());
+            QCOMPARE(app->liveRow(), live);
+        }
+        // a finger scrolls
+        js("grid.columns = 1");
+        QTRY_VERIFY(tile(1) && settled(tile(1)));
+        QQuickItem *list = item("slideGrid");
+        QTest::qWait(300);                                  // the slide on air is brought into view first
+        list->setProperty("contentY", 100);
+        QTest::qWait(100);
+        const double top = list->property("contentY").toDouble();
+        QTest::mouseMove(win, QPoint(5, 5));
+        QTest::qWait(50);
+        static QPointingDevice *finger = QTest::createTouchDevice();
+        const QPoint at = list->mapToScene(QPointF(list->width() / 2, list->height() / 2 + 60)).toPoint();
+        QTest::touchEvent(win, finger).press(0, at, win);
+        for (int i = 1; i <= 8; ++i) { QTest::touchEvent(win, finger).move(0, at - QPoint(0, 15 * i), win); QTest::qWait(16); }
+        QTest::touchEvent(win, finger).release(0, at - QPoint(0, 120), win);
+        QTRY_VERIFY(list->property("contentY").toDouble() > top + 40);
+        js("grid.columns = 4");
+        QCOMPARE(order(), same);
+        // in an arrangement its groups move there and nowhere else
+        QVERIFY(!SlideOps().moveSlides(f, {6}, 0, -1, twice).isEmpty());
+        QCOMPARE(order(twice), QString("C:d V1:abc C:d V2:ef"));
+        QCOMPARE(order(), same);
+        app->clearAll();
+        QVERIFY(app->deletePresentation(f));
     }
 
     // rows made after the menu itself stay above the fixed ones

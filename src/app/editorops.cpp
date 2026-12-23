@@ -20,6 +20,7 @@
 #include <QQuickTextDocument>
 #include <QScreen>
 #include <QTextBlock>
+#include <QTransform>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextDocumentFragment>
@@ -41,6 +42,16 @@ bool isVideo(const QString &f)
 }
 
 QRectF rectOf(const GE &e) { const auto &b = e.bounds(); return {b.origin().x(), b.origin().y(), b.size().width(), b.size().height()}; }
+// the upright box around a turned object
+QRectF outerOf(const GE &e)
+{
+    const QRectF r = rectOf(e);
+    QTransform t;
+    t.translate(r.center().x(), r.center().y());
+    t.rotate(e.rotation());
+    t.translate(-r.center().x(), -r.center().y());
+    return e.rotation() ? t.mapRect(r) : r;
+}
 void setRect(GE *e, const QRectF &r)
 {
     auto *b = e->mutable_bounds();
@@ -489,7 +500,7 @@ void EditorOps::snap(const QString &merge)
     auto *p = doc();
     if (!p) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (!merge.isEmpty() && merge == m_lastMerge && now - m_lastTime < 1500) { m_lastTime = now; return; }
+    if (!merge.isEmpty() && merge == m_lastMerge && (m_gesture || now - m_lastTime < 1500)) { m_lastTime = now; return; }
     m_lastMerge = merge;
     m_lastTime = now;
     Snap s{m_path, m_cue, {}};
@@ -1641,35 +1652,35 @@ void EditorOps::align(const QString &op)
     snap();
     QRectF box;
     if (idx.size() == 1) box = QRectF(QPointF(), render::slideSize(*s));
-    else for (int i : idx) box |= rectOf(s->elements(i).element());
+    else for (int i : idx) box |= outerOf(s->elements(i).element());
     if (distribute) {
         const bool h = op == "distH";
         std::sort(idx.begin(), idx.end(), [&](int a, int b) {
-            QRectF ra = rectOf(s->elements(a).element()), rb = rectOf(s->elements(b).element());
+            QRectF ra = outerOf(s->elements(a).element()), rb = outerOf(s->elements(b).element());
             return h ? ra.left() < rb.left() : ra.top() < rb.top();
         });
         double total = 0;
-        for (int i : idx) total += h ? rectOf(s->elements(i).element()).width() : rectOf(s->elements(i).element()).height();
+        for (int i : idx) total += h ? outerOf(s->elements(i).element()).width() : outerOf(s->elements(i).element()).height();
         double gap = ((h ? box.width() : box.height()) - total) / (idx.size() - 1), pos = h ? box.left() : box.top();
         for (int i : idx) {
             GE *e = s->mutable_elements(i)->mutable_element();
-            QRectF r = rectOf(*e);
+            QRectF r = outerOf(*e);
             h ? r.moveLeft(pos) : r.moveTop(pos);
             pos += (h ? r.width() : r.height()) + gap;
-            setRect(e, r);
+            setRect(e, rectOf(*e).translated(r.topLeft() - outerOf(*e).topLeft()));
         }
     } else {
         for (int i : idx) {
             GE *e = s->mutable_elements(i)->mutable_element();
             if (e->locked()) continue;
-            QRectF r = rectOf(*e);
+            QRectF r = outerOf(*e);
             if (op == "left") r.moveLeft(box.left());
             else if (op == "hcenter") r.moveLeft(box.center().x() - r.width() / 2);
             else if (op == "right") r.moveRight(box.right());
             else if (op == "top") r.moveTop(box.top());
             else if (op == "vcenter") r.moveTop(box.center().y() - r.height() / 2);
             else if (op == "bottom") r.moveBottom(box.bottom());
-            setRect(e, r);
+            setRect(e, rectOf(*e).translated(r.topLeft() - outerOf(*e).topLeft()));
         }
     }
     edited();
@@ -1798,6 +1809,25 @@ static GE *quickTarget(Presentation *p, const QVariantMap &text)
             for (auto &se : *ps->mutable_base_slide()->mutable_elements())
                 if (pro::uuid(se.element().uuid()) == text["uuid"].toString()) return se.mutable_element();
     return nullptr;
+}
+
+static double fitOf(GE e, QTextDocument *d)
+{
+    if (e.text().scale_behavior() == Graphics::Text::SCALE_BEHAVIOR_NONE) return 1;
+    *e.mutable_text() = storedText(d, e.text());
+    return std::max(0.01, render::textScale(e));
+}
+
+double EditorOps::textFit(QQuickTextDocument *qd) const
+{
+    auto *s = slide();
+    return qd && s && m_editIndex >= 0 && m_editIndex < s->elements_size() ? fitOf(s->elements(m_editIndex).element(), qd->textDocument()) : 1;
+}
+
+double EditorOps::quickFit(QQuickTextDocument *qd, const QString &path, const QVariantMap &text) const
+{
+    const auto *e = quickTarget(DocStore::instance()->get(path), text);
+    return qd && e ? fitOf(*e, qd->textDocument()) : 1;
 }
 
 QVariantList EditorOps::quickTexts(const QString &path, int cue) const

@@ -178,23 +178,127 @@ void SlideOps::setCcli(const QString &path, const QVariantMap &m)
     commit(path);
 }
 
-void SlideOps::deleteSlide(const QString &path, int cue)
+// A group whose last slide goes, goes too, unless it is `keep`; one that was empty before stays.
+static void takeFromGroups(Presentation *p, const QStringList &cues, const QString &keep = {})
 {
-    auto *p = DocStore::instance()->get(path);
-    if (!p || cue < 0 || cue >= p->cues_size()) return;
-    const QString id = pro::uuid(p->cues(cue).uuid());
     for (int k = p->cue_groups_size() - 1; k >= 0; --k) {
         auto *ids = p->mutable_cue_groups(k)->mutable_cue_identifiers();
         const int before = ids->size();
         for (int i = ids->size() - 1; i >= 0; --i)
-            if (pro::uuid(ids->Get(i)) == id) ids->DeleteSubrange(i, 1);
-        if (!before || ids->size() || p->cue_groups_size() == 1) continue;
-        const QString gone = pro::uuid(p->cue_groups(k).group().uuid());   // its last slide: the group goes too, one that was empty before stays
+            if (cues.contains(pro::uuid(ids->Get(i)))) ids->DeleteSubrange(i, 1);
+        const QString group = pro::uuid(p->cue_groups(k).group().uuid());
+        if (!before || ids->size() || p->cue_groups_size() == 1 || group == keep) continue;
         p->mutable_cue_groups()->DeleteSubrange(k, 1);
         for (auto &a : *p->mutable_arrangements())
             for (int i = a.group_identifiers_size() - 1; i >= 0; --i)
-                if (pro::uuid(a.group_identifiers(i)) == gone) a.mutable_group_identifiers()->DeleteSubrange(i, 1);
+                if (pro::uuid(a.group_identifiers(i)) == group) a.mutable_group_identifiers()->DeleteSubrange(i, 1);
     }
+}
+
+// Whole groups dropped beside a group keep being groups: the song, or the arrangement in view, plays them in another order.
+// Other slides join the group they are dropped in, like pasted ones.
+QVariantList SlideOps::moveSlides(const QString &path, const QVariantList &rows, int to, int side, const QString &arrangement)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p) return {};
+    const auto refs = pro::slidesInOrder(*p, arrangement);
+    const int n = int(refs.size());
+    if (to < 0 || to >= n) return {};
+    const int gap = side < 0 ? to : to + 1;
+    QVector<bool> moved(n, false);
+    QStringList ids;
+    for (int r = 0; r < n; ++r) moved[r] = rows.contains(r);
+    auto idAt = [&](int r) { return pro::uuid(p->cues(refs[r].cueIndex).uuid()); };
+    for (int r = 0; r < n; ++r) if (moved[r] && !ids.contains(idAt(r))) ids << idAt(r);
+    if (ids.isEmpty()) return {};
+
+    // the groups as they are played: rows first..first+n-1 each; slides without a group come after them
+    struct Block { int first, n; QString group; };
+    QVector<Block> blocks;
+    rv::data::Presentation::Arrangement *arr = nullptr;
+    for (auto &a : *p->mutable_arrangements()) if (pro::uuid(a.uuid()) == arrangement.toUpper()) arr = &a;
+    int at = 0;
+    auto add = [&](const QString &group) {
+        int size = 0;
+        for (const auto &g : p->cue_groups())
+            if (pro::uuid(g.group().uuid()) == group) {
+                for (const auto &c : g.cue_identifiers())
+                    for (const auto &cue : p->cues()) if (pro::uuid(cue.uuid()) == pro::uuid(c)) { ++size; break; }
+                break;
+            }
+        blocks.push_back({at, size, group});
+        at += size;
+    };
+    if (arr) for (const auto &g : arr->group_identifiers()) add(pro::uuid(g));
+    else for (const auto &g : p->cue_groups()) add(pro::uuid(g.group().uuid()));
+
+    int target = -1, inWhole = 0;
+    QVector<int> take, stay;
+    for (int b = 0; b < blocks.size(); ++b) {
+        const auto &k = blocks[b];
+        if (k.n && to >= k.first && to < k.first + k.n) target = b;
+        const bool whole = k.n && std::all_of(moved.cbegin() + k.first, moved.cbegin() + k.first + k.n, [](bool m) { return m; });
+        if (whole) { take << b; inWhole += k.n; }
+    }
+    const bool groups = target >= 0 && inWhole == moved.count(true) && (gap == blocks[target].first || gap == blocks[target].first + blocks[target].n);
+    if (groups) {
+        const int pos = target + (gap == blocks[target].first ? 0 : 1);
+        QVector<int> order;
+        for (int b = 0; b < pos; ++b) if (!take.contains(b)) order << b;
+        order += take;
+        for (int b = pos; b < blocks.size(); ++b) if (!take.contains(b)) order << b;
+        if (std::is_sorted(order.cbegin(), order.cend())) return {};
+        if (arr) {
+            const auto old = arr->group_identifiers();
+            for (int i = 0; i < order.size(); ++i) *arr->mutable_group_identifiers(i) = old[order[i]];
+        } else {
+            const auto old = p->cue_groups();
+            for (int i = 0; i < order.size(); ++i) *p->mutable_cue_groups(i) = old[order[i]];
+        }
+    } else {
+        // after the nearest slide before the gap that stays
+        const int first = target >= 0 ? blocks[target].first : at;
+        QString after;
+        for (int r = gap - 1; r >= first && after.isEmpty(); --r) if (!moved[r]) after = idAt(r);
+        const std::string was = p->SerializeAsString();
+        takeFromGroups(p, ids, target >= 0 ? blocks[target].group : QString());
+        if (target >= 0) {
+            for (auto &g : *p->mutable_cue_groups()) {
+                if (pro::uuid(g.group().uuid()) != blocks[target].group) continue;
+                const auto old = g.cue_identifiers();
+                g.clear_cue_identifiers();
+                auto put = [&] { for (const QString &id : std::as_const(ids)) g.add_cue_identifiers()->set_string(id.toStdString()); };
+                if (after.isEmpty()) put();
+                for (const auto &c : old) { *g.add_cue_identifiers() = c; if (pro::uuid(c) == after) put(); }
+                break;
+            }
+        } else {   // slides without a group are played in the order of the file
+            QString before;
+            for (int r = gap; r < n && before.isEmpty(); ++r) if (!moved[r]) before = idAt(r);
+            const auto old = p->cues();
+            p->clear_cues();
+            auto put = [&] { for (const QString &id : std::as_const(ids)) for (const auto &c : old) if (pro::uuid(c.uuid()) == id) *p->add_cues() = c; };
+            for (const auto &c : old) {
+                const QString id = pro::uuid(c.uuid());
+                if (after.isEmpty() && id == before) put();
+                if (!ids.contains(id)) *p->add_cues() = c;
+                if (!after.isEmpty() && id == after) put();
+            }
+            if (after.isEmpty() && before.isEmpty()) put();
+        }
+        if (p->SerializeAsString() == was) return {};
+    }
+    commit(path);
+    QVariantList out;
+    for (const QString &id : std::as_const(ids)) for (int i = 0; i < p->cues_size(); ++i) if (pro::uuid(p->cues(i).uuid()) == id) out << i;
+    return out;
+}
+
+void SlideOps::deleteSlide(const QString &path, int cue)
+{
+    auto *p = DocStore::instance()->get(path);
+    if (!p || cue < 0 || cue >= p->cues_size()) return;
+    takeFromGroups(p, {pro::uuid(p->cues(cue).uuid())});
     p->mutable_cues()->DeleteSubrange(cue, 1);
     commit(path);
 }

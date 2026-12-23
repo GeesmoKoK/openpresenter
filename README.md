@@ -73,7 +73,7 @@ Files that you delete, or that Clean Up Media removes, go to the system trash.
 
 ## Build from source
 
-You need CMake 3.21+, a C++20 compiler, Ninja, Qt 6.8 or newer (with Qt Multimedia and Qt Shader Tools),
+You need CMake 3.21+, a C++20 compiler, Ninja, Qt 6.9 or newer (with Qt Multimedia and Qt Shader Tools),
 Protocol Buffers (library and `protoc`) and zlib. Add `-DOPENPRESENTER_BUNDLED_PROTOBUF=ON` to let CMake fetch and build
 Protocol Buffers for you. With [Rust](https://rustup.rs) (`cargo` 1.88 or newer) and Qt SQL (SQLite) it can also import
 ProPresenter 22 workspaces; without them that menu item only says so (`-DOPENPRESENTER_PP22=OFF` leaves it out on purpose).
@@ -88,7 +88,7 @@ sudo dnf install cmake ninja-build gcc-c++ protobuf-devel protobuf-compiler zlib
   qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtmultimedia-devel qt6-qtshadertools-devel cargo
 ```
 
-Debian / Ubuntu (a release that has Qt 6.8 or newer):
+Debian / Ubuntu (a release that has Qt 6.9 or newer):
 
 ```sh
 sudo apt install cmake ninja-build g++ libprotobuf-dev protobuf-compiler zlib1g-dev \
@@ -117,7 +117,7 @@ open build/OpenPresenter.app
 
 ### Windows
 
-Install Visual Studio 2022 with "Desktop development with C++", Qt 6.8 or newer (MSVC 2022 64-bit, with Qt Multimedia and
+Install Visual Studio 2022 with "Desktop development with C++", Qt 6.9 or newer (MSVC 2022 64-bit, with Qt Multimedia and
 Qt Shader Tools) and [vcpkg](https://vcpkg.io). Then, in an "x64 Native Tools Command Prompt" (change the paths to yours):
 
 ```bat

@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(OpenGL_GL_PREFERENCE LEGACY)   # libGL, which every system has; a copy of libOpenGL would not match its driver
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 Multimedia ShaderTools Test)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2 Multimedia ShaderTools Test)
 option(OPENPRESENTER_BUNDLED_PROTOBUF "Download and link a static Protocol Buffers instead of the system's" OFF)
 option(OPENPRESENTER_DEPLOY "Make 'cmake --install' copy Qt next to the program (release packages)" OFF)
 if(OPENPRESENTER_BUNDLED_PROTOBUF)

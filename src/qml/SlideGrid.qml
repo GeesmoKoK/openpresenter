@@ -206,6 +206,7 @@ Rectangle {
         ListView {
             id: list
             objectName: "playlistFeed"
+            acceptedButtons: Qt.NoButton   // a finger scrolls, the mouse drags slides
             clip: true
             ScrollBar.vertical: ScrollBar {}
             boundsBehavior: Flickable.StopAtBounds

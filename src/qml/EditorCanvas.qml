@@ -6,6 +6,7 @@ import OpenPresenter
 // on-canvas rich text editing. All edits go through EditorOps.
 Rectangle {
     id: canvas
+    objectName: "editorCanvas"
     color: Theme.window
     clip: true
     property real zoom: 0.5
@@ -52,6 +53,21 @@ Rectangle {
     // ------------------------------------------------------------------ snapping
     property var snapX: null   // slide-unit positions of the active guide lines (null = none)
     property var snapY: null
+    // the upright box around a turned object
+    function outer(e) {
+        const a = (e.rotation || 0) * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a))
+        const w = e.w * c + e.h * s, h = e.w * s + e.h * c
+        return { x: e.x + (e.w - w) / 2, y: e.y + (e.h - h) / 2, w: w, h: h }
+    }
+    // does an upright rectangle touch the object as it is seen? Two rectangles are apart when they are in the directions of one of them
+    function touches(e, x0, y0, x1, y1) {
+        const o = outer(e)
+        if (o.x >= x1 || o.x + o.w <= x0 || o.y >= y1 || o.y + o.h <= y0) return false
+        const a = (e.rotation || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
+        const dx = (x0 + x1) / 2 - e.x - e.w / 2, dy = (y0 + y1) / 2 - e.y - e.h / 2, w = x1 - x0, h = y1 - y0
+        return Math.abs(dx * c + dy * s) < (e.w + w * Math.abs(c) + h * Math.abs(s)) / 2
+            && Math.abs(dy * c - dx * s) < (e.h + w * Math.abs(s) + h * Math.abs(c)) / 2
+    }
     function snapTargets(skip) {
         const xs = [0, slide.width / 2, slide.width], ys = [0, slide.height / 2, slide.height]
         const g = EditorOps.props["slide.guides"] || []
@@ -59,8 +75,9 @@ Rectangle {
         const L = EditorOps.elements
         for (let i = 0; i < L.length; ++i) {
             if (skip.indexOf(i) >= 0 || L[i].hidden) continue
-            xs.push(L[i].x, L[i].x + L[i].w / 2, L[i].x + L[i].w)
-            ys.push(L[i].y, L[i].y + L[i].h / 2, L[i].y + L[i].h)
+            const b = outer(L[i])
+            xs.push(b.x, b.x + b.w / 2, b.x + b.w)
+            ys.push(b.y, b.y + b.h / 2, b.y + b.h)
         }
         return { xs: xs, ys: ys }
     }
@@ -168,7 +185,7 @@ Rectangle {
                     const r = band.mapToItem(page, 0, 0)
                     const x0 = r.x / canvas.zoom, y0 = r.y / canvas.zoom, x1 = x0 + band.width / canvas.zoom, y1 = y0 + band.height / canvas.zoom
                     const sel = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)) ? EditorOps.selection.slice() : []
-                    EditorOps.elements.forEach((e, i) => { if (!e.locked && e.x < x1 && e.x + e.w > x0 && e.y < y1 && e.y + e.h > y0 && sel.indexOf(i) < 0) sel.push(i) })
+                    EditorOps.elements.forEach((e, i) => { if (!e.locked && canvas.touches(e, x0, y0, x1, y1) && sel.indexOf(i) < 0) sel.push(i) })
                     EditorOps.selection = sel
                 }
                 band.visible = false; marquee = false
@@ -179,6 +196,7 @@ Rectangle {
 
         Item {
             id: page
+            objectName: "editPage"
             x: (flick.contentWidth - width) / 2
             y: (flick.contentHeight - height) / 2
             width: canvas.slide.width * canvas.zoom
@@ -262,7 +280,7 @@ Rectangle {
                             let dx = (p.x - box.pressAt.x) / canvas.zoom, dy = (p.y - box.pressAt.y) / canvas.zoom
                             const level = m.modifiers & Qt.ShiftModifier, across = Math.abs(dx) > Math.abs(dy)
                             if (level) { if (across) dy = 0; else dx = 0 }
-                            const me = box.starts.find(s => s.i === box.index).e
+                            const me = canvas.outer(box.starts.find(s => s.i === box.index).e)
                             canvas.snapX = null; canvas.snapY = null
                             if (!(m.modifiers & Qt.AltModifier)) {
                                 const t = canvas.snapTargets(box.starts.map(s => s.i))
@@ -274,7 +292,9 @@ Rectangle {
                             for (const s of box.starts)
                                 if (!s.e.locked) EditorOps.setGeometry(s.i, s.e.x + dx, s.e.y + dy, s.e.w, s.e.h)
                         }
+                        onCanceled: { EditorOps.endGesture(); canvas.snapX = null; canvas.snapY = null; box.starts = [] }
                         onReleased: {
+                            EditorOps.endGesture()
                             canvas.snapX = null; canvas.snapY = null; box.starts = []
                             if (box.toggle) { box.toggle = false; EditorOps.selection = EditorOps.selection.filter(i => i !== box.index) }
                         }
@@ -316,13 +336,24 @@ Rectangle {
                                 anchors.margins: -3
                                 cursorShape: handle.sx * handle.sy > 0 ? Qt.SizeFDiagCursor : handle.sx * handle.sy < 0 ? Qt.SizeBDiagCursor
                                            : handle.sx ? Qt.SizeHorCursor : Qt.SizeVerCursor
+                                onReleased: { EditorOps.endGesture(); canvas.snapX = null; canvas.snapY = null }
+                                onCanceled: { EditorOps.endGesture(); canvas.snapX = null; canvas.snapY = null }
                                 onPressed: (m) => { EditorOps.beginGesture(); handle.g0 = canvas.frozen(box.index); handle.p0 = mapToItem(page, m.x, m.y) }
                                 onPositionChanged: (m) => {
                                     if (!pressed) return
                                     const g = handle.g0, p = mapToItem(page, m.x, m.y)
                                     const th = -g.rotation * Math.PI / 180
                                     const dx = (p.x - handle.p0.x) / canvas.zoom, dy = (p.y - handle.p0.y) / canvas.zoom
-                                    const lx = dx * Math.cos(th) - dy * Math.sin(th), ly = dx * Math.sin(th) + dy * Math.cos(th)
+                                    let lx = dx * Math.cos(th) - dy * Math.sin(th), ly = dx * Math.sin(th) + dy * Math.cos(th)
+                                    // the edges under the handle snap; not of a turned object, nor both at once when the proportions are kept
+                                    canvas.snapX = null; canvas.snapY = null
+                                    if (!(m.modifiers & Qt.AltModifier) && g.rotation % 360 === 0 && !((g.aspectLock || (m.modifiers & Qt.ShiftModifier)) && handle.sx && handle.sy)) {
+                                        const t = canvas.snapTargets([box.index])
+                                        const ax = handle.sx ? canvas.snapAxis([g.x + (handle.sx > 0 ? g.w : 0) + lx], t.xs) : null
+                                        const ay = handle.sy ? canvas.snapAxis([g.y + (handle.sy > 0 ? g.h : 0) + ly], t.ys) : null
+                                        if (ax) { lx += ax.d; canvas.snapX = ax.at }
+                                        if (ay) { ly += ay.d; canvas.snapY = ay.at }
+                                    }
                                     let nw = Math.max(4, g.w + handle.sx * lx), nh = Math.max(4, g.h + handle.sy * ly)
                                     if ((g.aspectLock || (m.modifiers & Qt.ShiftModifier)) && handle.sx && handle.sy) {
                                         const k = Math.max(nw / g.w, nh / g.h); nw = g.w * k; nh = g.h * k
@@ -348,6 +379,8 @@ Rectangle {
                                 anchors.fill: parent; anchors.margins: -3
                                 cursorShape: Qt.CrossCursor
                                 onPressed: EditorOps.beginGesture()
+                                onReleased: EditorOps.endGesture()
+                                onCanceled: EditorOps.endGesture()
                                 onPositionChanged: (m) => {
                                     if (!pressed) return
                                     const c = box.mapToItem(page, box.width / 2, box.height / 2)
@@ -384,10 +417,13 @@ Rectangle {
                                 x: (p.ml || 0) * canvas.zoom
                                 property real shift: 0
                                 y: (p.mt || 0) * canvas.zoom + shift * scale
-                                onContentHeightChanged: Qt.callLater(() => { if (te) shift = EditorOps.textShift(textDocument) })
-                                width: Math.max(1, box.ew - (p.ml || 0) - (p.mr || 0)) * k
-                                height: Math.max(1, box.eh - (p.mt || 0) - (p.mb || 0)) * k
-                                scale: canvas.zoom / k
+                                property real fit: 1        // of a text that is scaled to its box
+                                function relayout() { if (!te) return; fit = EditorOps.textFit(textDocument); shift = EditorOps.textShift(textDocument) }
+                                onContentHeightChanged: Qt.callLater(relayout)
+                                onTextChanged: Qt.callLater(relayout)
+                                width: Math.max(1, box.ew - (p.ml || 0) - (p.mr || 0)) * k / fit
+                                height: Math.max(1, box.eh - (p.mt || 0) - (p.mb || 0)) * k / fit
+                                scale: canvas.zoom / k * fit
                                 transformOrigin: Item.TopLeft
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap

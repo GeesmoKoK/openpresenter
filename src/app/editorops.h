@@ -55,7 +55,10 @@ public:
     Q_INVOKABLE static double textShift(QQuickTextDocument *doc);
     Q_INVOKABLE static void pasteText(QQuickTextDocument *doc, int start, int end);
     Q_INVOKABLE void pastePlain();                         // while typing: clipboard text in the style at the cursor
-    Q_INVOKABLE void beginGesture() { m_lastMerge.clear(); }
+    Q_INVOKABLE void beginGesture() { m_lastMerge.clear(); m_gesture = true; }   // until endGesture all is one step, however long it takes
+    Q_INVOKABLE void endGesture() { m_gesture = false; }
+    Q_INVOKABLE double textFit(QQuickTextDocument *doc) const;   // how much the text being edited is scaled in its box
+    Q_INVOKABLE double quickFit(QQuickTextDocument *doc, const QString &path, const QVariantMap &text) const;
     Q_INVOKABLE void setGeometry(int index, double x, double y, double w, double h);
     Q_INVOKABLE void setRotation(int index, double deg);
     Q_INVOKABLE void nudge(double dx, double dy);
@@ -143,6 +146,7 @@ private:
     QList<SlideOp> m_ops;   // begun and not ended yet: what the document was
     QHash<QString, std::string> m_known;   // documents with a history or in view, as they were after the last change
     QString m_lastMerge;
+    bool m_gesture = false;
     qint64 m_lastTime = 0;
     QSet<QString> m_pending;
     QTimer m_saveTimer;
