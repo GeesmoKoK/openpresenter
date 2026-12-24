@@ -3022,6 +3022,45 @@ private slots:
         QTRY_VERIFY((win->requestActivate(), QGuiApplication::focusWindow() == win));
     }
 
+    void importAsksForFontsNotInstalled()
+    {
+        const QString before = app->selectedPath();
+        auto bring = [&](const QString &name) {
+            rv::data::Presentation p = pro::newPresentation(name);
+            p.clear_cues(); p.clear_cue_groups();
+            pro::addTextSlide(p, "Letters");
+            pro::mutableSlideOf(p.mutable_cues(0))->mutable_base_slide()->mutable_elements(0)->mutable_element()->mutable_text()->set_rtf_data("{\\rtf1\\ansi{\\fonttbl\\f0\\fnil NoSuchFont;}\\f0\\fs120 Letters}");
+            const QString f = tmp->filePath(name + ".pro");
+            if (pro::savePresentation(f, p)) js("porter.bring(['" + QUrl::fromLocalFile(f).toString() + "'], false)");
+        };
+        auto lost = [&](const QString &name) { return js("LibraryOps.missingFonts(['" + lib(name) + "'])").toStringList(); };
+        const QStringList font{"No Such Font"};
+        auto shown = [&] { auto *b = item("replaceFonts"); return b && b->isVisible(); };
+        // Escape leaves them
+        bring("Lost Letters");
+        QTRY_VERIFY(shown());
+        QVERIFY(!item("replaceFonts")->isEnabled());
+        shot(win, "missing-fonts");
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!shown());
+        QCOMPARE(lost("Lost Letters"), font);
+        // chosen from the list: only the one that came now
+        bring("Found Letters");
+        QTRY_VERIFY(shown());
+        QTRY_VERIFY(item("fontFor No Such Font"));
+        QQuickItem *box = item("fontFor No Such Font");
+        box->forceActiveFocus();
+        key(Qt::Key_Down);
+        QTRY_VERIFY(item("replaceFonts")->isEnabled());
+        click(item("replaceFonts"));
+        QTRY_VERIFY(!shown());
+        QCOMPARE(lost("Found Letters"), QStringList());
+        QCOMPARE(lost("Lost Letters"), font);
+        for (const char *n : {"Lost Letters", "Found Letters"}) QFile::remove(lib(n));
+        app->refreshLibrary();
+        app->setSelectedPath(before);
+    }
+
     void checkPlaylistFindsWhatIsWrong()
     {
         const QString before = app->currentPlaylist(), f = tmp->filePath("root/Libraries/Default/Broken.pro");
