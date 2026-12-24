@@ -4508,6 +4508,65 @@ private slots:
         bin->deletePlaylist(b);
     }
 
+    // the scrubber of an audio track shows its waveform: silent first half, loud second half
+    void audioWaveform()
+    {
+        const QString wav = silence(tmp->filePath("root/Media/half.wav"), 2000);
+        auto loud = [&](double from) {
+            QFile f(wav);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QByteArray b = f.readAll();
+            for (qsizetype i = 44 + qsizetype((b.size() - 44) * from) / 2 * 2; i + 1 < b.size(); i += 2) { const qint16 v = i % 4 ? 16384 : -16384; memcpy(b.data() + i, &v, 2); }
+            f.seek(0);
+            f.write(b);
+        };
+        loud(0.5);
+        const QString list = js("AudioPlaylists.createPlaylist('Waves')").toString();
+        js("AudioPlaylists.addFiles(['" + wav + "'])");
+        QTRY_COMPARE(js("AudioPlaylists.tracks[0].duration").toInt(), 2000);
+        js("Screens.openWindow('mediaInspector:audio:0')");
+        QTRY_VERIFY(titled("Media Inspector — half"));
+        QQuickWindow *w = titled("Media Inspector — half");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *wave = item("waveform", w->contentItem());
+        QVERIFY(wave);
+        auto peaks = [&] { return wave->property("peaks").value<QList<float>>(); };
+        QTRY_VERIFY(!peaks().isEmpty());
+        const QList<float> p = peaks();
+        QVERIFY2(p.size() >= 1000 && p.size() <= 2000, qPrintable(QString::number(p.size())));
+        const qsizetype half = p.size() / 2;
+        QVERIFY(*std::max_element(p.begin(), p.begin() + half - 5) < 0.01f);
+        QVERIFY(*std::min_element(p.begin() + half + 5, p.end() - 1) > 0.45f && *std::max_element(p.begin(), p.end()) < 0.55f);
+        // painted: the loud half is tall, the silent one a line
+        const QImage shown = grabOf(w->contentItem());
+        const qreal k = shown.width() / qreal(w->width());
+        auto at = [&](qreal fx, qreal fy) { return shown.pixelColor((wave->mapToScene({wave->width() * fx, wave->height() * fy}) * k).toPoint()).lightness(); };
+        QVERIFY2(at(0.75, 0.35) > at(0.25, 0.35) + 40, qPrintable(QString("%1 %2").arg(at(0.75, 0.35)).arg(at(0.25, 0.35))));
+        shot(w, "waveform");
+        // a click still moves the playhead
+        QTest::mouseClick(w, Qt::LeftButton, {}, wave->mapToScene({wave->width() / 2, wave->height() / 2}).toPoint());
+        QTRY_VERIFY(labelled("0:01.00", w->contentItem()) || labelled("0:00.99", w->contentItem()));
+        // written again: read again, not taken from memory; no sound in it or no file: the plain bar
+        QQmlProperty::write(wave, "file", QString());
+        QVERIFY(peaks().isEmpty());
+        loud(0);
+        QQmlProperty::write(wave, "file", wav);
+        QTRY_VERIFY(!peaks().isEmpty());
+        QVERIFY(peaks().first() > 0.45f);
+        const QString text = tmp->filePath("root/Media/broken.wav");
+        QFile f(text);
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("not a sound") > 0);
+        f.close();
+        for (const QString &bad : {text, tmp->filePath("root/Media/none.wav")}) {
+            QQmlProperty::write(wave, "file", bad);
+            QVERIFY(peaks().isEmpty());
+            QTRY_VERIFY(wave->findChildren<QThread *>().isEmpty());
+            QVERIFY(peaks().isEmpty());
+        }
+        w->close();
+        js("AudioPlaylists.deletePlaylist('" + list + "')");
+    }
+
     // F1, U2, U3: a track of the Audio Bin in the inspector, what the lists say, the meters
     void audioBinInspector()
     {
