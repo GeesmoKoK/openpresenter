@@ -27,7 +27,7 @@ not understand are kept as they are.
 - **Editor:** text, shapes, media and live video; gradients, strokes, shadows, builds, themes, chords, undo
 - **Quick text work:** Reflow for a whole song as plain text, and Quick Edit during the show
 - **Check Playlist:** before the service, a list of missing files, text that runs off the screen and fonts that are not installed
-- Motion backgrounds drawn live by the graphics card, with no loop to notice: 19 kinds, from a real fluid simulation to dunes, water or window light, in any colours
+- **Motion backgrounds:** drawn live by the graphics card, with no loop to notice: 19 kinds, from a real fluid simulation to dunes, water or window light, in any colours
 - **Bible:** USFM, OSIS, Zefania and JSON translations, several side by side, search by passage or words
 - **Media:** videos, images and audio with in and out points, speed, fades, effects and playback markers
 - **Live control:** timers, messages, props, macros, clear groups, a calendar, and a timeline that replays a show

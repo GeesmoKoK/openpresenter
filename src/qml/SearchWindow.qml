@@ -20,9 +20,11 @@ Popup {
     onOpened: takeKeys()
     function open() { if (visible) takeKeys(); else visible = true }   // Ctrl+F also brings the keys back
     function takeKeys() { field.selectAll(); field.forceActiveFocus() }
-    Timer { id: debounce; interval: 150; onTriggered: { root.results = QuickSearch.search(field.text); list.currentIndex = 0 } }
+    Timer { id: debounce; interval: 150; onTriggered: root.find() }
+    function find() { root.results = QuickSearch.search(field.text); list.currentIndex = 0 }
 
     function openCurrent(add) {
+        if (debounce.running) { debounce.stop(); find() }   // Return right after typing: what the words say now
         const r = results[list.currentIndex]
         if (!r) return
         if (add) { if (App.currentPlaylist) App.addToPlaylist(r.path, App.selectedItem >= 0 ? App.selectedItem + 1 : -1) }

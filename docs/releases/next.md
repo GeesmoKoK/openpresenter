@@ -24,3 +24,5 @@ Changes after 0.2.5, for the notes of the next version.
 - The destination button above the slides works on the playlist item.
 - New: Check Playlist… (right click on a playlist, or File). It lists missing files, text that runs off the screen and fonts that are not installed; a click takes you to the slide. Nothing goes on air.
 - New: motion backgrounds the program draws itself while they are on screen, so there is no loop to notice (Media Bin ▸ + ▸ New Motion Background…). 19 kinds (fluid, haze, dunes, cloth, water, ripples, window light…), 12 palettes or your own colours, speed, size, amount and a control to darken them for the words. They work like any other media; right click ▸ Edit Background… changes one everywhere it is used. Programs that do not know them show a still picture.
+- PowerPoint import: titles and texts take the size, colour, alignment and place that the deck's layout and master give them, bullets, numbering and levels are kept, and backgrounds in the theme's colours are no longer black.
+- Quick Search: Return right after typing opens what the words say now, not the result of the words before.

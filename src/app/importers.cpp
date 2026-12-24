@@ -529,6 +529,24 @@ Presentation fromSongText(const QString &name, const QString &text, const QStrin
 // ponytail: no tables, charts, connectors, freeforms or animations; draw them as pictures from a renderer if they are ever needed.
 namespace {
 using ThemeColors = QHash<QString, QColor>;   // "accent1" and also, through the master's map, "tx1"
+// How the paragraphs of one level look: a shape, its layout, its master and the master's own styles each say a part of it
+struct Level {
+    double points = 0, left = -1, indent = 0;   // left < 0: not said
+    int bold = -1, italic = -1;
+    QColor color;
+    QString align, bullet;                      // bullet: "none", "#" and a kind of number, or the sign itself
+    void from(const Level &up)
+    {
+        if (points <= 0) points = up.points;
+        if (left < 0) { left = up.left; indent = up.indent; }
+        if (bold < 0) bold = up.bold;
+        if (italic < 0) italic = up.italic;
+        if (!color.isValid()) color = up.color;
+        if (align.isEmpty()) align = up.align;
+        if (bullet.isEmpty()) bullet = up.bullet;
+    }
+};
+using Levels = std::array<Level, 9>;
 struct Shape {
     bool picture = false, bold = false, noFill = false, noLine = false, flipH = false, flipV = false;
     QRectF box;
@@ -536,13 +554,15 @@ struct Shape {
     QHash<QString, double> adjust;   // of the geometry: "adj" -> value
     double size = 0, lineWidth = 0, rotation = 0;
     QColor color, fill, line, styleText;
-    struct Run { int from, size; double points = 0; bool bold = false, italic = false, underline = false; QColor color; };   // what a run says itself
-    struct Para { int from, size; QString align; double spacing = 0; };                                                      // 1 = single
+    struct Run { int from, size; double points = 0; int bold = -1, italic = -1; bool underline = false; QColor color; };   // what a run says itself
+    struct Para { int from, size, level = 0; Level own; double spacing = 0; };   // 1 = single
     QVector<Run> runs;
     QVector<Para> paras;
     double scale = 1, tighter = 0;   // the text was made smaller to fit
+    Levels levels;
+    QString anchor;
 };
-struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; QVariantMap transition; };   // images are relationship ids
+struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; QVariantMap transition; Levels title, body; };   // images are relationship ids
 constexpr int kMaxShapes = 400;                                                                                // per slide
 
 // id -> part. byType: the last word of the type ("slideLayout") -> part
@@ -629,7 +649,70 @@ QVariantMap readTransition(QXmlStreamReader &x)
     return out;
 }
 
+// Signs of the symbol fonts, by the letter they stand on
+QString bulletSign(const QString &c)
+{
+    if (c.isEmpty() || c[0].isSpace()) return QStringLiteral("none");
+    static const QHash<char16_t, char16_t> signs{{u'\u00a7', u'\u25aa'}, {u'\u00d8', u'\u27a2'}, {u'\u00fc', u'\u2713'}, {u'\u00b7', u'\u2022'}, {u'q', u'\u2751'}, {u'v', u'\u2756'}, {u'o', u'\u25cb'}};
+    const char16_t one = c[0].unicode() >= 0xf000 && c[0].unicode() < 0xf100 ? char16_t(c[0].unicode() - 0xf000) : c[0].unicode();
+    return signs.contains(one) ? QString(QChar(signs[one])) : one != c[0].unicode() ? QStringLiteral("\u2022") : c.left(4);
+}
+// "arabicPeriod" and 3 -> "3."
+QString numberSign(const QString &kind, int n)
+{
+    QString t = QString::number(n);
+    if (kind.startsWith("alpha")) { t.clear(); for (int i = n; i > 0; i = (i - 1) / 26) t.prepend(QChar(u'a' + (i - 1) % 26)); }
+    else if (kind.startsWith("roman")) {
+        static const std::pair<int, const char *> r[] = {{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}};
+        t.clear();
+        for (const auto &[v, s] : r) while (n >= v) { t += s; n -= v; }
+    }
+    if (kind.contains("Uc")) t = t.toUpper();
+    return kind.endsWith("ParenBoth") ? "(" + t + ")" : kind.endsWith("ParenR") ? t + ")" : kind.endsWith("Plain") ? t : t + ".";
+}
+
 double percent(QStringView v) { return v.endsWith(u'%') ? v.chopped(1).toDouble() / 100 : v.toDouble() / 100000; }
+
+// What a pPr, a lvl1pPr... or a child of one says about its level
+void readLevel(const QXmlStreamAttributes &a, Level &l)
+{
+    if (a.hasAttribute("algn")) l.align = a.value("algn").toString();
+    if (a.hasAttribute("marL")) { l.left = std::clamp(a.value("marL").toDouble(), 0.0, 51206400.0); l.indent = a.value("indent").toDouble(); }
+}
+bool readBullet(QStringView n, const QXmlStreamAttributes &a, Level &l)
+{
+    if (n == u"buNone") l.bullet = QStringLiteral("none");
+    else if (n == u"buChar") l.bullet = bulletSign(a.value("char").toString());
+    else if (n == u"buAutoNum") l.bullet = "#" + a.value("type").toString();
+    else if (n == u"buBlip") l.bullet = QStringLiteral("\u2022");
+    else return false;
+    return true;
+}
+
+// a:lstStyle, p:titleStyle, p:bodyStyle; leaves x at its end
+Levels readLevels(QXmlStreamReader &x, const ThemeColors &theme)
+{
+    Levels out;
+    while (x.readNextStartElement()) {
+        const QString name = x.name().toString();   // lvl1pPr
+        const int at = name.startsWith("lvl") && name.endsWith("pPr") ? name.mid(3, 1).toInt() - 1 : -1;
+        if (at < 0 || at > 8) { x.skipCurrentElement(); continue; }
+        Level &l = out[at];
+        readLevel(x.attributes(), l);
+        while (x.readNextStartElement()) {
+            const auto a = x.attributes();
+            if (readBullet(x.name(), a, l) || x.name() != u"defRPr") { x.skipCurrentElement(); continue; }
+            l.points = a.value("sz").toDouble() / 100;
+            if (a.hasAttribute("b")) l.bold = isTrue(a.value("b"));
+            if (a.hasAttribute("i")) l.italic = isTrue(a.value("i"));
+            while (x.readNextStartElement()) {
+                if (x.name() != u"solidFill") { x.skipCurrentElement(); continue; }
+                while (x.readNextStartElement()) if (isColor(x.name())) l.color = readColor(x, theme); else x.skipCurrentElement();
+            }
+        }
+    }
+    return out;
+}
 
 Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
 {
@@ -685,17 +768,21 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
             else if (n == u"blip") { const QString id = a.value(relNs, "embed").toString(); if (inBackground) out.backgroundImage = id; else if (inShape) s.embed = id; }
             else if (n == u"r") { inRun = true; run = {}; }
             else if (n == u"p" && inText) look = {};
+            else if (n == u"lstStyle" && inShape) s.levels = readLevels(x, theme);
+            else if (n == u"titleStyle") out.title = readLevels(x, theme);
+            else if (n == u"bodyStyle") out.body = readLevels(x, theme);
+            else if (n == u"bodyPr" && inShape) s.anchor = a.value("anchor").toString();
+            else if (inText && !inRun && readBullet(n, a, look.own)) {}
             else if (n == u"normAutofit" && inShape) { if (a.hasAttribute("fontScale")) s.scale = std::clamp(percent(a.value("fontScale")), 0.1, 1.0); s.tighter = std::clamp(percent(a.value("lnSpcReduction")), 0.0, 0.8); }
             else if (n == u"lnSpc" && inText) while (x.readNextStartElement()) { if (x.name() == u"spcPct") look.spacing = percent(x.attributes().value("val")); x.skipCurrentElement(); }
             else if (n == u"highlight") x.skipCurrentElement();   // not the colour of the letters
             else if (n == u"rPr" && inRun) { if (s.size <= 0) { s.size = a.value("sz").toDouble() / 100; s.bold = a.value("b") == u"1"; }
-                run.points = a.value("sz").toDouble() / 100; run.bold = isTrue(a.value("b")); run.italic = isTrue(a.value("i")); run.underline = a.hasAttribute("u") && a.value("u") != u"none"; }
-            else if (n == u"pPr") { look.align = a.value("algn").toString(); if (s.align.isEmpty()) s.align = look.align; }
+                run.points = a.value("sz").toDouble() / 100; if (a.hasAttribute("b")) run.bold = isTrue(a.value("b")); if (a.hasAttribute("i")) run.italic = isTrue(a.value("i")); run.underline = a.hasAttribute("u") && a.value("u") != u"none"; }
+            else if (n == u"pPr") { readLevel(a, look.own); look.level = std::clamp(a.value("lvl").toInt(), 0, 8); if (s.align.isEmpty()) s.align = look.own.align; }
             else if (isColor(n)) {
-                const bool plain = n == u"srgbClr";
                 const QColor c = readColor(x, theme);
                 auto first = [&c](QColor &to) { if (!to.isValid()) to = c; };   // of a gradient, its first colour
-                if (inBackground) { if (plain) out.background = c; }
+                if (inBackground) first(out.background);
                 else if (inText) { if (inRun && !inLine) { first(s.color); first(run.color); } }
                 else if (inStyle) { if (ref != None) first(ref == Fill ? styleFill : ref == Line ? styleLine : styleText); }
                 else if (inShape) first(inLine ? s.line : s.fill);
@@ -803,6 +890,12 @@ rv::data::Graphics::Element pictureElement(const QString &file, const QRectF &bo
 static QString writeEntry(const QString &dir, const QString &name, const QByteArray &data);
 static bool isImage(const QString &f);
 
+static QString styleOf(const QString &holder)   // which of the master's styles a placeholder follows
+{
+    if (holder == u"title" || holder == u"ctrTitle") return QStringLiteral("title");
+    return holder == u"dt" || holder == u"ftr" || holder == u"sldNum" || holder == u"hdr" ? QStringLiteral("other") : QStringLiteral("body");
+}
+
 bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, const QString &mediaDir)
 {
     bool ok = false;
@@ -864,10 +957,25 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
         for (Shape sh : s.shapes) {
             if (!sh.embed.isEmpty() && (sh.picture || sh.text.isEmpty())) { shapes << sh; continue; }
             if (sh.text.isEmpty() && !sh.fill.isValid() && !sh.line.isValid()) continue;
-            if (!sh.box.isValid() && !(sh.holder.isEmpty() && sh.index.isEmpty()))
-                for (int i = 1; i < chain.size() && !sh.box.isValid(); ++i)
-                    for (const Shape &o : sheet(chain[i]).shapes)
-                        if (o.box.isValid() && (sh.index.isEmpty() ? o.holder == sh.holder : o.index == sh.index || (!sh.holder.isEmpty() && o.holder == sh.holder))) { sh.box = o.box; if (sh.align.isEmpty()) sh.align = o.align; break; }
+            if (!(sh.holder.isEmpty() && sh.index.isEmpty())) {   // a placeholder: what it does not say, its layout and master do
+                QString kind = sh.holder;
+                for (int i = 1; i < chain.size(); ++i) {
+                    const Sheet up = sheet(chain[i]);
+                    const bool master = i == 2;   // has one of each kind; the numbers there mean something else
+                    const auto o = std::find_if(up.shapes.begin(), up.shapes.end(), [&](const Shape &o) {
+                        if (o.holder.isEmpty() && o.index.isEmpty()) return false;
+                        return master ? styleOf(o.holder) == styleOf(kind) : sh.index.isEmpty() ? o.holder == sh.holder : o.index == sh.index; });
+                    const auto by = o != up.shapes.end() || master || sh.holder.isEmpty() ? o : std::find_if(up.shapes.begin(), up.shapes.end(), [&](const Shape &o) { return o.holder == sh.holder; });
+                    if (by != up.shapes.end()) {
+                        if (!sh.box.isValid()) sh.box = by->box;
+                        if (sh.anchor.isEmpty()) sh.anchor = by->anchor;
+                        for (int l = 0; l < 9; ++l) sh.levels[l].from(by->levels[l]);
+                        if (sh.align.isEmpty()) sh.align = by->align;
+                        if (kind.isEmpty()) kind = by->holder;
+                    }
+                    if (master && styleOf(kind) != u"other") for (int l = 0; l < 9; ++l) sh.levels[l].from((styleOf(kind) == u"title" ? up.title : up.body)[l]);
+                }
+            }
             if (sh.box.isValid()) shapes << sh; else if (!sh.text.isEmpty()) loose << sh.text;
         }
         Cue *cue = p.mutable_cues(pro::addTextSlide(p, loose.join('\n')));
@@ -948,21 +1056,31 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
                 c.mergeBlockFormat(side(sh.align));
                 const int end = doc.characterCount() - 1;
                 auto range = [&](int from, int size) { c.setPosition(std::clamp(from, 0, end)); c.setPosition(std::clamp(from + size, 0, end), QTextCursor::KeepAnchor); };
-                for (const auto &run : sh.runs) {
-                    range(run.from, run.size);
-                    QTextCharFormat cf = format(run.points, run.bold, run.color.isValid() ? run.color : sh.styleText);
-                    if (run.italic) cf.setFontItalic(true);
-                    if (run.underline) cf.setFontUnderline(true);
-                    if (c.hasSelection()) c.mergeCharFormat(cf);
-                }
+                std::array<int, 9> counted{};   // numbers used at each level
                 for (const auto &para : sh.paras) {
                     if (para.from + para.size < 0 || para.from > end) continue;   // empty lines at the ends are left out
+                    Level l = para.own;
+                    l.from(sh.levels[para.level]);
+                    for (const auto &run : sh.runs) {
+                        if (run.from < para.from || run.from > para.from + para.size) continue;
+                        range(run.from, run.size);
+                        QTextCharFormat cf = format(run.points > 0 ? run.points : l.points, (run.bold < 0 ? l.bold : run.bold) > 0, run.color.isValid() ? run.color : sh.styleText.isValid() ? sh.styleText : l.color);
+                        if ((run.italic < 0 ? l.italic : run.italic) > 0) cf.setFontItalic(true);
+                        if (run.underline) cf.setFontUnderline(true);
+                        if (c.hasSelection()) c.mergeCharFormat(cf);
+                    }
                     range(para.from, para.size);
-                    QTextBlockFormat bf = side(para.align.isEmpty() ? sh.align : para.align);
+                    QTextBlockFormat bf = side(l.align.isEmpty() ? sh.align : l.align);
                     const double spacing = (para.spacing > 0 ? para.spacing : 1) - sh.tighter;
                     if (std::abs(spacing - 1) > 0.001) bf.setLineHeight(std::clamp(spacing, 0.2, 10.0) * 100, QTextBlockFormat::ProportionalHeight);
+                    const bool listed = para.size > 0 && !l.bullet.isEmpty() && l.bullet != u"none", numbers = l.bullet.startsWith('#') && l.bullet.size() > 1;
+                    if (listed) bf.setProperty(rtf::ListMark, numbers ? numberSign(l.bullet.mid(1), ++counted[para.level]) : l.bullet);
+                    if (para.size > 0) for (int i = para.level + (listed && numbers); i < 9; ++i) counted[i] = 0;
+                    const double left = l.left < 0 ? para.level * 457200.0 : l.left;
+                    if (const double at = std::max(0.0, listed ? left + l.indent : left) * k; at > 0) bf.setLeftMargin(at);
                     c.mergeBlockFormat(bf);
                 }
+                e.mutable_text()->set_vertical_alignment(sh.anchor == u"ctr" ? rv::data::Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE : sh.anchor == u"b" ? rv::data::Graphics::Text::VERTICAL_ALIGNMENT_BOTTOM : rv::data::Graphics::Text::VERTICAL_ALIGNMENT_TOP);
                 e.mutable_text()->set_rtf_data(rtf::fromDocument(&doc).toStdString());
             }
             *below.Add()->mutable_element() = e;

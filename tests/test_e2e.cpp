@@ -2874,6 +2874,22 @@ private slots:
     }
 
     // Check Playlist finds what would go wrong, and shows it without putting anything on air
+    // Return before the search has caught up opens what the words say now, not the result of the words before
+    void quickSearchReturnFollowsTheWords()
+    {
+        select("It Is Well");
+        js("quickSearch.open()");
+        QTRY_VERIFY(js("typing").toBool());
+        QQuickWindow *w = QGuiApplication::focusWindow() ? qobject_cast<QQuickWindow *>(QGuiApplication::focusWindow()) : win;
+        for (char ch : QByteArray("holy")) QTest::keyClick(w, ch);
+        QTRY_VERIFY(js("quickSearch.results.length > 0").toBool());
+        QTest::keyClick(w, Qt::Key_A, Qt::ControlModifier);
+        for (char ch : QByteArray("plain song")) QTest::keyClick(w, ch);
+        QTest::keyClick(w, Qt::Key_Return);
+        QTRY_VERIFY(app->selectedPath().contains("Plain Song"));
+        QTRY_VERIFY(!js("quickSearch.visible").toBool());
+    }
+
     // drawn while it is shown, kept as a picture with its recipe: bin, edit, on air, damaged files
     void motionBackgrounds()
     {

@@ -366,6 +366,53 @@ private slots:
         QVERIFY(std::abs(fit.begin().blockFormat().lineHeight() - 180) < 1);
     }
 
+    // what a placeholder does not say comes from its layout, its master and the master's styles
+    void pptxPlaceholdersFollowTheirMaster()
+    {
+        const QString ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"";
+        auto rels = [](std::initializer_list<std::pair<const char *, const char *>> l) {
+            QByteArray o = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+            int i = 0;
+            for (auto [type, to] : l) o += "<Relationship Id=\"r" + QByteArray::number(++i) + "\" Type=\"http://x/" + type + "\" Target=\"" + to + "\"/>";
+            return o + "</Relationships>";
+        };
+        auto box = [](const QString &ph, const QString &body, const QString &xf = "<a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"6096000\" cy=\"3429000\"/></a:xfrm>") {
+            return "<p:sp><p:nvSpPr><p:nvPr><p:ph " + ph + "/></p:nvPr></p:nvSpPr><p:spPr>" + xf + "</p:spPr><p:txBody>" + body + "</p:txBody></p:sp>"; };
+        auto para = [](const QString &t, const QString &pr = {}) { return "<a:p>" + pr + "<a:r><a:rPr lang=\"es\"/><a:t>" + t + "</a:t></a:r></a:p>"; };
+        const QString slide = "<p:sld " + ns + "><p:cSld><p:bg><p:bgPr><a:solidFill><a:schemeClr val=\"dk2\"/></a:solidFill></p:bgPr></p:bg><p:spTree>"
+            + box("type=\"ctrTitle\"", "<a:bodyPr/>" + para("Heading"), "") + box("idx=\"1\"", "<a:bodyPr/>" + para("One") + para("Under", "<a:pPr lvl=\"1\"/>") + para("Two")
+            + para("First", "<a:pPr><a:buAutoNum type=\"arabicPeriod\"/></a:pPr>") + para("Second", "<a:pPr><a:buAutoNum type=\"arabicPeriod\"/></a:pPr>") + para("Bare", "<a:pPr><a:buNone/></a:pPr>"), "") + "</p:spTree></p:cSld></p:sld>";
+        const QString layout = "<p:sldLayout " + ns + "><p:cSld><p:spTree>" + box("type=\"ctrTitle\"", "<a:bodyPr anchor=\"b\"/><a:lstStyle><a:lvl1pPr algn=\"l\"><a:defRPr sz=\"8000\"/></a:lvl1pPr></a:lstStyle>")
+            + box("idx=\"1\"", "<a:bodyPr/><a:lstStyle/>") + "</p:spTree></p:cSld></p:sldLayout>";
+        const QString master = "<p:sldMaster " + ns + "><p:cSld><p:spTree>" + box("type=\"title\"", "<a:bodyPr anchor=\"ctr\"/>") + box("type=\"body\" idx=\"7\"", "<a:bodyPr/>") + "</p:spTree></p:cSld><p:txStyles>"
+            "<p:titleStyle><a:lvl1pPr algn=\"r\"><a:defRPr sz=\"6600\" b=\"1\"><a:solidFill><a:srgbClr val=\"FFFF00\"/></a:solidFill></a:defRPr></a:lvl1pPr></p:titleStyle>"
+            "<p:bodyStyle><a:lvl1pPr marL=\"228600\" indent=\"-228600\"><a:buChar char=\"\u2022\"/><a:defRPr sz=\"4000\"/></a:lvl1pPr><a:lvl2pPr marL=\"685800\" indent=\"-228600\"><a:buChar char=\"\u2013\"/><a:defRPr sz=\"2000\"/></a:lvl2pPr></p:bodyStyle></p:txStyles></p:sldMaster>";
+        const QString theme = "<a:theme " + ns + "><a:themeElements><a:clrScheme><a:dk2><a:srgbClr val=\"1F3A7A\"/></a:dk2></a:clrScheme></a:themeElements></a:theme>";
+        rv::data::Presentation p;
+        QVERIFY(imp::fromPptx(zip::write({{"ppt/slides/slide1.xml", slide.toUtf8()}, {"ppt/slides/_rels/slide1.xml.rels", rels({{"slideLayout", "../slideLayouts/slideLayout1.xml"}})},
+            {"ppt/slideLayouts/slideLayout1.xml", layout.toUtf8()}, {"ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels({{"slideMaster", "../slideMasters/slideMaster1.xml"}})},
+            {"ppt/slideMasters/slideMaster1.xml", master.toUtf8()}, {"ppt/slideMasters/_rels/slideMaster1.xml.rels", rels({{"theme", "../theme/theme1.xml"}})}, {"ppt/theme/theme1.xml", theme.toUtf8()}}, true), "Deck", p));
+        const auto &s = pro::slideOf(p.cues(0))->base_slide();
+        QCOMPARE(pro::color(s.background_color()), QColor("#1F3A7A"));
+        QCOMPARE(s.elements_size(), 2);
+        QTextDocument title, body;
+        for (auto [i, d] : {std::pair{0, &title}, {1, &body}}) { rtf::setSlideMetrics(d); rtf::toDocument(QByteArray::fromStdString(s.elements(i).element().text().rtf_data()), d); }
+        const QTextCharFormat h = title.find("Heading").charFormat();
+        QCOMPARE(h.fontPointSize(), 160.0);                       // the layout's
+        QVERIFY(h.fontWeight() >= QFont::Bold);                   // the master's
+        QCOMPARE(h.foreground().color(), QColor(Qt::yellow));
+        QVERIFY(!(title.begin().blockFormat().alignment() & (Qt::AlignHCenter | Qt::AlignRight)));
+        QCOMPARE(s.elements(0).element().text().vertical_alignment(), rv::data::Graphics::Text::VERTICAL_ALIGNMENT_BOTTOM);
+        QCOMPARE(s.elements(1).element().text().vertical_alignment(), rv::data::Graphics::Text::VERTICAL_ALIGNMENT_TOP);
+        QCOMPARE(body.find("One").charFormat().fontPointSize(), 80.0);
+        QCOMPARE(body.find("Under").charFormat().fontPointSize(), 40.0);
+        QStringList marks;
+        for (QTextBlock b = body.begin(); b.isValid(); b = b.next()) marks << b.blockFormat().stringProperty(rtf::ListMark);
+        QCOMPARE(marks, QStringList({"\u2022", "\u2013", "\u2022", "1.", "2.", ""}));
+        QCOMPARE(body.begin().blockFormat().leftMargin(), 0.0);
+        QCOMPARE(body.begin().next().blockFormat().leftMargin(), 72.0);   // half an inch
+    }
+
     void pptxTableIsText()
     {
         const QString cell = "<a:tc><a:txBody><a:p><a:r><a:t>%1</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill></a:tcPr></a:tc>";
