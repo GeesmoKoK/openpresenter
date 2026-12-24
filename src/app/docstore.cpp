@@ -68,8 +68,9 @@ bool DocStore::save(const QString &path)
     if (m_held) { m_heldSave.insert(path); return true; }
     auto *p = get(path);
     if (!p) return false;
-    // changed by another program or by sync since it was read, where nobody watches: its version is kept beside this one
-    if (const QFileInfo f(path); !theme::isTheme(path) && m_time.value(path).isValid() && f.isFile() && f.lastModified() != m_time[path]) {
+    // changed by another program or by sync since it was read, where nobody watches: its version is kept beside this one.
+    // Not through a link: what it points to may be no song, and the library may be shared
+    if (const QFileInfo f(path); !theme::isTheme(path) && m_time.value(path).isValid() && f.isFile() && !f.isSymLink() && f.lastModified() != m_time[path]) {
         const QString copy = f.dir().filePath(QStringLiteral("%1 (%2).%3").arg(f.completeBaseName(), f.lastModified().toString("yyyy-MM-dd HH.mm.ss"), f.suffix()));
         if (QFileInfo::exists(copy) || QFile::copy(path, copy))
             Notifications::instance()->post("save", tr("%1 was changed by another program while it was open here. That version was kept as %2.").arg(f.fileName(), QFileInfo(copy).fileName()));

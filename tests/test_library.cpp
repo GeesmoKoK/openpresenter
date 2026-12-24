@@ -1547,6 +1547,15 @@ private slots:
         QCOMPARE(readAll(tmp.filePath(kept)), theirs);
         QVERIFY(store->save(f));
         QCOMPARE(QDir(tmp.path()).entryList(QDir::Files).size(), 2);
+#ifndef Q_OS_WIN
+        QFile::remove(f);                             // a link to something else is not copied into the library
+        QTemporaryDir outside;
+        const QString other = outside.filePath("other.pro");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/It Is Well.pro", other));
+        QVERIFY(QFile::link(other, f));
+        store->save(f);
+        QCOMPARE(QDir(tmp.path()).entryList({"Song (*"}, QDir::Files).size(), 1);
+#endif
         store->forget(f);
     }
 
