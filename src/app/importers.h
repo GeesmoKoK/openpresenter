@@ -80,7 +80,7 @@ class LibraryOps : public QObject {
 public:
     explicit LibraryOps(QObject *parent = nullptr) : QObject(parent) {}
     // import ▸ any supported file; returns the library paths created (presentations)
-    Q_INVOKABLE QStringList importFiles(const QVariantList &files, bool addToPlaylist = false, bool backgrounds = true);   // backgrounds: of PowerPoint slides
+    Q_INVOKABLE QStringList importFiles(const QVariantList &files, bool addToPlaylist = false, bool backgrounds = true, int at = -1);   // backgrounds: of PowerPoint slides
     Q_INVOKABLE QString importText(const QString &name, const QString &text);
     // export
     Q_INVOKABLE bool exportPresentation(const QString &path, const QString &dest);

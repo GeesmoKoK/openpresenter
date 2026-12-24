@@ -2890,6 +2890,39 @@ private slots:
         QTRY_VERIFY(!js("quickSearch.visible").toBool());
     }
 
+    // songs from the desktop: anywhere on the list of a library, and on a row of a playlist, before that item
+    void filesDroppedOnTheLists()
+    {
+        const QString before = app->currentPlaylist();
+        auto text = [&](const char *name) { const QString f = tmp->filePath(QString(name) + ".txt"); QFile o(f); if (o.open(QIODevice::WriteOnly)) o.write("One\n\nTwo"); return QUrl::fromLocalFile(f); };
+        app->setCurrentPlaylist({});
+        QQuickItem *list = item("detailList");
+        QVERIFY(list);
+        settled(list);
+        QVERIFY(list->property("contentHeight").toDouble() > list->height());   // no room below the last row
+        QMimeData one; one.setUrls({text("Dropped In")});
+        drop(list, &one);
+        QTRY_VERIFY(QFile::exists(tmp->filePath("root/Libraries/Default/Dropped In.pro")));
+        const QString pl = app->createPlaylist("Drops");
+        app->setCurrentPlaylist(pl);
+        app->addToPlaylist(lib("Holy Holy Holy"));
+        app->addToPlaylist(lib("It Is Well"));
+        settled(list);
+        QMimeData two; two.setUrls({text("Second"), text("Third")});
+        drop(list->mapToScene(QPointF(60, list->property("contentHeight").toDouble() * 0.75)), &two);
+        QTRY_COMPARE(app->playlistItems().size(), 4);
+        QStringList names;
+        for (const auto &i : app->playlistItems()) names << i.toMap()["name"].toString();
+        QCOMPARE(names, QStringList({"holy-holy-holy", "Second", "Third", "It Is Well"}));
+        // slides: a question first, which Return answers
+        js("porter.bring(['file:///nowhere/deck.pptx'], true)");
+        QTRY_VERIFY(item("pptxWith") && item("pptxWith")->hasActiveFocus());
+        key(Qt::Key_Escape);
+        QTRY_VERIFY(!item("pptxWith") || !item("pptxWith")->isVisible());
+        app->deletePlaylist(pl);
+        app->setCurrentPlaylist(before);
+    }
+
     // drawn while it is shown, kept as a picture with its recipe: bin, edit, on air, damaged files
     void motionBackgrounds()
     {
@@ -2933,6 +2966,17 @@ private slots:
         shot(w, "background-fluid");
         clickOn(w, item("backgroundSave", w->contentItem()));
         QTRY_COMPARE(MediaPlaylists::instance()->items().size(), 2);
+        QTRY_VERIFY(!w->isVisible());
+        // the clock they share starts again when none is shown: one that comes later must not wait for the time of the last
+        app->clearAll();
+        QTRY_VERIFY(!win->findChild<QQuickItem *>("generatedOnAir"));
+        QTest::qWait(1500);
+        MediaPlaylists::instance()->trigger(1);
+        QTRY_VERIFY(win->findChild<QQuickItem *>("generatedOnAir"));
+        drawn = win->findChild<QQuickItem *>("generatedOnAir");
+        QCOMPARE(drawn->property("recipe").toMap()["type"].toString(), QString("fluid"));
+        QTest::qWait(600);
+        QVERIFY2(drawn->property("begun").toDouble() <= drawn->property("now").toDouble(), qPrintable(QString("%1 %2").arg(drawn->property("begun").toDouble()).arg(drawn->property("now").toDouble())));
         // a recipe nobody should follow, and a common picture
         QImage bad(8, 8, QImage::Format_RGB32);
         bad.setText("OpenPresenter-Background", R"({"type":"../../x","speed":1})");

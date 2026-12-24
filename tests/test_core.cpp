@@ -427,6 +427,22 @@ private slots:
         const QImage leaves = at("type", 4, 0.5, "up", true);     // on its way out the first line goes first
         QVERIFY(lit(leaves, left) + lit(leaves, right) == 0 && lit(leaves, second) > 500);
         QVERIFY(at("slide", 4, 0.1, "left") != at("slide", 4, 0.1, "right"));
+        // a soft shadow is blurred once, not for every frame
+        rv::data::Slide soft = s;
+        auto *shadow = soft.mutable_elements(0)->mutable_element()->mutable_text()->mutable_shadow();
+        shadow->set_enable(true); shadow->set_radius(10); shadow->set_offset(6); shadow->set_opacity(1);
+        auto frame = [&](double shown) {
+            render::ElementAnim a; a.text = "fade"; a.textBy = 1; a.shown = shown;
+            const QHash<int, render::ElementAnim> anim{{0, a}};
+            render::Context ctx; ctx.anim = &anim;
+            QElapsedTimer t; t.start();
+            render::slideImage(soft, {1920, 1080}, ctx);
+            return t.nsecsElapsed() / 1e6;
+        };
+        const double first = frame(0.2);
+        double later = 1e9;
+        for (int i = 0; i < 5; ++i) later = std::min(later, frame(0.3 + i * 0.1));
+        QVERIFY2(later < first / 2, qPrintable(QString("%1 ms, then %2 ms").arg(first).arg(later)));
     }
 
     // where the slide on air is after an edit of the play order: * is its row, | the gap that it left

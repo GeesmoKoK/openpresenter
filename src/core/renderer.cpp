@@ -852,8 +852,21 @@ static void paintPieces(QPainter *p, TextBox &box, const Graphics::Element &e, c
 {
     const QRectF all = QRectF(box.at, box.size()).united(box.area).adjusted(-60, -60, 60, 60);
     const auto pieces = textPieces(box, a.textBy, all);
-    const QImage whole = layer(p, all, [&](QPainter *q) { paintText(q, box, e, ctx); });
+    // the picture stays the same while its pieces move, and a soft shadow takes long: the last few are kept
+    struct Kept { QByteArray key; QImage image; };
+    static thread_local QList<Kept> kept;
+    const auto &look = e.text().attributes();
+    const bool still = !look.has_media_fill() && !look.has_background_effect();   // those can change under it
+    QByteArray key;
+    if (still) {
+        const QTransform to = p->deviceTransform();
+        key = QByteArray::fromStdString(e.SerializeAsString()) + QStringLiteral("|%1|%2|%3|%4|%5|").arg(to.determinant()).arg(ctx.textOverride.isValid() ? ctx.textOverride.rgba() : 0u).arg(ctx.textOnly).arg(ctx.key, ctx.userKey).toUtf8();
+        for (double r : a.reveal) key += QByteArray::number(r) + ',';
+    }
+    const auto known = std::find_if(kept.begin(), kept.end(), [&](const Kept &x) { return still && x.key == key; });
+    const QImage whole = known != kept.end() ? known->image : layer(p, all, [&](QPainter *q) { paintText(q, box, e, ctx); });
     if (whole.isNull()) return;
+    if (still && known == kept.end()) { kept.prepend({key, whole}); while (kept.size() > 4) kept.removeLast(); }
     QImage out(whole.size(), whole.format());
     out.fill(Qt::transparent);
     const double k = whole.width() / all.width();

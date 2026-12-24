@@ -28,3 +28,4 @@ Changes after 0.2.5, for the notes of the next version.
 - Quick Search: Return right after typing opens what the words say now, not the result of the words before.
 - New: text animations as in ProPresenter 22. In the editor, Build ▸ Build In or Build Out ▸ Text: the words fade, slide, grow, bounce or are typed, by character, word or line.
 - New: importing a PowerPoint file asks whether to bring its backgrounds along, as in ProPresenter 22.2.
+- Songs, slides and text files can be dropped anywhere on the list of a library, and on a row of a playlist, where they go in before that item. Before, a list without free space ignored them.

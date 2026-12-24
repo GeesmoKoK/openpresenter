@@ -11,10 +11,11 @@ Item {
     property bool reportImports: false   // set on the one instance that shows import errors
     signal imported(var paths)
 
-    function bring(files, toPlaylist) {   // slides of PowerPoint: with their backgrounds or on one's own
-        if (!files.some(f => /\.pptx$/i.test(f))) { finish(LibraryOps.importFiles(files, toPlaylist)); return }
-        pptx.files = files; pptx.toPlaylist = toPlaylist
-        pptx.open()
+    // slides of PowerPoint: with their backgrounds or on one's own. at: place in the playlist; slot: a placeholder they fill
+    function bring(files, toPlaylist, at = -1, slot = "") {
+        pptx.files = files; pptx.toPlaylist = toPlaylist; pptx.at = at; pptx.slot = slot
+        if (files.some(f => /\.pptx$/i.test(f))) pptx.open()
+        else pptx.go(true)
     }
     function importFiles(toPlaylist) { addToPlaylist = !!toPlaylist; importDialog.open() }
     function importPowerPoint(toPlaylist) { addToPlaylist = !!toPlaylist; pptDialog.open() }
@@ -84,14 +85,21 @@ Item {
         id: pptx
         objectName: "pptxBackgrounds"
         property var files: []; property bool toPlaylist: false
-        function go(with_) { close(); root.finish(LibraryOps.importFiles(files, toPlaylist, with_)) }
+        property int at: -1; property string slot
+        function go(with_) {
+            close()
+            const made = LibraryOps.importFiles(files, toPlaylist, with_, at), i = slot && made.length ? App.playlistItems.findIndex(p => p.uuid === slot) : -1
+            if (i >= 0) App.removePlaylistItem(i)
+            root.finish(made)
+        }
+        onOpened: withThem.forceActiveFocus()
         title: qsTr("Import PowerPoint")
         parent: Overlay.overlay; anchors.centerIn: parent; modal: true; focus: true
         Text { text: qsTr("Bring the slide backgrounds along?"); color: Theme.text }
         footer: DialogButtonBox {
             Button { text: qsTr("Cancel"); onClicked: pptx.close() }
             Button { objectName: "pptxWithout"; text: qsTr("Without Backgrounds"); onClicked: pptx.go(false) }
-            Button { objectName: "pptxWith"; text: qsTr("With Backgrounds"); highlighted: true; focus: true; onClicked: pptx.go(true); Keys.onReturnPressed: pptx.go(true); Keys.onEnterPressed: pptx.go(true) }
+            Button { id: withThem; objectName: "pptxWith"; text: qsTr("With Backgrounds"); highlighted: true; onClicked: pptx.go(true); Keys.onReturnPressed: pptx.go(true); Keys.onEnterPressed: pptx.go(true) }
         }
     }
     FileDialog {

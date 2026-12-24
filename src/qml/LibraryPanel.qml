@@ -39,6 +39,7 @@ Rectangle {
     function dropOnItem(d, index) {
         const items = App.playlistItems, slot = items[index].kind === "placeholder" ? items[index].uuid : "", src = d.source
         if (!dropMedia(d, index)) {
+            if (!src && d.hasUrls) porter.bring(d.urls.map(String).filter(u => !App.isMediaFile(u)), true, index, slot)
             if (!src || src.kind === "item" && src.payload === index) return
             const kind = src.kind === "item" ? items[src.payload].kind : ""
             if (src.kind === "item") App.movePlaylistItem(src.payload, src.payload < index ? index - 1 : index)
@@ -412,14 +413,14 @@ Rectangle {
                             onDropped: (d) => root.dropOnItem(d, index)
                         }
                     }
-                    // drop below the last row: append / move to end; files from the desktop: import
+                    // drop below the last row: append / move to end; files from the desktop: import, in a library anywhere on the list
                     DropArea {
                         anchors.left: parent.left; anchors.right: parent.right
-                        y: detail.contentHeight; height: Math.max(Theme.rowHeight, detail.height - detail.contentHeight)
+                        y: root.playlistMode ? detail.contentHeight : detail.contentY; height: root.playlistMode ? Math.max(Theme.rowHeight, detail.height - detail.contentHeight) : detail.height
                         keys: ["doc", "item", "text/uri-list", "application/x-openpresenter-media"]
                         onDropped: (d) => {
                             if (root.dropMedia(d, -1)) return
-                            if (d.hasUrls) { porter.bring(d.urls.map(String), root.playlistMode); return }
+                            if (d.hasUrls) { porter.bring(d.urls.map(String).filter(u => !App.isMediaFile(u)), root.playlistMode); return }
                             if (!root.playlistMode) return
                             if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, App.playlistItems.length - 1)
                             else App.addToPlaylist(d.source.payload)

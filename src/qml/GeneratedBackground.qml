@@ -13,7 +13,12 @@ Item {
     readonly property real grown: recipe.type === "fluid" ? Math.max(0, Math.min(1, (now - begun) / 5)) : 1   // the fluid starts with nothing in it
     readonly property bool counted: visible && running && !!Window.window && Window.window.visible
     property bool counts: false
-    function count(on) { if (on !== counts) { counts = on; Backgrounds.use(on) } }
+    function count(on) {
+        if (on === counts) return
+        counts = on
+        Backgrounds.use(on)
+        if (on) { now = Backgrounds.seconds(); begun = Math.min(begun, now) }   // the clock may have started again just now
+    }
     onCountedChanged: count(counted)
     Component.onCompleted: count(counted)
     Component.onDestruction: count(false)

@@ -119,6 +119,10 @@ ScreensToolWindow {
                                 Row { anchors.fill: parent; anchors.margins: pal.on ? 3 : 0; Repeater { model: pal.modelData.colors; Rectangle { required property string modelData; width: parent.width / 4; height: parent.height; color: modelData } } }
                                 HoverHandler { id: over }
                                 ToolTip.visible: over.hovered; ToolTip.text: modelData.name; ToolTip.delay: 500
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.Button; Accessible.name: modelData.name
+                                Keys.onSpacePressed: win.set("colors", pal.modelData.colors)
+                                Rectangle { anchors.fill: parent; anchors.margins: -2; color: "transparent"; border.color: Theme.select; visible: pal.activeFocus }
                                 TapHandler { onTapped: win.set("colors", pal.modelData.colors) }
                             }
                         }
@@ -131,12 +135,15 @@ ScreensToolWindow {
                                 required property int index
                                 objectName: "color_" + index
                                 width: 48; height: 24; color: win.recipe.colors[index]
-                                border.color: Theme.controlHover
+                                border.color: activeFocus ? Theme.select : Theme.controlHover; border.width: activeFocus ? 2 : 1
+                                activeFocusOnTab: true
+                                function choose() { dlg.at = index; dlg.selectedColor = win.recipe.colors[index]; dlg.open() }
+                                Keys.onSpacePressed: choose()
                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Color %1").arg(index + 1)
                                 HoverHandler { id: at; cursorShape: Qt.PointingHandCursor }
                                 ToolTip.visible: at.hovered; ToolTip.delay: 500
                                 ToolTip.text: [qsTr("Ground"), qsTr("Body"), qsTr("Accent"), qsTr("Light")][index]
-                                TapHandler { onTapped: { dlg.at = index; dlg.selectedColor = win.recipe.colors[index]; dlg.open() } }
+                                TapHandler { onTapped: choose() }
                             }
                         }
                     }

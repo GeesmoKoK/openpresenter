@@ -1698,7 +1698,7 @@ QString LibraryOps::importText(const QString &name, const QString &text)
     return path;
 }
 
-QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylist, bool backgrounds)
+QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylist, bool backgrounds, int at)
 {
     QStringList made, failed;
     const QString mediaRoot = QDir(app()->proRoot()).filePath("Media/Imported");
@@ -1749,7 +1749,7 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
         }
         if (path.isEmpty()) { failed << fi.fileName(); continue; }
         made << path;
-        if (addToPlaylist && !app()->currentPlaylist().isEmpty()) app()->addToPlaylist(path);
+        if (addToPlaylist && !app()->currentPlaylist().isEmpty()) app()->addToPlaylist(path, at < 0 ? -1 : at++);
     }
     app()->refreshLibrary();
     if (!failed.isEmpty()) {
