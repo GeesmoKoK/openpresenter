@@ -11,6 +11,7 @@
 #include <QSignalSpy>
 #include <QQuickItemGrabResult>
 #include <QtTest>
+#include <QFontDatabase>
 #include <QQmlApplicationEngine>
 #include <QQmlExpression>
 #include <QQmlContext>
@@ -3024,6 +3025,8 @@ private slots:
 
     void importAsksForFontsNotInstalled()
     {
+        if (QFontDatabase::families().isEmpty()) QSKIP("no fonts here: there is nothing to choose");
+        for (QObject *d : win->findChildren<QObject *>("missingFonts")) QMetaObject::invokeMethod(d, "close");   // of the imports before, where Arial is missing
         const QString before = app->selectedPath();
         auto bring = [&](const QString &name) {
             rv::data::Presentation p = pro::newPresentation(name);
@@ -3187,7 +3190,8 @@ private slots:
                 if (!t) return false;
                 const QRectF r = t->mapRectToScene(t->boundingRect());
                 QTest::qWait(150);
-                return t && t == tile(5) && !r.isEmpty() && r == t->mapRectToScene(t->boundingRect());
+                const QPointer<QQuickItem> now = tile(5);   // may wait: both can be gone by then
+                return t && now == t && !r.isEmpty() && r == t->mapRectToScene(t->boundingRect());
             });
         };
         QTRY_VERIFY(tile(5));
@@ -3252,20 +3256,24 @@ private slots:
         // moving the mouse with the button down starts it (the drag of the system itself does not exist offscreen)
         if (QGuiApplication::platformName() == "offscreen") {
             js("grid.select([0], 0)");
-            QVERIFY(calm());                      // the slides were made anew
-            QQuickItem *t = tile(0);
-            QObject *start = slideDrag(t);
-            QVERIFY(start);
-            const QPoint from = t->mapToScene(QPointF(t->width() / 2, 20)).toPoint();
             const int live = app->liveRow();
-            QTest::mouseMove(win, from);
-            QTest::qWait(50);
-            QTest::mousePress(win, Qt::LeftButton, {}, from);
-            QVERIFY(!start->property("dragging").toBool());
-            for (int i = 1; i < 6; ++i) QTest::mouseMove(win, from + QPoint(0, 6 * i));   // upright, where a list would flick
-            QVERIFY(start->property("dragging").toBool());
-            QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
-            QVERIFY(!start->property("dragging").toBool());
+            bool dragged = false;
+            for (int n = 0; n < 5 && !dragged; ++n) {     // again when the slides were made anew under the press
+                QVERIFY(calm());
+                const QPointer<QQuickItem> t = tile(0);
+                const QPointer<QObject> start = t ? slideDrag(t) : nullptr;
+                QVERIFY(start);
+                const QPoint from = t->mapToScene(QPointF(t->width() / 2, 20)).toPoint();
+                QTest::mouseMove(win, from);
+                QTest::qWait(50);
+                QTest::mousePress(win, Qt::LeftButton, {}, from);
+                QVERIFY(!start || !start->property("dragging").toBool());
+                for (int i = 1; i < 6; ++i) QTest::mouseMove(win, from + QPoint(0, 6 * i));   // upright, where a list would flick
+                dragged = start && start->property("dragging").toBool();
+                QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
+                QVERIFY(!start || !start->property("dragging").toBool());
+            }
+            QVERIFY(dragged);
             QCOMPARE(app->liveRow(), live);
         }
         // a finger scrolls

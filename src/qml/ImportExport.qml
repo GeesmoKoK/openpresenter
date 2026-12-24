@@ -108,7 +108,7 @@ Item {
         id: fonts
         objectName: "missingFonts"
         property var paths: []; property var families: []; property var chosen: ({})
-        function ask(made) { paths = made; chosen = {}; families = LibraryOps.missingFonts(made); if (families.length) open() }
+        function ask(made) { paths = made; chosen = {}; families = Qt.fontFamilies().length ? LibraryOps.missingFonts(made) : []; if (families.length) open() }   // without any font there is nothing to choose
         function choose(family, to) { const c = Object.assign({}, chosen); if (to) c[family] = to; else delete c[family]; chosen = c }
         onOpened: leave.forceActiveFocus()
         onClosed: families = []
