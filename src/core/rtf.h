@@ -33,6 +33,7 @@ enum Property {
     TabInterval,                // block: default tab stop distance
     ListMark,                   // block: marker text of a list paragraph
 };
+QStringList missingFonts(const rv::data::Graphics::Text &t);   // families it asks for that are not installed
 // A paint device with 72 dpi so that point sizes equal slide units.
 void setSlideMetrics(QTextDocument *doc);
 }

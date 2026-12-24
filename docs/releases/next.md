@@ -22,3 +22,4 @@ Changes after 0.2.5, for the notes of the next version.
 - Remote control: the announcement on air can be read and stepped (`/v1/announcement/...`).
 - PowerPoint import keeps the size, colour and style of every part of a text, line spacing and alignment by paragraph, and texts that PowerPoint had made smaller to fit.
 - The destination button above the slides works on the playlist item.
+- New: Check Playlist… (right click on a playlist, or File). It lists missing files, text that runs off the screen and fonts that are not installed; a click takes you to the slide. Nothing goes on air.

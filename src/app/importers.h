@@ -95,6 +95,8 @@ public:
     // File > Print: slides in play order, perPage on a sheet. print() opens the PDF in the system's viewer.
     Q_INVOKABLE bool writePdf(const QString &path, const QString &dest, int perPage);
     Q_INVOKABLE bool print(const QString &path, int perPage);
+    // Check Playlist: missing files, texts that run off the screen, fonts that are not installed (playlistcheck.cpp)
+    Q_INVOKABLE QVariantMap checkPlaylist(const QString &uuid);
     // Settings > Clean Up Media: files in <root>/Media that no document of the workspace mentions. {ok, files: [{path, name, size}]}
     Q_INVOKABLE QVariantMap unusedMedia();
     Q_INVOKABLE QStringList trashMedia(const QStringList &paths);   // returns the ones that were kept

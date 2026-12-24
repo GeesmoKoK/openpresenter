@@ -653,4 +653,20 @@ void setPlainText(rv::data::Graphics::Text *t, const QString &text)
     store(&d, t);
 }
 
+QStringList missingFonts(const rv::data::Graphics::Text &t)
+{
+    static const QStringList installed = QFontDatabase::families();
+    // drawn with letters of the same widths: nothing moves
+    static const QHash<QString, QString> twin{{"arial", "Liberation Sans"}, {"helvetica", "Liberation Sans"}, {"times new roman", "Liberation Serif"}, {"courier new", "Liberation Mono"}};
+    QTextDocument doc;
+    load(t, &doc);
+    QStringList out;
+    for (QTextBlock b = doc.begin(); b.isValid(); b = b.next())
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            const QString f = it.fragment().charFormat().fontFamilies().toStringList().value(0);
+            if (!f.isEmpty() && !it.fragment().text().trimmed().isEmpty() && !installed.contains(f, Qt::CaseInsensitive) && !installed.contains(twin.value(f.toLower(), f), Qt::CaseInsensitive) && !out.contains(f)) out << f;
+        }
+    return out;
+}
+
 } // namespace rtf

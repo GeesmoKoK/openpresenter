@@ -18,6 +18,7 @@ MenuBar {
     property var commands: []
     signal keyMappingsRequested()
     signal printRequested()
+    signal checkRequested()
     signal workspaceImportRequested()
     signal pro6ImportRequested()
     property bool continuous: true
@@ -91,6 +92,7 @@ MenuBar {
         }
         MenuSeparator {}
         Action { text: qsTr("Print…"); shortcut: "Ctrl+P"; enabled: App.selectedPath.length > 0; onTriggered: mb.printRequested() }
+        Action { text: qsTr("Check Playlist…"); enabled: App.currentPlaylist.length > 0; onTriggered: mb.checkRequested() }
         Action { text: qsTr("Close Window"); shortcut: "Ctrl+W"; onTriggered: if (!KeyMap.closeFocused()) Qt.quit() }
         MenuSeparator {}
         Action { text: qsTr("Quit"); shortcut: "Ctrl+Q"; onTriggered: Qt.quit() }

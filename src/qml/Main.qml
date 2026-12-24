@@ -61,6 +61,7 @@ ApplicationWindow {
         onStepRequested: (by) => win.step(by)
         onKeyMappingsRequested: keyMappings.show()
         onNetworkSettingsRequested: settingsWindow.openTab("network")
+        onCheckRequested: checker.ask(App.currentPlaylist)
         onPrintRequested: printer.ask(App.selectedPath)
         onActionPaletteRequested: palette.show()
     }
@@ -150,6 +151,15 @@ ApplicationWindow {
     KeyMappingsWindow { id: keyMappings; objectName: "keyMappings"; visible: false; menu: win.menuBar }
     HotKeyDialog { id: hotKeys }
     PrintDialog { id: printer }
+    PlaylistCheckWindow {
+        id: checker
+        onPicked: (uuid, item, row) => {
+            library.selectPlaylist(uuid)
+            win.setMode("show")
+            App.selectedItem = item
+            Qt.callLater(() => { grid.select(row < 0 ? [] : [row], row); if (row >= 0) grid.showRow(row) })
+        }
+    }
     ActionPalette { id: palette; objectName: "palette"; visible: false; onPicked: (t) => grid.addAction(t) }
     Binding { target: KeyMap; property: "hotKeysEnabled"; value: win.showKeys }
     Binding { target: KeyMap; property: "commandsEnabled"; value: !win.typing }

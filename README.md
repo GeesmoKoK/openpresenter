@@ -17,7 +17,7 @@ It opens and writes **ProPresenter 7** documents (`.pro`), playlists and workspa
 a team that knows ProPresenter can find its way around with its own songs. Parts of a document that OpenPresenter does
 not understand are kept as they are.
 
-> **Early version (0.1).** It has a large automated test suite, but it has not been through many real services yet, and
+> **Early version.** It has a large automated test suite, but it has not been through many real services yet, and
 > its files have not been checked in the original program. Keep a copy of your library, and rehearse with it before you
 > rely on it. OpenPresenter is an independent project, not made, approved or supported by the makers of ProPresenter.
 
@@ -26,6 +26,7 @@ not understand are kept as they are.
 - **Slides:** groups, arrangements, playlists, hot keys, slide number + Enter, continuous playlists, multi-selection
 - **Editor:** text, shapes, media and live video; gradients, strokes, shadows, builds, themes, chords, undo
 - **Quick text work:** Reflow for a whole song as plain text, and Quick Edit during the show
+- **Check Playlist:** before the service, a list of missing files, text that runs off the screen and fonts that are not installed
 - **Bible:** USFM, OSIS, Zefania and JSON translations, several side by side, search by passage or words
 - **Media:** videos, images and audio with in and out points, speed, fades, effects and playback markers
 - **Live control:** timers, messages, props, macros, clear groups, a calendar, and a timeline that replays a show

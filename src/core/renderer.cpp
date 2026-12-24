@@ -630,6 +630,23 @@ static QVector<QRectF> lineRects(const TextBox &box)   // in element coordinates
     return out;
 }
 
+bool textLeavesSlide(const Graphics::Element &e, QSizeF slide)
+{
+    TextBox box;
+    const QRectF r(e.bounds().origin().x(), e.bounds().origin().y(), e.bounds().size().width(), e.bounds().size().height());
+    if (!layoutBox(&box, e, QRectF(QPointF(), r.size()), {}, nullptr)) return false;
+    QTransform t;
+    t.translate(r.center().x(), r.center().y());
+    t.rotate(e.rotation());
+    t.translate(-r.width() / 2, -r.height() / 2);
+    const QRectF room = QRectF(QPointF(), slide).adjusted(-2, -2, 2, 2);
+    for (QRectF l : lineRects(box)) {
+        l.adjust(0, l.height() * 0.2, 0, -l.height() * 0.2);   // a line is higher than its letters
+        if (l.width() > 0 && !room.contains(t.mapRect(l))) return true;
+    }
+    return false;
+}
+
 // Line background: the fill of the object shows only behind the lines of its text.
 static QPainterPath lineMask(const TextBox &box, const Graphics::Text::LineFillMask &m, const QRectF &r)
 {

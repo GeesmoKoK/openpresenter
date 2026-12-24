@@ -2873,6 +2873,64 @@ private slots:
         app->setCurrentPlaylist(before);
     }
 
+    // Check Playlist finds what would go wrong, and shows it without putting anything on air
+    void checkPlaylistFindsWhatIsWrong()
+    {
+        const QString before = app->currentPlaylist(), f = tmp->filePath("root/Libraries/Default/Broken.pro");
+        rv::data::Presentation p = pro::newPresentation("Broken");
+        p.clear_cues(); p.clear_cue_groups();
+        pro::addTextSlide(p, "Fine");
+        pro::addTextSlide(p, QStringList(60, "far too long").join('\n'));
+        pro::addTextSlide(p, "Picture");
+        pro::addTextSlide(p, "Letters");
+        auto element = [&](int i) { return pro::mutableSlideOf(p.mutable_cues(i))->mutable_base_slide()->mutable_elements(0)->mutable_element(); };
+        element(1)->mutable_text()->set_scale_behavior(rv::data::Graphics::Text::SCALE_BEHAVIOR_NONE);
+        element(2)->mutable_fill()->set_enable(true);
+        pro::setFileUrl(element(2)->mutable_fill()->mutable_media()->mutable_url(), "/nowhere/lost.png");
+        element(3)->mutable_text()->set_rtf_data("{\\rtf1\\ansi{\\fonttbl\\f0\\fnil NoSuchFont;}\\f0\\fs120 Letters}");
+        QVERIFY(pro::savePresentation(f, p));
+        app->refreshLibrary();
+        const QString good = app->createPlaylist("All good"), bad = app->createPlaylist("Not ready");
+        app->setCurrentPlaylist(good);
+        app->addHeader("Start", Qt::blue);
+        app->setCurrentPlaylist(bad);
+        app->addToPlaylist(lib("Amazing Grace"));
+        app->addToPlaylist(f);
+        js("win.setMode('edit')");
+        app->setCurrentPlaylist(good);
+        app->clearAll();
+        const QVariantMap r = js("LibraryOps.checkPlaylist('" + bad + "')").toMap();
+        QMap<QString, int> rows;
+        for (const auto &v : r["problems"].toList()) if (const auto m = v.toMap(); m["name"].toString() == "Broken" && (m["kind"] != "font" || m["text"].toString().contains("No Such Font"))) rows[m["kind"].toString()] = m["row"].toInt();
+        QCOMPARE(rows, (QMap<QString, int>{{"missing", 2}, {"cut", 1}, {"font", 3}}));
+        for (const auto &v : r["problems"].toList()) QVERIFY(v.toMap()["kind"] == "font" || v.toMap()["name"] == "Broken");   // nothing about the good song
+        // the window: a click shows the slide in the show, not on air
+        js("checker.ask('" + bad + "')");
+        QTRY_VERIFY(titled("Check Playlist: Not ready"));
+        QQuickWindow *w = titled("Check Playlist: Not ready");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(labelled("The text runs off the screen", w->contentItem()));
+        shot(w, "playlist-check");
+        clickOn(w, labelled("The text runs off the screen", w->contentItem()));
+        QTRY_COMPARE(app->currentPlaylist(), bad);
+        QCOMPARE(app->selectedItem(), 1);
+        QCOMPARE(js("win.mode").toString(), QString("show"));
+        QTRY_COMPARE(js("grid.selectedRow").toInt(), 1);
+        QVERIFY(app->livePath().isEmpty() || app->liveRow() < 0 || !app->slideLayer());
+        // mended and checked again
+        js("App.removePlaylistItem(1)");
+        clickOn(w, item("checkAgain", w->contentItem()));
+        QTRY_VERIFY(!labelled("The text runs off the screen", w->contentItem()));
+        js("checker.ask('" + good + "')");
+        QTRY_VERIFY(labelled("Nothing to fix", w->contentItem()));
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTRY_VERIFY(!w->isVisible());
+        QTRY_VERIFY((win->requestActivate(), QGuiApplication::focusWindow() == win));   // the window is a child of the main one: "active" says nothing
+        app->setCurrentPlaylist(before);
+        QFile::remove(f);
+        app->refreshLibrary();
+    }
+
     // the item on air is removed: at its end what followed it comes, not the first song again
     void nextAfterTheItemOnAirWasRemoved()
     {
