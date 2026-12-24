@@ -51,6 +51,7 @@ Six reviewers read saving, live operation, the editor, network and capture, impo
 - A video ending by itself counted as Clear Media and cancelled delayed media.
 - Text styles were applied in alphabetical order, so the outline lost its colour and the underline its look. Test `pastedStyleKeepsItsLooks`.
 - The selection survived an undo on another slide and the deletion of the slide.
+- A `.pro6` file cut short came in as far as it went without a word: it says so now, and one without any slide fails.
 - Panel lists went back to their top on every change: `KeepPlace.qml`.
 - Names typed and not confirmed were lost on a click on another item (Looks, Clear Groups, stage editor); Undo in the stage editor
   left another object selected.
@@ -62,6 +63,5 @@ Six reviewers read saving, live operation, the editor, network and capture, impo
 
 Without a test of their own: lists, typed names, output windows, capture, phone page, video ending by itself, zip of Bibles.
 
-Not repaired: a camera that is unplugged and plugged in again does not come back by itself (needs a real one to try); a `.pro6`
-file cut short is imported as far as it goes without a word; joining
+Not repaired: a camera that is unplugged and plugged in again does not come back by itself (needs a real one to try); joining
 two slides in Reflow drops their other text boxes (Undo brings them back).

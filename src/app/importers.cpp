@@ -280,7 +280,11 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
             else if (n == u"RVMediaCue") inMediaCue = false;
         }
     }
-    return !x.hasError() || x.error() == QXmlStreamReader::PrematureEndOfDocumentError;
+    if (x.error() == QXmlStreamReader::PrematureEndOfDocumentError) {
+        Notifications::instance()->post("import", QObject::tr("%1 is cut short: only the slides up to there were imported.").arg(name));
+        return p.cues_size() > 0;
+    }
+    return !x.hasError();
 }
 
 // ---------------------------------------------------------------- text / reflow

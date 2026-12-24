@@ -199,6 +199,9 @@ private slots:
         const auto &e = pro::slideOf(p.cues(0))->base_slide().elements(0).element();
         QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(e.text().rtf_data())).trimmed(), QString("Amazing grace"));
         QCOMPARE(e.bounds().size().width(), 300.0);
+        rv::data::Presentation cut;
+        QVERIFY(imp::fromPro6(doc.left(doc.indexOf("</displayElements>")), "Cut", cut));
+        QTRY_VERIFY(std::ranges::any_of(Notifications::instance()->items(), [](const QVariant &v) { return v.toMap()["text"].toString().startsWith("Cut is cut short"); }));
         // a line of chords is no heading
         p = imp::fromSongText("Song", "[Verse 1]\n[G] [C] [D]\nwords", {});
         QCOMPARE(p.cue_groups_size(), 1);

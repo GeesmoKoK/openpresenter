@@ -3197,13 +3197,16 @@ private slots:
             return s;
         };
         auto drag = [&](int from, int to, int side) {
-            QVERIFY(calm());
-            QQuickItem *t = tile(from);
-            QTest::mousePress(win, Qt::LeftButton, {}, t->mapToScene(QPointF(t->width() / 2, 20)).toPoint());
             QByteArray data;
-            data = slideDrag(t)->property("payload").toByteArray();
-            // outside of it: neither a click nor, as in one step, a drag of the system
-            QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
+            for (int n = 0; n < 5 && data.isEmpty(); ++n) {   // the grid may make its slides anew under the press
+                QVERIFY(calm());
+                const QPointer<QQuickItem> t = tile(from);
+                QVERIFY(t);
+                QTest::mousePress(win, Qt::LeftButton, {}, t->mapToScene(QPointF(t->width() / 2, 20)).toPoint());
+                if (const QObject *d = t ? slideDrag(t) : nullptr) data = d->property("payload").toByteArray();
+                // outside of it: neither a click nor, as in one step, a drag of the system
+                QTest::mouseRelease(win, Qt::LeftButton, {}, QPoint(5, 5));
+            }
             QVERIFY(!data.isEmpty());
             QMimeData mime;
             mime.setData("application/x-openpresenter-slides", data);
