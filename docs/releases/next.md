@@ -46,3 +46,4 @@ Changes after 0.2.5, for the notes of the next version.
 - New: after an import, a window lists the fonts that are not installed and lets you choose another for each, as in ProPresenter 21.
 - PowerPoint: lines, connectors, freeforms and the common shapes come in.
 - New: the Media inspector shows the waveform of audio tracks.
+- A song changed by another program while it is open here is no longer written over: that version is kept beside it.

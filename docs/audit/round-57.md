@@ -45,6 +45,8 @@ Six reviewers read saving, live operation, the editor, network and capture, impo
 - `DocStore::renamed` forgot that a presentation was waiting to be saved again.
 - Failed saves of playlists and control documents were never tried again: `Notifications::saved` takes a function that does. Test `failedSaveIsTriedAgain`.
 - A damaged Groups or Labels file was written over without a word: it is kept aside, and failed saves are told.
+- A presentation outside the watched library, changed meanwhile by another program, was written over by the next save here: that
+  version is kept beside it. Test `savingKeepsWhatAnotherProgramWrote`.
 - `App.clearAll()` left timelines running. Test `clearAllStopsTheTimeline` (also: a timeline no longer clears audio it did not start).
 - A video ending by itself counted as Clear Media and cancelled delayed media.
 - Text styles were applied in alphabetical order, so the outline lost its colour and the underline its look. Test `pastedStyleKeepsItsLooks`.
@@ -61,5 +63,5 @@ Six reviewers read saving, live operation, the editor, network and capture, impo
 Without a test of their own: lists, typed names, output windows, capture, phone page, video ending by itself, zip of Bibles.
 
 Not repaired: a camera that is unplugged and plugged in again does not come back by itself (needs a real one to try); a `.pro6`
-file cut short is imported as far as it goes without a word; a presentation outside the watched library changed by another program is written over by the next save here; joining
+file cut short is imported as far as it goes without a word; joining
 two slides in Reflow drops their other text boxes (Undo brings them back).

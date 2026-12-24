@@ -1523,6 +1523,30 @@ private slots:
         QCOMPARE(f.readAll(), QByteArray("new"));
     }
 
+    void savingKeepsWhatAnotherProgramWrote()
+    {
+        QTemporaryDir tmp;
+        const QString f = tmp.filePath("Song.pro");
+        QVERIFY(QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", f));
+        auto *store = DocStore::instance();
+        QVERIFY(store->get(f));
+        QVERIFY(store->save(f));
+        QVERIFY(store->save(f));                      // our own saves are no change of others
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files).size(), 1);
+        QFile::remove(f);
+        QVERIFY(QFile::copy(FIXTURES "/pro7/It Is Well.pro", f));
+        const QByteArray theirs = readAll(f);
+        { QFile o(f); QVERIFY(o.open(QIODevice::ReadWrite)); o.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime); }
+        QVERIFY(store->save(f));
+        const QStringList files = QDir(tmp.path()).entryList(QDir::Files);
+        QCOMPARE(files.size(), 2);
+        const QString kept = files[0] == "Song.pro" ? files[1] : files[0];
+        QCOMPARE(readAll(tmp.filePath(kept)), theirs);
+        QVERIFY(store->save(f));
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files).size(), 2);
+        store->forget(f);
+    }
+
     void failedSaveIsTriedAgain()
     {
         auto *n = Notifications::instance();
