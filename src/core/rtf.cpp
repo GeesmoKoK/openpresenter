@@ -447,8 +447,9 @@ QByteArray fromDocument(const QTextDocument *doc)
         for (auto it = b.begin(); !it.atEnd(); ++it) runs.push_back({it.fragment().charFormat(), it.fragment().text()});
         if (doc->isEmpty() && b.charFormat().fontPointSize() > 0) runs.push_back({b.charFormat(), {}}); // no text: keep the style to type in
         for (const auto &[f, text] : runs) {
-            const QString ps = f.property(PsFontName).toString();
-            body += QString("\\f%1\\fs%2").arg(fontIdx(f)).arg(qRound(f.fontPointSize() * 2));
+            const int font = fontIdx(f);
+            const QString ps = fontNames[font] == f.property(PsFontName).toString() ? fontNames[font] : QString();   // says bold or italic only if it is written
+            body += QString("\\f%1\\fs%2").arg(font).arg(qRound(f.fontPointSize() * 2));
             body += (f.fontWeight() >= QFont::Bold && !ps.contains("Bold")) ? "\\b" : "\\b0";
             body += (f.fontItalic() && !ps.contains("Italic")) ? "\\i" : "\\i0";
             const int ul = f.fontUnderline() ? std::max(1, f.intProperty(UnderlineLook)) : 0;

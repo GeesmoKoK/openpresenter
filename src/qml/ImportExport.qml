@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import QtQuick.Layouts
 import OpenPresenter
 
 // File ▸ Import / Export dialogs (SPEC §2.2). Instantiate once per window and call the functions.
@@ -29,6 +30,7 @@ Item {
     function finish(paths) {
         if (paths.length) App.selectedPath = paths[paths.length - 1]
         root.imported(paths)
+        fonts.ask(paths)
     }
 
     function report(title, text) { message.title = title; messageText.text = text; message.open() }
@@ -100,6 +102,49 @@ Item {
             Button { text: qsTr("Cancel"); onClicked: pptx.close() }
             Button { objectName: "pptxWithout"; text: qsTr("Without Backgrounds"); onClicked: pptx.go(false) }
             Button { id: withThem; objectName: "pptxWith"; text: qsTr("With Backgrounds"); highlighted: true; onClicked: pptx.go(true); Keys.onReturnPressed: pptx.go(true); Keys.onEnterPressed: pptx.go(true) }
+        }
+    }
+    Dialog {
+        id: fonts
+        objectName: "missingFonts"
+        property var paths: []; property var families: []; property var chosen: ({})
+        function ask(made) { paths = made; chosen = {}; families = LibraryOps.missingFonts(made); if (families.length) open() }
+        function choose(family, to) { const c = Object.assign({}, chosen); if (to) c[family] = to; else delete c[family]; chosen = c }
+        onOpened: leave.forceActiveFocus()
+        onClosed: families = []
+        title: qsTr("Fonts Not Installed")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; focus: true
+        ColumnLayout {
+            spacing: 10
+            Label { Layout.preferredWidth: 480; wrapMode: Text.Wrap; color: Theme.textDim; font.pixelSize: Theme.small; text: qsTr("The imported presentations use fonts that are not on this computer. Choose others for them, or leave them as they are.") }
+            ScrollView {
+                Layout.preferredWidth: 480; Layout.preferredHeight: Math.min(rows.implicitHeight, 320)
+                contentWidth: availableWidth
+                ColumnLayout {
+                    id: rows
+                    width: parent.width
+                    spacing: 6
+                    Repeater {
+                        model: fonts.families
+                        RowLayout {
+                            id: row
+                            required property string modelData
+                            Label { Layout.fillWidth: true; text: row.modelData; textFormat: Text.PlainText; elide: Text.ElideRight; color: Theme.text }
+                            ComboBox {
+                                objectName: "fontFor " + row.modelData
+                                Layout.preferredWidth: 240; Layout.rightMargin: 12
+                                model: [qsTr("Leave as It Is")].concat(Qt.fontFamilies())
+                                Accessible.name: row.modelData
+                                onActivated: (i) => fonts.choose(row.modelData, i > 0 ? model[i] : "")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button { id: leave; text: qsTr("Leave as They Are"); onClicked: fonts.close(); Keys.onReturnPressed: fonts.close(); Keys.onEnterPressed: fonts.close() }
+            Button { objectName: "replaceFonts"; text: qsTr("Replace"); highlighted: true; enabled: Object.keys(fonts.chosen).length > 0; onClicked: { LibraryOps.replaceFonts(fonts.paths, fonts.chosen); fonts.close() } }
         }
     }
     FileDialog {

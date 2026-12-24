@@ -290,6 +290,57 @@ private slots:
         }
     }
 
+    void missingFontsAreReplaced()
+    {
+        QTemporaryDir dir;
+        auto *store = DocStore::instance();
+        rv::data::Presentation p = pro::newPresentation("Song");
+        p.clear_cues(); p.clear_cue_groups();
+        for (const char *t : {"one", "two", "three"}) pro::addTextSlide(p, t);
+        auto text = [](rv::data::Presentation &p, int i) { return pro::mutableSlideOf(p.mutable_cues(i))->mutable_base_slide()->mutable_elements(0)->mutable_element()->mutable_text(); };
+        const std::string rtf = "{\\rtf1\\ansi{\\fonttbl\\f0\\fnil NoSuchFont-Bold;\\f1\\fnil OtherLostFont;}{\\colortbl;\\red255\\green0\\blue0;}\\pard\\qr\\f0\\fs120\\cf1 Big\\f1\\fs60\\i  small}";
+        text(p, 0)->set_rtf_data(rtf);
+        text(p, 0)->mutable_attributes()->mutable_font()->set_family("No Such Font");
+        text(p, 0)->mutable_attributes()->mutable_font()->set_size(60);
+        text(p, 1)->set_rtf_data("{\\rtf1\\ansi{\\fonttbl\\f0\\fnil NoSuchFont;}\\f0\\fs120 }");   // an empty box
+        pro::mutableSlideOf(p.mutable_cues(2))->mutable_notes()->set_rtf_data(rtf);
+        const std::string untouched = text(p, 2)->rtf_data();
+        const QString in = dir.filePath("In.pro"), old = dir.filePath("Old.pro");
+        QVERIFY(pro::savePresentation(in, p) && pro::savePresentation(old, p));
+        const QByteArray before = readAll(old);
+        LibraryOps ops;
+        QCOMPARE(ops.missingFonts({in}), QStringList({"No Such Font", "Other Lost Font"}));
+        store->get(in)->set_name("Edited, not saved");
+        ops.replaceFonts({in}, {{"No Such Font", "Liberation Serif"}});
+        QCOMPARE(ops.missingFonts({in}), QStringList({"Other Lost Font"}));
+        rv::data::Presentation q;
+        QVERIFY(pro::loadPresentation(in, q));
+        QCOMPARE(q.name(), std::string("Edited, not saved"));
+        QTextDocument d;
+        for (const std::string &s : {text(q, 0)->rtf_data(), pro::mutableSlideOf(q.mutable_cues(2))->notes().rtf_data()}) {
+            rtf::toDocument(QByteArray::fromStdString(s), &d);
+            QCOMPARE(d.toPlainText(), QString("Big small"));
+            QCOMPARE(d.begin().blockFormat().alignment() & Qt::AlignHorizontal_Mask, Qt::AlignRight);
+            QTextCursor c(&d);
+            c.setPosition(2);
+            const QTextCharFormat big = c.charFormat();
+            c.movePosition(QTextCursor::End);
+            const QTextCharFormat small = c.charFormat();
+            QCOMPARE(big.fontFamilies().toStringList(), QStringList{"Liberation Serif"});
+            QCOMPARE(big.fontPointSize(), 60.0);
+            QVERIFY(big.fontWeight() >= QFont::Bold && !big.fontItalic());   // only the name of the lost font said so
+            QCOMPARE(big.foreground().color(), QColor(Qt::red));
+            QCOMPARE(small.fontFamilies().toStringList(), QStringList{"Other Lost Font"});
+            QCOMPARE(small.fontPointSize(), 30.0);
+            QVERIFY(small.fontWeight() < QFont::Bold && small.fontItalic());
+        }
+        QCOMPARE(text(q, 0)->attributes().font().family(), std::string("Liberation Serif"));
+        QCOMPARE(text(q, 0)->attributes().font().size(), 60.0);
+        QVERIFY(QByteArray::fromStdString(text(q, 1)->rtf_data()).contains("Liberation Serif"));
+        QCOMPARE(text(q, 2)->rtf_data(), untouched);
+        QCOMPARE(readAll(old), before);
+    }
+
     void searchForgivesAccentsAndApostrophes()
     {
         QTemporaryDir dir;
