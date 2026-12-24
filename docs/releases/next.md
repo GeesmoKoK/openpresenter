@@ -43,3 +43,6 @@ Changes after 0.2.5, for the notes of the next version.
 - Phone page: the buttons of a running timer no longer lose taps.
 - Bible files: a zip with several translations brings them all; headings of an OSIS file stay out of the verses.
 - Songs of ProPresenter 4 and 5 come in with their words. In text files, a line of chords in brackets is no longer taken for a heading.
+- New: after an import, a window lists the fonts that are not installed and lets you choose another for each, as in ProPresenter 21.
+- PowerPoint: lines, connectors, freeforms and the common shapes come in.
+- New: the Media inspector shows the waveform of audio tracks.
