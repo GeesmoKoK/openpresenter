@@ -1,5 +1,6 @@
 #include <QBuffer>
 #include <QtTest>
+#include <QFontDatabase>
 #include <QDirIterator>
 #include <QImage>
 #include <QTextBlock>
@@ -315,6 +316,9 @@ private slots:
 
     void missingFontsAreReplaced()
     {
+        const QStringList here = QFontDatabase::families();
+        const QString other = here.contains("Liberation Serif") ? "Liberation Serif" : "Times New Roman";
+        if (!here.contains(other) || !(here.contains("Arial") || here.contains("Liberation Sans"))) QSKIP("the fonts of this test are not here");
         QTemporaryDir dir;
         auto *store = DocStore::instance();
         rv::data::Presentation p = pro::newPresentation("Song");
@@ -334,7 +338,7 @@ private slots:
         LibraryOps ops;
         QCOMPARE(ops.missingFonts({in}), QStringList({"No Such Font", "Other Lost Font"}));
         store->get(in)->set_name("Edited, not saved");
-        ops.replaceFonts({in}, {{"No Such Font", "Liberation Serif"}});
+        ops.replaceFonts({in}, {{"No Such Font", other}});
         QCOMPARE(ops.missingFonts({in}), QStringList({"Other Lost Font"}));
         rv::data::Presentation q;
         QVERIFY(pro::loadPresentation(in, q));
@@ -349,7 +353,7 @@ private slots:
             const QTextCharFormat big = c.charFormat();
             c.movePosition(QTextCursor::End);
             const QTextCharFormat small = c.charFormat();
-            QCOMPARE(big.fontFamilies().toStringList(), QStringList{"Liberation Serif"});
+            QCOMPARE(big.fontFamilies().toStringList(), QStringList{other});
             QCOMPARE(big.fontPointSize(), 60.0);
             QVERIFY(big.fontWeight() >= QFont::Bold && !big.fontItalic());   // only the name of the lost font said so
             QCOMPARE(big.foreground().color(), QColor(Qt::red));
@@ -357,9 +361,9 @@ private slots:
             QCOMPARE(small.fontPointSize(), 30.0);
             QVERIFY(small.fontWeight() < QFont::Bold && small.fontItalic());
         }
-        QCOMPARE(text(q, 0)->attributes().font().family(), std::string("Liberation Serif"));
+        QCOMPARE(text(q, 0)->attributes().font().family(), other.toStdString());
         QCOMPARE(text(q, 0)->attributes().font().size(), 60.0);
-        QVERIFY(QByteArray::fromStdString(text(q, 1)->rtf_data()).contains("Liberation Serif"));
+        QVERIFY(QByteArray::fromStdString(text(q, 1)->rtf_data()).contains(other.toLatin1()));
         QCOMPARE(text(q, 2)->rtf_data(), untouched);
         QCOMPARE(readAll(old), before);
     }

@@ -143,7 +143,7 @@ Item {
             }
         }
         footer: DialogButtonBox {
-            Button { id: leave; text: qsTr("Leave as They Are"); onClicked: fonts.close(); Keys.onReturnPressed: fonts.close(); Keys.onEnterPressed: fonts.close() }
+            Button { id: leave; objectName: "leaveFonts"; text: qsTr("Leave as They Are"); onClicked: fonts.close(); Keys.onReturnPressed: fonts.close(); Keys.onEnterPressed: fonts.close() }
             Button { objectName: "replaceFonts"; text: qsTr("Replace"); highlighted: true; enabled: Object.keys(fonts.chosen).length > 0; onClicked: { LibraryOps.replaceFonts(fonts.paths, fonts.chosen); fonts.close() } }
         }
     }

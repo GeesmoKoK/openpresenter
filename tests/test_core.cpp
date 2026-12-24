@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QFontDatabase>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTextCursor>
@@ -394,10 +395,22 @@ private slots:
     // a text that comes letter by letter, word by word or line by line
     void textComesInPieces()
     {
+        QString font;
+        for (const char *f : {"Arial", "Liberation Sans"}) if (QFontDatabase::families().contains(f)) font = f;
+        if (font.isEmpty()) QSKIP("no font here whose letters are known");
         rv::data::Presentation p = pro::newPresentation("Pieces");
         p.clear_cues(); p.clear_cue_groups();
         pro::addTextSlide(p, "Holy holy holy\nLord God");
-        const rv::data::Slide s = pro::slideOf(p.cues(0))->base_slide();
+        rv::data::Slide s = pro::slideOf(p.cues(0))->base_slide();
+        auto *text = s.mutable_elements(0)->mutable_element()->mutable_text();
+        QTextDocument doc;
+        rtf::load(*text, &doc);
+        QTextCursor whose(&doc);
+        whose.select(QTextCursor::Document);
+        QTextCharFormat known;
+        known.setFontFamilies({font});
+        whose.mergeCharFormat(known);
+        rtf::store(&doc, text);
         const QSize size(960, 540);
         auto at = [&](const char *text, int by, double shown, const char *dir = "up", bool out = false) {
             render::ElementAnim a;

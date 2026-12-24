@@ -1,4 +1,5 @@
 #include "rtf.h"
+#include <algorithm>
 #include <QAbstractTextDocumentLayout>
 #include <QCoreApplication>
 #include <QFontDatabase>
@@ -657,15 +658,20 @@ void setPlainText(rv::data::Graphics::Text *t, const QString &text)
 QStringList missingFonts(const rv::data::Graphics::Text &t)
 {
     static const QStringList installed = QFontDatabase::families();
-    // drawn with letters of the same widths: nothing moves
-    static const QHash<QString, QString> twin{{"arial", "Liberation Sans"}, {"helvetica", "Liberation Sans"}, {"times new roman", "Liberation Serif"}, {"courier new", "Liberation Mono"}};
+    // drawn with letters of the same widths: nothing moves. Windows has Arial and no Helvetica, Linux neither of them
+    static const QList<QStringList> same{{"Arial", "Helvetica", "Liberation Sans"}, {"Times New Roman", "Times", "Liberation Serif"}, {"Courier New", "Courier", "Liberation Mono"}};
+    auto here = [](const QString &f) {
+        if (installed.contains(f, Qt::CaseInsensitive)) return true;
+        for (const QStringList &g : same) if (g.contains(f, Qt::CaseInsensitive)) return std::any_of(g.begin(), g.end(), [](const QString &x) { return installed.contains(x, Qt::CaseInsensitive); });
+        return false;
+    };
     QTextDocument doc;
     load(t, &doc);
     QStringList out;
     for (QTextBlock b = doc.begin(); b.isValid(); b = b.next())
         for (auto it = b.begin(); !it.atEnd(); ++it) {
             const QString f = it.fragment().charFormat().fontFamilies().toStringList().value(0);
-            if (!f.isEmpty() && !it.fragment().text().trimmed().isEmpty() && !installed.contains(f, Qt::CaseInsensitive) && !installed.contains(twin.value(f.toLower(), f), Qt::CaseInsensitive) && !out.contains(f)) out << f;
+            if (!f.isEmpty() && !it.fragment().text().trimmed().isEmpty() && !here(f) && !out.contains(f)) out << f;
         }
     return out;
 }

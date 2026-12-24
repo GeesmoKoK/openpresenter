@@ -3040,20 +3040,22 @@ private slots:
         bring("Lost Letters");
         QTRY_VERIFY(shown());
         QVERIFY(!item("replaceFonts")->isEnabled());
+        QTRY_VERIFY(item("leaveFonts")->hasActiveFocus());   // open, not only on its way
         shot(win, "missing-fonts");
         key(Qt::Key_Escape);
-        QTRY_VERIFY(!shown());
+        QTRY_VERIFY2(!shown(), "Escape");
         QCOMPARE(lost("Lost Letters"), font);
         // chosen from the list: only the one that came now
         bring("Found Letters");
         QTRY_VERIFY(shown());
-        QTRY_VERIFY(item("fontFor No Such Font"));
+        QTRY_VERIFY(item("fontFor No Such Font") && item("leaveFonts")->hasActiveFocus());
         QQuickItem *box = item("fontFor No Such Font");
         box->forceActiveFocus();
         key(Qt::Key_Down);
         QTRY_VERIFY(item("replaceFonts")->isEnabled());
+        settled(item("replaceFonts"));
         click(item("replaceFonts"));
-        QTRY_VERIFY(!shown());
+        QTRY_VERIFY2(!shown(), "Replace");
         QCOMPARE(lost("Found Letters"), QStringList());
         QCOMPARE(lost("Lost Letters"), font);
         for (const char *n : {"Lost Letters", "Found Letters"}) QFile::remove(lib(n));
