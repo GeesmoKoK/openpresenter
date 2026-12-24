@@ -93,6 +93,8 @@ ScreensToolWindow {
                 Layout.fillWidth: true; Layout.preferredHeight: 28
                 readonly property real k: width / Math.max(0.01, win.length)
                 Rectangle { anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6; color: Theme.control }
+                WaveformView { objectName: "waveform"; anchors.fill: parent; anchors.topMargin: 7; anchors.bottomMargin: 7; color: Theme.textDim
+                               file: win.visible && win.audio && win.m.file ? win.m.file : "" }
                 Rectangle { x: (win.m.in || 0) * parent.k; width: Math.max(2, (win.outPoint - (win.m.in || 0)) * parent.k); y: 6; height: parent.height - 12; color: Qt.alpha(Theme.select, 0.35); border.color: Theme.select }
                 Repeater { model: win.m.markers || []; Rectangle { x: modelData.time * parent.k - 1; width: 3; height: 8; color: modelData.color } }
                 Rectangle { x: local.position / 1000 * parent.k - 1; width: 2; height: parent.height; color: Theme.live }
