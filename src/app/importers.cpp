@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFont>
+#include <QPainterPath>
 #include <QRectF>
 #include <QTextCursor>
 #include <QTextBlockFormat>
@@ -547,8 +548,10 @@ struct Level {
     }
 };
 using Levels = std::array<Level, 9>;
+struct Outline { QPainterPath path; bool fill = true, line = true; };   // in parts of the box, 0 to 1
 struct Shape {
-    bool picture = false, bold = false, noFill = false, noLine = false, flipH = false, flipV = false;
+    QVector<Outline> outlines;       // of a freeform
+    bool picture = false, bold = false, noFill = false, noLine = false, flipH = false, flipV = false, flatX = false, flatY = false;
     QRectF box;
     QString text, embed, holder, index, align, geometry;
     QHash<QString, double> adjust;   // of the geometry: "adj" -> value
@@ -564,6 +567,7 @@ struct Shape {
 };
 struct Sheet { QVector<Shape> shapes; QColor background; QString backgroundImage; QVariantMap transition; Levels title, body; };   // images are relationship ids
 constexpr int kMaxShapes = 400;                                                                                // per slide
+constexpr int kMaxPoints = 20000;                                                                              // per freeform
 
 // id -> part. byType: the last word of the type ("slideLayout") -> part
 QHash<QString, QString> relations(const QHash<QString, QByteArray> &parts, const QString &part, QHash<QString, QString> *byType = nullptr)
@@ -673,6 +677,53 @@ QString numberSign(const QString &kind, int n)
 
 double percent(QStringView v) { return v.endsWith(u'%') ? v.chopped(1).toDouble() / 100 : v.toDouble() / 100000; }
 
+// a length, a place or an angle; toDouble() also reads "nan" and "inf"
+double number(QStringView v, bool *ok = nullptr)
+{
+    const double d = v.toDouble(ok);
+    return std::isfinite(d) ? std::clamp(d, -1e10, 1e10) : 0;
+}
+
+// a:custGeom; leaves x at its end. A path with something we cannot follow (a formula for a place) is left out.
+QVector<Outline> readOutlines(QXmlStreamReader &x, const QSizeF &box)
+{
+    QVector<Outline> out;
+    int points = 0;
+    while (x.readNextStartElement()) {
+        if (x.name() != u"pathLst") { x.skipCurrentElement(); continue; }
+        while (x.readNextStartElement()) {   // a:path
+            const auto a = x.attributes();
+            const double w = a.hasAttribute("w") ? number(a.value("w")) : box.width(), h = a.hasAttribute("h") ? number(a.value("h")) : box.height();
+            Outline o;
+            o.fill = a.value("fill") != u"none";
+            o.line = !a.hasAttribute("stroke") || isTrue(a.value("stroke"));
+            bool good = true;
+            auto part = [](double v, double of) { return of > 0 ? std::clamp(v / of, -100.0, 100.0) : 0.5; };
+            while (x.readNextStartElement()) {
+                const QString step = x.name().toString();
+                const auto s = x.attributes();
+                QVector<QPointF> p;
+                while (x.readNextStartElement()) {
+                    bool okX = false, okY = false;
+                    const double px = number(x.attributes().value("x"), &okX), py = number(x.attributes().value("y"), &okY);
+                    good = good && okX && okY;
+                    if (p.size() < 3) p << QPointF(part(px, w), part(py, h));
+                    x.skipCurrentElement();
+                }
+                if (!good || ++points > kMaxPoints) continue;
+                if (step == u"moveTo" && p.size() == 1) o.path.moveTo(p[0]);
+                else if (step == u"lnTo" && p.size() == 1) o.path.lineTo(p[0]);
+                else if (step == u"quadBezTo" && p.size() == 2) o.path.quadTo(p[0], p[1]);
+                else if (step == u"cubicBezTo" && p.size() == 3) o.path.cubicTo(p[0], p[1], p[2]);
+                else if (step == u"close") o.path.closeSubpath();
+                else good = false;
+            }
+            if (good && o.path.elementCount() > 1) out << o;
+        }
+    }
+    return out;
+}
+
 // What a pPr, a lvl1pPr... or a child of one says about its level
 void readLevel(const QXmlStreamAttributes &a, Level &l)
 {
@@ -734,9 +785,9 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
         const auto n = x.name();
         if (tok == QXmlStreamReader::StartElement) {
             const auto a = x.attributes();
-            if (n == u"sp" || n == u"pic" || n == u"graphicFrame") {   // the last: a table, or a chart, which has no text here
+            if (n == u"sp" || n == u"cxnSp" || n == u"pic" || n == u"graphicFrame") {   // the last: a table, or a chart, which has no text here
                 rows.clear(); cells.clear();
-                s = {}; s.picture = n == u"pic"; inShape = true; paras.clear(); para.clear(); before = 0;
+                s = {}; s.picture = n == u"pic"; if (n == u"cxnSp") s.geometry = QStringLiteral("line"); inShape = true; paras.clear(); para.clear(); before = 0;
                 styleFill = styleLine = styleText = QColor();   // {} would be Qt::color0
             }
             else if (n == u"tcPr" || n == u"tblPr") x.skipCurrentElement();   // borders and fills of cells
@@ -749,19 +800,19 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
             else if (n == u"style") inStyle = true;
             else if (inStyle && (n == u"fillRef" || n == u"lnRef")) ref = a.value("idx") == u"0" ? None : n == u"lnRef" ? Line : Fill;
             else if (inStyle && n == u"fontRef") ref = Font;
-            else if (n == u"ln") { inLine = true; if (inShape && !inText) s.lineWidth = a.value("w").toDouble(); }
+            else if (n == u"ln") { inLine = true; if (inShape && !inText) s.lineWidth = std::clamp(number(a.value("w")), 0.0, 20116800.0); }
             else if (n == u"noFill" && inShape && !inText) (inLine ? s.noLine : s.noFill) = true;
             else if (n == u"ph") { s.holder = a.value("type").toString(); s.index = a.value("idx").toString(); }
-            else if (n == u"xfrm" && inShape) { s.rotation = a.value("rot").toDouble() / 60000; s.flipH = isTrue(a.value("flipH")); s.flipV = isTrue(a.value("flipV")); }
+            else if (n == u"xfrm" && inShape) { s.rotation = number(a.value("rot")) / 60000; s.flipH = isTrue(a.value("flipH")); s.flipV = isTrue(a.value("flipV")); }
             else if (n == u"prstGeom" && inShape) s.geometry = a.value("prst").toString();
-            else if (n == u"custGeom" && inShape) { s.geometry = QStringLiteral("custom"); x.skipCurrentElement(); }
-            else if (n == u"gd" && inShape && a.value("fmla").startsWith(u"val ")) s.adjust.insert(a.value("name").toString(), a.value("fmla").mid(4).toDouble());
+            else if (n == u"custGeom" && inShape) { s.geometry = QStringLiteral("custom"); s.outlines = readOutlines(x, s.box.size()); }
+            else if (n == u"gd" && inShape && a.value("fmla").startsWith(u"val ")) s.adjust.insert(a.value("name").toString(), number(a.value("fmla").mid(4)));
             else if (n == u"off" || n == u"chOff") {
-                const QPointF p(a.value("x").toDouble(), a.value("y").toDouble());
+                const QPointF p(number(a.value("x")), number(a.value("y")));
                 if (inShape) s.box.moveTopLeft(p);
                 else if (groupProps) (n == u"off" ? groups.last().outer : groups.last().inner).moveTopLeft(p);
             } else if ((n == u"ext" || n == u"chExt") && a.hasAttribute("cx")) {
-                const QSizeF z(a.value("cx").toDouble(), a.value("cy").toDouble());
+                const QSizeF z(number(a.value("cx")), number(a.value("cy")));
                 if (inShape) s.box.setSize(z);
                 else if (groupProps) (n == u"ext" ? groups.last().outer : groups.last().inner).setSize(z);
             }
@@ -819,7 +870,7 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
             else if (n == u"grpSp" && groups.size() > 1) groups.removeLast();
             else if (n == u"tc") { cells << paras.join(' ').simplified(); paras.clear(); }
             else if (n == u"tr") { cells.removeAll({}); rows << cells.join("   "); cells.clear(); }
-            else if (n == u"sp" || n == u"pic" || n == u"graphicFrame") {
+            else if (n == u"sp" || n == u"cxnSp" || n == u"pic" || n == u"graphicFrame") {
                 inShape = false;
                 const QString all = (n == u"graphicFrame" ? rows : paras).join('\n');
                 s.text = all.trimmed();   // ponytail: a table is one text box, a line for each row
@@ -834,12 +885,119 @@ Sheet readSheet(const QByteArray &xml, const ThemeColors &theme = {})
                 if (s.noFill) s.fill = QColor();
                 if (s.noLine) s.line = QColor();
                 const Group &g = groups.last();
+                if ((s.geometry == u"line" || s.geometry == u"custom" || s.geometry.contains(u"Connector")) && (s.box.width() > 0 || s.box.height() > 0)) {   // a level line has no height: a thin box around it
+                    const double w = std::max(s.box.width(), 6350.0), h = std::max(s.box.height(), 6350.0);
+                    s.flatX = s.box.width() <= 0; s.flatY = s.box.height() <= 0;
+                    s.box = QRectF(s.box.x() - (s.flatX ? w / 2 : 0), s.box.y() - (s.flatY ? h / 2 : 0), s.flatX ? w : s.box.width(), s.flatY ? h : s.box.height());
+                }
                 if (s.box.isValid()) s.box = QRectF(g.dx + s.box.x() * g.sx, g.dy + s.box.y() * g.sy, s.box.width() * g.sx, s.box.height() * g.sy);
+                for (double v : {s.box.x(), s.box.y(), s.box.width(), s.box.height()}) if (!(std::abs(v) <= 1e10)) { s.box = {}; break; }   // groups in groups
                 if (out.shapes.size() < kMaxShapes) out.shapes << s;
             }
         }
     }
     return out;
+}
+
+// Lines, and shapes that we have no equal for, as PowerPoint draws them (ECMA-376, presetShapeDefinitions.xml)
+QVector<Outline> outlinesOf(const Shape &sh)
+{
+    const QString &g = sh.geometry;
+    if (g == u"custom") return sh.outlines;
+    const double w = sh.box.width(), h = sh.box.height(), side = std::min(w, h);
+    if (!(side > 0)) return {};
+    auto adj = [&](const char *name, double normal) { return std::max(0.0, sh.adjust.value(name, normal)) / 100000; };
+    const bool connector = g.startsWith(u"bentConnector") || g.startsWith(u"curvedConnector");
+    if (connector || g == u"line" || g == u"straightConnector1") {
+        const QPointF a(sh.flatX ? 0.5 : 0, sh.flatY ? 0.5 : 0), b(sh.flatX ? 0.5 : 1, sh.flatY ? 0.5 : 1);
+        const double mid = std::clamp(sh.adjust.value("adj1", 50000) / 100000, -100.0, 100.0);
+        Outline o{QPainterPath(a), false, true};
+        if (g == u"bentConnector2") o.path.lineTo(b.x(), a.y());
+        else if (g == u"bentConnector3" && !sh.flatX) { o.path.lineTo(mid, a.y()); o.path.lineTo(mid, b.y()); }
+        if (g == u"curvedConnector3" && !sh.flatX) o.path.cubicTo(QPointF(mid, a.y()), QPointF(mid, b.y()), b);
+        else o.path.lineTo(b);   // ponytail: connectors with more bends are straight
+        return {o};
+    }
+    QPolygonF p;
+    if (g == u"triangle") { if (const double x = std::min(adj("adj", 50000), 1.0); std::abs(x - 0.5) > 0.001) p = {{x, 0}, {1, 1}, {0, 1}}; }
+    else if (g == u"parallelogram") { const double x = std::min(adj("adj", 25000) * side / w, 1.0); p = {{0, 1}, {x, 0}, {1, 0}, {1 - x, 1}}; }
+    else if (g == u"trapezoid") { const double x = std::min(adj("adj", 25000) * side / w, 0.5); p = {{0, 1}, {x, 0}, {1 - x, 0}, {1, 1}}; }
+    else if (g == u"pentagon") p = {{0.5, 0}, {1, 0.382}, {0.809, 1}, {0.191, 1}, {0, 0.382}};
+    else if (g == u"hexagon") { const double x = std::min(adj("adj", 25000) * side / w, 0.5); p = {{0, 0.5}, {x, 0}, {1 - x, 0}, {1, 0.5}, {1 - x, 1}, {x, 1}}; }
+    else if (g == u"chevron" || g == u"homePlate") {
+        const double x = std::min(adj("adj", 50000) * side / w, 1.0);
+        p = {{0, 0}, {1 - x, 0}, {1, 0.5}, {1 - x, 1}, {0, 1}};
+        if (g == u"chevron") p << QPointF(x, 0.5);
+    } else if (g == u"rightArrow" || g == u"leftArrow" || g == u"upArrow" || g == u"downArrow") {
+        const bool upright = g == u"upArrow" || g == u"downArrow";
+        const double x = 1 - std::min(adj("adj2", 50000) * side / (upright ? h : w), 1.0), y = std::min(adj("adj1", 50000), 1.0) / 2;
+        p = {{0, 0.5 - y}, {x, 0.5 - y}, {x, 0}, {1, 0.5}, {x, 1}, {x, 0.5 + y}, {0, 0.5 + y}};
+        for (QPointF &q : p) {
+            if (g == u"leftArrow" || g == u"upArrow") q.setX(1 - q.x());
+            if (upright) q = q.transposed();
+        }
+    }
+    if (p.isEmpty()) return {};
+    Outline o;
+    o.path.addPolygon(p);
+    o.path.closeSubpath();
+    return {o};
+}
+
+struct Piece { QVector<rv::data::Graphics::Path::BezierPoint> points; bool closed = false; };   // a path of ours is one piece
+QVector<Piece> piecesOf(const QPainterPath &path)
+{
+    QVector<Piece> out;
+    auto set = [](rv::data::Graphics::Point *to, const QPainterPath::Element &e) { to->set_x(e.x); to->set_y(e.y); };
+    for (int i = 0; i < path.elementCount(); ++i) {
+        auto e = path.elementAt(i);
+        rv::data::Graphics::Path::BezierPoint pt;
+        if (e.isMoveTo()) out << Piece();
+        QVector<rv::data::Graphics::Path::BezierPoint> &points = out.last().points;
+        const bool curve = e.isCurveTo() && i + 2 < path.elementCount();
+        if (curve) {
+            set(points.last().mutable_q1(), e);
+            points.last().set_curved(true);
+            e = path.elementAt(i + 2);
+        }
+        set(pt.mutable_point(), e);
+        *pt.mutable_q0() = *pt.mutable_q1() = pt.point();
+        if (curve) { set(pt.mutable_q0(), path.elementAt(i + 1)); pt.set_curved(true); i += 2; }
+        points << pt;
+    }
+    out.removeIf([](const Piece &p) { return p.points.size() < 2; });
+    for (Piece &p : out) {
+        const auto first = p.points.first().point(), last = p.points.last().point();
+        if (p.points.size() < 3 || std::abs(first.x() - last.x()) > 1e-9 || std::abs(first.y() - last.y()) > 1e-9) continue;
+        p.closed = true;
+        *p.points.first().mutable_q0() = p.points.last().q0();
+        if (p.points.last().curved()) p.points.first().set_curved(true);
+        p.points.removeLast();
+    }
+    return out;
+}
+
+// All pieces as one to fill, holes too: there and back from the first point to each of the others
+Piece joined(const QVector<Piece> &pieces)
+{
+    if (pieces.size() == 1) return pieces.first();
+    Piece all;
+    all.closed = true;
+    auto corner = [](rv::data::Graphics::Path::BezierPoint p, bool in) { *(in ? p.mutable_q1() : p.mutable_q0()) = p.point(); return p; };
+    for (const Piece &p : pieces) {
+        all.points << corner(p.points.first(), false) << p.points.mid(1);
+        if (p.closed) all.points << corner(p.points.first(), true);
+        all.points << corner(corner(pieces.first().points.first(), true), false);
+    }
+    return all;
+}
+
+void setPath(const Piece &p, rv::data::Graphics::Path *to)
+{
+    to->Clear();
+    to->set_closed(p.closed);
+    for (const auto &pt : p.points) *to->add_points() = pt;
+    to->mutable_shape()->set_type(rv::data::Graphics::Path::Shape::TYPE_CUSTOM);
 }
 
 // The closest of our shapes; false if there is none.
@@ -851,13 +1009,13 @@ bool setGeometry(const Shape &sh, rv::data::Graphics::Path::Shape *to)
         {"roundRect", S::TYPE_ROUNDED_RECTANGLE}, {"flowChartAlternateProcess", S::TYPE_ROUNDED_RECTANGLE}, {"flowChartTerminator", S::TYPE_ROUNDED_RECTANGLE},
         {"round1Rect", S::TYPE_ROUNDED_RECTANGLE}, {"round2SameRect", S::TYPE_ROUNDED_RECTANGLE}, {"round2DiagRect", S::TYPE_ROUNDED_RECTANGLE}, {"snipRoundRect", S::TYPE_ROUNDED_RECTANGLE},
         {"ellipse", S::TYPE_ELLIPSE}, {"flowChartConnector", S::TYPE_ELLIPSE}, {"triangle", S::TYPE_ISOSCELES_TRIANGLE}, {"rtTriangle", S::TYPE_RIGHT_TRIANGLE},
-        {"diamond", S::TYPE_RHOMBUS}, {"flowChartDecision", S::TYPE_RHOMBUS}, {"rightArrow", S::TYPE_RIGHT_ARROW}, {"leftRightArrow", S::TYPE_DOUBLE_ARROW}};
-    static const QHash<QString, int> sides{{"pentagon", 5}, {"hexagon", 6}, {"heptagon", 7}, {"octagon", 8}, {"decagon", 10}, {"dodecagon", 12}};
+        {"diamond", S::TYPE_RHOMBUS}, {"flowChartDecision", S::TYPE_RHOMBUS}, {"leftRightArrow", S::TYPE_DOUBLE_ARROW}};
+    static const QHash<QString, int> sides{{"heptagon", 7}, {"octagon", 8}, {"decagon", 10}, {"dodecagon", 12}};
     static const QRegularExpression star("^star(\\d{1,2})$");
     if (const auto m = star.match(sh.geometry); m.hasMatch()) {
         to->set_type(S::TYPE_STAR);
         to->mutable_star()->set_number_points(std::clamp(m.captured(1).toInt(), 3, 64));
-        to->mutable_star()->set_inner_radius(0.4);
+        to->mutable_star()->set_inner_radius(sh.geometry == u"star5" ? std::clamp(sh.adjust.value("adj", 19098) / 50000, 0.01, 1.0) : 0.4);
     } else if (const int n = sides.value(sh.geometry)) {
         to->set_type(S::TYPE_POLYGON);
         to->mutable_polygon()->set_number_sides(n);
@@ -1005,16 +1163,26 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
             const QRectF r = sh.box.isValid() ? place(sh.box) : QRectF(0, 0, 1920, 1080);
             rv::data::Graphics::Element e;
             const bool picture = !sh.embed.isEmpty() && (sh.picture || sh.text.isEmpty());
+            struct Layer { Piece path; bool fill, line; };
+            QVector<Layer> layers;   // a shape of several pieces: one to fill, and one for the line of each
+            for (const Outline &o : outlinesOf(sh)) {
+                const auto pieces = piecesOf(o.path);
+                const bool fill = picture || (o.fill && sh.fill.isValid()), line = !picture && o.line && sh.line.isValid();
+                if (pieces.isEmpty() || (!fill && !line) || below.size() + layers.size() + pieces.size() > kMaxShapes) continue;
+                if (fill || pieces.size() == 1) layers.append({joined(pieces), fill, line && pieces.size() == 1});
+                if (line && pieces.size() > 1) for (const Piece &one : pieces) layers.append({one, false, true});
+            }
             if (picture) {
                 const QString file = image(rels.value(sh.embed));
                 if (file.isEmpty()) continue;
                 e = pictureElement(file, r, rv::data::Media::SCALE_BEHAVIOR_STRETCH);
-                setGeometry(sh, e.mutable_path()->mutable_shape());
+                if (layers.isEmpty()) setGeometry(sh, e.mutable_path()->mutable_shape());
+                else { setPath(layers.first().path, e.mutable_path()); layers.clear(); }
             } else {
                 e = pro::defaultTextElement(sh.text, r.width(), r.height());
                 e.mutable_bounds()->mutable_origin()->set_x(r.x()); e.mutable_bounds()->mutable_origin()->set_y(r.y());
                 e.mutable_bounds()->mutable_size()->set_width(r.width()); e.mutable_bounds()->mutable_size()->set_height(r.height());
-                if (setGeometry(sh, e.mutable_path()->mutable_shape())) {
+                if (!layers.isEmpty() || setGeometry(sh, e.mutable_path()->mutable_shape())) {
                     if (sh.fill.isValid()) {
                         e.mutable_fill()->set_enable(true);
                         pro::setColor(e.mutable_fill()->mutable_color(), sh.fill);
@@ -1083,7 +1251,15 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
                 e.mutable_text()->set_vertical_alignment(sh.anchor == u"ctr" ? rv::data::Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE : sh.anchor == u"b" ? rv::data::Graphics::Text::VERTICAL_ALIGNMENT_BOTTOM : rv::data::Graphics::Text::VERTICAL_ALIGNMENT_TOP);
                 e.mutable_text()->set_rtf_data(rtf::fromDocument(&doc).toStdString());
             }
-            *below.Add()->mutable_element() = e;
+            if (layers.isEmpty()) *below.Add()->mutable_element() = e;
+            for (int i = 0; i < layers.size(); ++i) {
+                auto *one = below.Add()->mutable_element();
+                *one = e;
+                setPath(layers[i].path, one->mutable_path());
+                if (!layers[i].fill) one->mutable_fill()->set_enable(false);
+                if (!layers[i].line) one->mutable_stroke()->set_enable(false);
+                if (i + 1 < layers.size()) { one->clear_text(); pro::newUuid(one->mutable_uuid()); }   // the text is above all
+            }
         }
         for (const auto &e : base->elements()) *below.Add() = e;
         base->mutable_elements()->Swap(&below);
