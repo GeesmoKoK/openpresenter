@@ -21,7 +21,7 @@ rv::data::Presentation fromText(const QString &name, const QString &text, const 
 // A group that comes again with the same words, or without any, is there once: the song gets an arrangement with its order.
 rv::data::Presentation fromSongText(const QString &name, const QString &text, const QStringList &groups, const ColorFor &colorFor = {});
 QString decodeText(const QByteArray &data);   // UTF-8, UTF-16 with its mark, else Windows-1252
-bool fromPptx(const QByteArray &zipData, const QString &name, rv::data::Presentation &out, const QString &mediaDir = {});   // pictures are written to mediaDir (none if empty)
+bool fromPptx(const QByteArray &zipData, const QString &name, rv::data::Presentation &out, const QString &mediaDir = {}, bool backgrounds = true);   // pictures are written to mediaDir (none if empty)
 
 QString reflowText(const rv::data::Presentation &p);
 // Reuses existing cues in order (keeping their formatting), clones the last one for extra
@@ -80,7 +80,7 @@ class LibraryOps : public QObject {
 public:
     explicit LibraryOps(QObject *parent = nullptr) : QObject(parent) {}
     // import ▸ any supported file; returns the library paths created (presentations)
-    Q_INVOKABLE QStringList importFiles(const QVariantList &files, bool addToPlaylist = false);
+    Q_INVOKABLE QStringList importFiles(const QVariantList &files, bool addToPlaylist = false, bool backgrounds = true);   // backgrounds: of PowerPoint slides
     Q_INVOKABLE QString importText(const QString &name, const QString &text);
     // export
     Q_INVOKABLE bool exportPresentation(const QString &path, const QString &dest);

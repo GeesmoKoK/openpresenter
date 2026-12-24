@@ -127,16 +127,26 @@ bool setShadow(Graphics::Shadow *s, const QString &k, const QVariant &v)
 // builds and slide/presentation transitions share the catalogue of Transitions
 QVariantMap transitionMap(bool has, const Transition &t, const QString &pre)
 {
-    const QVariantMap m = has ? Transitions::toMap(t) : QVariantMap();
+    const QVariantMap m = has ? Transitions::toMap(t) : QVariantMap(), x = Transitions::textAnimation(has ? t : Transition());
     return {{pre + "enable", has}, {pre + "effect", m.value("type", "dissolve")}, {pre + "duration", has ? t.duration() : 1.0},
-            {pre + "direction", m.value("direction")}};
+            {pre + "direction", m.value("direction")}, {pre + "text", x["type"]}, {pre + "textBy", x["by"]}, {pre + "textDirection", x["direction"]}};
 }
 void setTransition(Transition *t, const QString &k, const QVariant &v)
 {
-    if (k == "duration") { t->set_duration(std::max(0.0, v.toDouble())); return; }
+    if (k == "duration") { t->set_duration(std::max(0.0, v.toDouble())); if (t->has_text_animation()) t->mutable_text_animation()->set_duration(t->duration()); return; }
+    if (k.startsWith("text")) {
+        QVariantMap x = Transitions::textAnimation(*t);
+        x[k == "text" ? "type" : k == "textBy" ? "by" : "direction"] = v;
+        if (k == "text" && !t->has_text_animation()) t->set_duration(std::max(t->duration(), 1.5));   // piece after piece needs its time
+        Transitions::setTextAnimation(t, x);
+        return;
+    }
+    const Transition::TextAnimation text = t->text_animation();   // another effect for the box keeps the one of the text
+    const bool had = t->has_text_animation();
     const QVariantMap m = Transitions::toMap(*t);
     const double d = t->duration() > 0 ? t->duration() : 1;
     Transitions::fromMap(k == "effect" ? Transitions::make(v.toString(), d) : Transitions::make(m.value("type").toString(), d, v.toString()), t);
+    if (had) *t->mutable_text_animation() = text;
 }
 void initTransition(Transition *t) { Transitions::fromMap(Transitions::make("dissolve", 1), t); }
 
@@ -1307,7 +1317,7 @@ void EditorOps::setElementProp(Slide &s, Slide::Element &se, const QString &k, c
         }
         if (!(in ? se.has_build_in() : se.has_build_out())) setElementProp(s, se, (in ? "buildIn." : "buildOut.") + QString("enable"), true);
         auto *b = in ? se.mutable_build_in() : se.mutable_build_out();
-        if (f == "effect" || f == "duration" || f == "direction") setTransition(b->mutable_transition(), f, v);
+        if (f == "effect" || f == "duration" || f == "direction" || f.startsWith("text")) setTransition(b->mutable_transition(), f, v);
         else if (f == "start") b->set_start(Slide::Element::Build::Start(v.toInt()));
         else if (f == "delay") b->set_delaytime(v.toDouble());
     }

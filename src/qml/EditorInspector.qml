@@ -257,7 +257,11 @@ Rectangle {
         id: bs
         property string pre
         checkable: true; checkKey: pre + "enable"
-        EffectRows { ed: bs.ed; pre: bs.pre }
+        EffectRows { ed: bs.ed; pre: bs.pre; visible: !bs.text }
+        readonly property string text: bs.ed.props[bs.pre + "text"] || ""
+        Combo { ed: bs.ed; label: qsTr("Text"); key: bs.pre + "text"; options: [qsTr("With the object")].concat(Transitions.textAnimations().map(t => t.name)); values: [""].concat(Transitions.textAnimations().map(t => t.type)) }
+        Combo { ed: bs.ed; label: qsTr("Animate by"); key: bs.pre + "textBy"; visible: !!bs.text; options: [qsTr("Character"), qsTr("Word"), qsTr("Line")]; values: [1, 2, 4] }
+        Combo { ed: bs.ed; label: qsTr("Direction"); key: bs.pre + "textDirection"; visible: bs.text === "slide" || bs.text === "bounce"; options: [qsTr("Up"), qsTr("Down"), qsTr("Left"), qsTr("Right")]; values: ["up", "down", "left", "right"] }
         Num { ed: bs.ed; label: qsTr("Duration"); key: bs.pre + "duration"; decimals: 2; step: 0.1; from: 0; to: 60; suffix: " s" }
         Combo { ed: bs.ed; label: qsTr("Start"); key: bs.pre + "start"; options: [qsTr("On Click"), qsTr("With Previous"), qsTr("After Previous"), qsTr("After Transition")] }
         Num { ed: bs.ed; label: qsTr("Delay"); key: bs.pre + "delay"; decimals: 2; step: 0.1; from: 0; to: 600; suffix: " s" }

@@ -99,6 +99,8 @@ bool Builds::frame(const QString &path, int cue, QHash<int, render::ElementAnim>
         const QVariantMap m = Transitions::toMap(b.transition());
         a.effect = m.value("type").toString();
         a.direction = m.value("direction").toString();
+        const QVariantMap x = Transitions::textAnimation(b.transition());
+        a.text = x["type"].toString(); a.textBy = x["by"].toInt(); a.textDirection = x["direction"].toString();
     };
     for (int k = 0; k < p.steps.size(); ++k)
         for (const auto &e : p.steps[k]) {
@@ -111,7 +113,7 @@ bool Builds::frame(const QString &path, int cue, QHash<int, render::ElementAnim>
                 while (a.reveal.size() <= e.reveal) a.reveal.push_back(1);
                 a.reveal[e.reveal] = done;
             } else if (!e.out) { a.shown = done; look(a, se.build_in()); }
-            else if (done > 0) { a.shown = 1 - done; look(a, se.build_out()); }
+            else if (done > 0) { a.shown = 1 - done; a.out = true; look(a, se.build_out()); }
         }
     return true;
 }

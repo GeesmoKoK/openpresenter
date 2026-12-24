@@ -7,7 +7,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Text fills: gradient, cut-out, media; line background; text shadow blur (one fill per text box, not per range; the inspector edits two gradient stops for text)
 - [x] Shapes: gradients with >2 stops (stop list in the inspector), feather, shadow blur, background blur/invert, custom media scaling (background blur/invert sees only the slide's own objects, not the media layers under it)
 - [x] Builds and reveal-by-line play in Show mode (preview + outputs), in/out, order, delays (3D effects such as cube and flip are approximated by scaling)
-- [ ] Text animated by character, word or line (falls back to the build's own effect)
+- [x] Text animated by character, word or line (Build In / Build Out ▸ Text): five kinds of our own; those of other files come out as the nearest by name. Not done: continued motion after the text has arrived, the winter set of 22.1
 - [x] Scrolling text and ticker motion (speed unit guessed: rate 1.0 = 500 slide units/s)
 - [x] Chords drawn above text, transposed to the user key, as names, numbers, numerals or do-re-mi; set at the cursor in the editor; chord chart on stage (slide chords or an image)
 - [ ] PDF chord charts (needs the Qt PDF module)

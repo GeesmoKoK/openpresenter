@@ -797,6 +797,95 @@ static void paintText(QPainter *p, TextBox &box, const Graphics::Element &e, con
     p->drawImage(area, img);
 }
 
+// The text of a box cut into its letters, words or lines, in reading order. cut: the pieces side by side, with the room around
+// them for shadows and outlines; ink: where the letters are, which a piece grows around.
+struct Piece { QRectF cut, ink; };
+static QVector<Piece> textPieces(const TextBox &box, int by, const QRectF &all)
+{
+    using By = Effect::EffectVariable::EffectGrouping;
+    QVector<Piece> out;
+    QVector<QPair<int, int>> lines;   // pieces of each line: from, to
+    const auto rect = [&](const QRectF &n) { return QRectF(box.at + n.topLeft() * box.scale, n.size() * box.scale); };
+    for (QTextBlock b = box.doc.begin(); b.isValid(); b = b.next()) {
+        const QPointF at = box.doc.documentLayout()->blockBoundingRect(b).topLeft();
+        const QString s = b.text();
+        for (int i = 0; i < b.layout()->lineCount(); ++i) {
+            const QTextLine l = b.layout()->lineAt(i);
+            const int from = int(out.size()), end = l.textStart() + l.textLength();
+            const auto add = [&](int a, int z) {
+                const double x1 = l.cursorToX(a), x2 = l.cursorToX(z);
+                const QRectF n = rect(QRectF(at.x() + std::min(x1, x2), at.y() + l.y(), std::abs(x2 - x1), l.height()));
+                out.push_back({n, n});
+            };
+            if (by == By::EFFECT_GROUPING_LINE || by == By::EFFECT_GROUPING_ALL) { if (!s.mid(l.textStart(), l.textLength()).trimmed().isEmpty()) out.push_back({rect(l.naturalTextRect().translated(at)), rect(l.naturalTextRect().translated(at))}); }
+            else for (int p = l.textStart(); p < end;) {
+                if (s[p].isSpace()) { ++p; continue; }
+                int z = p;
+                if (by == By::EFFECT_GROUPING_CHARACTER) z = std::clamp(b.layout()->nextCursorPosition(p), p + 1, end);
+                else while (z < end && !s[z].isSpace()) ++z;
+                add(p, z);
+                p = z;
+            }
+            if (out.size() > from) lines.push_back({from, int(out.size())});
+        }
+    }
+    for (int i = 0; i < lines.size(); ++i) {
+        const auto [from, to] = lines[i];
+        const double top = i ? (out[lines[i - 1].first].ink.bottom() + out[from].ink.top()) / 2 : all.top();
+        const double bottom = i + 1 < lines.size() ? (out[from].ink.bottom() + out[lines[i + 1].first].ink.top()) / 2 : all.bottom();
+        QVector<int> row;
+        for (int k = from; k < to; ++k) row << k;
+        std::sort(row.begin(), row.end(), [&](int a, int b) { return out[a].ink.left() < out[b].ink.left(); });   // right to left too
+        for (int k = 0; k < row.size(); ++k) {
+            const QRectF &n = out[row[k]].ink;
+            out[row[k]].cut = QRectF(QPointF(k ? (out[row[k - 1]].ink.right() + n.left()) / 2 : all.left(), top),
+                                     QPointF(k + 1 < row.size() ? (n.right() + out[row[k + 1]].ink.left()) / 2 : all.right(), bottom));
+        }
+    }
+    return out;
+}
+
+static void paintText(QPainter *p, TextBox &box, const Graphics::Element &e, const Context &ctx);
+// The text on its way in or out, piece after piece. It is painted once and moved as a picture.
+// ponytail: a letter that reaches over its neighbour (a slanted f) is cut there until it has arrived.
+static void paintPieces(QPainter *p, TextBox &box, const Graphics::Element &e, const Context &ctx, const ElementAnim &a)
+{
+    const QRectF all = QRectF(box.at, box.size()).united(box.area).adjusted(-60, -60, 60, 60);
+    const auto pieces = textPieces(box, a.textBy, all);
+    const QImage whole = layer(p, all, [&](QPainter *q) { paintText(q, box, e, ctx); });
+    if (whole.isNull()) return;
+    QImage out(whole.size(), whole.format());
+    out.fill(Qt::transparent);
+    const double k = whole.width() / all.width();
+    const int n = int(pieces.size());
+    const double each = n < 2 ? 1 : a.text == "type" ? 0 : std::max(0.3, 1.0 / n);   // the part of the time one piece takes
+    const QString d = a.textDirection;
+    const int dx = d == "left" ? 1 : d == "right" ? -1 : 0, dy = dx ? 0 : d == "down" ? -1 : 1;   // it moves that way, so it starts on the other side
+    {
+        QPainter q(&out);
+        q.setRenderHint(QPainter::SmoothPixmapTransform);
+        for (int i = 0; i < n; ++i) {
+            const int at = a.out ? n - 1 - i : i;   // the first ones leave first
+            const double start = each > 0 ? (n < 2 ? 0 : (1 - each) * at / (n - 1)) : double(at + 1) / (n + 1);
+            const double t = each > 0 ? std::clamp((a.shown - start) / each, 0.0, 1.0) : a.shown >= start ? 1 : 0;
+            if (t <= 0) continue;
+            const Piece &c = pieces[i];
+            const auto px = [&](const QPointF &x) { return ((x - all.topLeft()) * k).toPoint(); };
+            const QRect from(px(c.cut.topLeft()), px(c.cut.bottomRight()) - QPoint(1, 1));
+            if (t >= 1) { q.setOpacity(1); q.resetTransform(); q.drawImage(from.topLeft(), whole, from); continue; }
+            const double soft = QEasingCurve(QEasingCurve::OutCubic).valueForProgress(t);
+            const QPointF mid = (c.ink.center() - all.topLeft()) * k;
+            q.setOpacity(std::min(1.0, a.text == "bounce" ? t * 3 : soft));
+            q.resetTransform();
+            if (a.text == "slide") q.translate(QPointF(dx, dy) * c.ink.height() * 0.6 * k * (1 - soft));
+            else if (a.text == "bounce") q.translate(QPointF(dx, dy) * c.ink.height() * 0.8 * k * (1 - QEasingCurve(QEasingCurve::OutBack).valueForProgress(t)));
+            else if (a.text == "grow") { q.translate(mid); q.scale(0.4 + 0.6 * soft, 0.4 + 0.6 * soft); q.translate(-mid); }
+            q.drawImage(from.topLeft(), whole, from);
+        }
+    }
+    p->drawImage(all, out);
+}
+
 // A build in progress: same looks as the slide transitions of TransitionHost.qml, applied to one object.
 static void applyBuild(QPainter *p, const ElementAnim &a, const QRectF &r, const QSizeF &slide)
 {
@@ -831,7 +920,8 @@ QVector<QVector<BuildEvent>> buildSteps(const Slide &slide)
     for (int i = 0; i < slide.elements_size(); ++i) {
         const auto &se = slide.elements(i);
         auto add = [&](const UUID &id, Item it) { if (!pro::uuid(id).isEmpty()) byId.insert(pro::uuid(id), items.size()); items.push_back(it); };
-        const double in = se.build_in().transition().duration();
+        const auto lasts = [](const Slide::Element::Build &b) { const auto &t = b.transition(); return t.has_text_animation() && t.text_animation().duration() > 0 ? t.text_animation().duration() : t.duration(); };
+        const double in = lasts(se.build_in());
         if (se.has_build_in()) add(se.build_in().uuid(), {i, false, -1, int(se.build_in().start()), se.build_in().delaytime(), in});
         if (se.reveal_type() != Slide::Element::TEXT_REVEAL_TYPE_NONE) {
             QTextDocument doc;
@@ -846,7 +936,7 @@ QVector<QVector<BuildEvent>> buildSteps(const Slide &slide)
                 add(cb ? cb->uuid() : UUID(), {i, false, u, cb ? int(cb->start()) : 0, cb ? cb->delaytime() : 0, se.has_build_in() ? in : 0.3});
             }
         }
-        if (se.has_build_out()) add(se.build_out().uuid(), {i, true, -1, int(se.build_out().start()), se.build_out().delaytime(), se.build_out().transition().duration()});
+        if (se.has_build_out()) add(se.build_out().uuid(), {i, true, -1, int(se.build_out().start()), se.build_out().delaytime(), lasts(se.build_out())});
     }
     // the stored order wins; whatever it does not mention keeps its default place after its element's previous item
     const auto &stored = slide.element_build_order_v2_size() ? slide.element_build_order_v2() : slide.element_build_order();
@@ -886,7 +976,8 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx, c
     if (e.hidden() || (anim && anim->shown <= 0)) return;
     QRectF r = rectOf(e.bounds());
     p->save();
-    if (anim && anim->shown < 1) applyBuild(p, *anim, r, slide);
+    const bool pieces = anim && anim->shown < 1 && !anim->text.isEmpty() && !ctx.scroll;
+    if (anim && anim->shown < 1 && !pieces) applyBuild(p, *anim, r, slide);
     // ponytail: opacity 0 is proto3's "absent"; treated as opaque because other tools omit the field
     p->setOpacity(p->opacity() * (e.opacity() > 0 ? e.opacity() : 1.0));
     p->translate(r.center());
@@ -900,6 +991,8 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx, c
     const bool cutOut = text && e.text().attributes().has_cut_out_fill() && !ctx.textOnly && !ctx.textOverride.isValid();
     if (e.has_text_line_mask() && e.text_line_mask().enabled()) shape = text ? lineMask(box, e.text_line_mask(), local) : QPainterPath();
 
+    const double opacity = p->opacity();
+    if (pieces) p->setOpacity(opacity * std::min(1.0, anim->shown * 3));   // the box is there soon, its text goes on
     if (!ctx.textOnly && (e.fill().enable() || e.stroke().enable())) {
         auto stroke = [&](QPainter *q, QColor c) {
             const auto &s = e.stroke();
@@ -956,7 +1049,9 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx, c
             if (!img.isNull()) p->drawImage(all, img);
         }
     }
-    if (text && !cutOut) paintText(p, box, e, ctx);
+    p->setOpacity(opacity);
+    if (text && !cutOut && pieces) paintPieces(p, box, e, ctx, *anim);
+    else if (text && !cutOut) paintText(p, box, e, ctx);
     p->restore();
 }
 

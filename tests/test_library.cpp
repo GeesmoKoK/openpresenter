@@ -389,11 +389,15 @@ private slots:
             "<p:bodyStyle><a:lvl1pPr marL=\"228600\" indent=\"-228600\"><a:buChar char=\"\u2022\"/><a:defRPr sz=\"4000\"/></a:lvl1pPr><a:lvl2pPr marL=\"685800\" indent=\"-228600\"><a:buChar char=\"\u2013\"/><a:defRPr sz=\"2000\"/></a:lvl2pPr></p:bodyStyle></p:txStyles></p:sldMaster>";
         const QString theme = "<a:theme " + ns + "><a:themeElements><a:clrScheme><a:dk2><a:srgbClr val=\"1F3A7A\"/></a:dk2></a:clrScheme></a:themeElements></a:theme>";
         rv::data::Presentation p;
-        QVERIFY(imp::fromPptx(zip::write({{"ppt/slides/slide1.xml", slide.toUtf8()}, {"ppt/slides/_rels/slide1.xml.rels", rels({{"slideLayout", "../slideLayouts/slideLayout1.xml"}})},
+        const QByteArray deck = zip::write({{"ppt/slides/slide1.xml", slide.toUtf8()}, {"ppt/slides/_rels/slide1.xml.rels", rels({{"slideLayout", "../slideLayouts/slideLayout1.xml"}})},
             {"ppt/slideLayouts/slideLayout1.xml", layout.toUtf8()}, {"ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels({{"slideMaster", "../slideMasters/slideMaster1.xml"}})},
-            {"ppt/slideMasters/slideMaster1.xml", master.toUtf8()}, {"ppt/slideMasters/_rels/slideMaster1.xml.rels", rels({{"theme", "../theme/theme1.xml"}})}, {"ppt/theme/theme1.xml", theme.toUtf8()}}, true), "Deck", p));
+            {"ppt/slideMasters/slideMaster1.xml", master.toUtf8()}, {"ppt/slideMasters/_rels/slideMaster1.xml.rels", rels({{"theme", "../theme/theme1.xml"}})}, {"ppt/theme/theme1.xml", theme.toUtf8()}}, true);
+        QVERIFY(imp::fromPptx(deck, "Deck", p));
         const auto &s = pro::slideOf(p.cues(0))->base_slide();
         QCOMPARE(pro::color(s.background_color()), QColor("#1F3A7A"));
+        rv::data::Presentation bare;
+        QVERIFY(imp::fromPptx(deck, "Deck", bare, {}, false));
+        QVERIFY(!pro::slideOf(bare.cues(0))->base_slide().draws_background_color());
         QCOMPARE(s.elements_size(), 2);
         QTextDocument title, body;
         for (auto [i, d] : {std::pair{0, &title}, {1, &body}}) { rtf::setSlideMetrics(d); rtf::toDocument(QByteArray::fromStdString(s.elements(i).element().text().rtf_data()), d); }

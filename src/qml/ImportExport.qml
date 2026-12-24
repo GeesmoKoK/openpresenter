@@ -11,6 +11,11 @@ Item {
     property bool reportImports: false   // set on the one instance that shows import errors
     signal imported(var paths)
 
+    function bring(files, toPlaylist) {   // slides of PowerPoint: with their backgrounds or on one's own
+        if (!files.some(f => /\.pptx$/i.test(f))) { finish(LibraryOps.importFiles(files, toPlaylist)); return }
+        pptx.files = files; pptx.toPlaylist = toPlaylist
+        pptx.open()
+    }
     function importFiles(toPlaylist) { addToPlaylist = !!toPlaylist; importDialog.open() }
     function importPowerPoint(toPlaylist) { addToPlaylist = !!toPlaylist; pptDialog.open() }
     function addMedia() { mediaDialog.open() }     // to the current playlist
@@ -75,6 +80,20 @@ Item {
         }
     }
 
+    Dialog {
+        id: pptx
+        objectName: "pptxBackgrounds"
+        property var files: []; property bool toPlaylist: false
+        function go(with_) { close(); root.finish(LibraryOps.importFiles(files, toPlaylist, with_)) }
+        title: qsTr("Import PowerPoint")
+        parent: Overlay.overlay; anchors.centerIn: parent; modal: true; focus: true
+        Text { text: qsTr("Bring the slide backgrounds along?"); color: Theme.text }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Cancel"); onClicked: pptx.close() }
+            Button { objectName: "pptxWithout"; text: qsTr("Without Backgrounds"); onClicked: pptx.go(false) }
+            Button { objectName: "pptxWith"; text: qsTr("With Backgrounds"); highlighted: true; focus: true; onClicked: pptx.go(true); Keys.onReturnPressed: pptx.go(true); Keys.onEnterPressed: pptx.go(true) }
+        }
+    }
     FileDialog {
         id: importDialog
         title: qsTr("Import")
@@ -82,14 +101,14 @@ Item {
         nameFilters: [qsTr("All supported files (*.pro *.pro6 *.probundle *.proPlaylist *.proplaylist *.pro6pl *.pro6plx *.pptx *.txt)"),
                       qsTr("Presentations (*.pro *.pro6)"), qsTr("Bundles (*.probundle)"), qsTr("Playlists (*.proPlaylist *.proplaylist *.pro6pl *.pro6plx)"),
                       qsTr("PowerPoint (*.pptx)"), qsTr("Text / lyrics (*.txt)"), qsTr("All files (*)")]
-        onAccepted: root.finish(LibraryOps.importFiles(selectedFiles.map(String), root.addToPlaylist))
+        onAccepted: root.bring(selectedFiles.map(String), root.addToPlaylist)
     }
     FileDialog {
         id: pptDialog
         title: qsTr("Import PowerPoint")
         fileMode: FileDialog.OpenFiles
         nameFilters: [qsTr("PowerPoint (*.pptx)")]
-        onAccepted: root.finish(LibraryOps.importFiles(selectedFiles.map(String), root.addToPlaylist))
+        onAccepted: root.bring(selectedFiles.map(String), root.addToPlaylist)
     }
     FileDialog {
         id: proDialog

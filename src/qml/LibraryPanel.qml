@@ -419,7 +419,7 @@ Rectangle {
                         keys: ["doc", "item", "text/uri-list", "application/x-openpresenter-media"]
                         onDropped: (d) => {
                             if (root.dropMedia(d, -1)) return
-                            if (d.hasUrls) { LibraryOps.importFiles(d.urls.map(String), root.playlistMode); return }
+                            if (d.hasUrls) { porter.bring(d.urls.map(String), root.playlistMode); return }
                             if (!root.playlistMode) return
                             if (d.source.kind === "item") App.movePlaylistItem(d.source.payload, App.playlistItems.length - 1)
                             else App.addToPlaylist(d.source.payload)

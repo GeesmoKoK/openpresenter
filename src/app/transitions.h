@@ -39,6 +39,10 @@ public:
 
     static QVariantMap toMap(const rv::data::Transition &t);
     static void fromMap(const QVariantMap &m, rv::data::Transition *t);
+    // the text of an object that builds, letter by letter...: {type "" = none, by (Effect.EffectGrouping), direction}
+    static QVariantMap textAnimation(const rv::data::Transition &t);
+    static void setTextAnimation(rv::data::Transition *t, const QVariantMap &m);
+    Q_INVOKABLE static QVariantList textAnimations();   // [{type, name}]
     static QVariantMap make(const QString &type, double duration, const QString &direction = {});
     static QVariantMap normalized(const QVariantMap &t);   // known type, sane duration, colour for "fade"
     // the ones that do not follow a global transition

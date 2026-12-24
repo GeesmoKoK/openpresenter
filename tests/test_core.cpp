@@ -391,6 +391,44 @@ private slots:
         QVERIFY(lit({{0, half}}) > 0 && lit({{0, half}}) < lit({}) / 2);
     }
 
+    // a text that comes letter by letter, word by word or line by line
+    void textComesInPieces()
+    {
+        rv::data::Presentation p = pro::newPresentation("Pieces");
+        p.clear_cues(); p.clear_cue_groups();
+        pro::addTextSlide(p, "Holy holy holy\nLord God");
+        const rv::data::Slide s = pro::slideOf(p.cues(0))->base_slide();
+        const QSize size(960, 540);
+        auto at = [&](const char *text, int by, double shown, const char *dir = "up", bool out = false) {
+            render::ElementAnim a;
+            a.text = text; a.textBy = by; a.shown = shown; a.textDirection = dir; a.out = out;
+            const QHash<int, render::ElementAnim> anim{{0, a}};
+            render::Context ctx; ctx.anim = &anim;
+            return render::slideImage(s, size, ctx);
+        };
+        auto lit = [](const QImage &i, const QRect &r) { int n = 0; for (int y = r.top(); y <= r.bottom(); ++y) for (int x = r.left(); x <= r.right(); ++x) n += qGray(i.pixel(x, y)) > 60; return n; };
+        const QImage whole = render::slideImage(s, size);
+        const QRect all = whole.rect(), left(0, 0, 480, 270), right(480, 0, 480, 270), second(0, 270, 960, 270);
+        QVERIFY(lit(whole, left) > 500 && lit(whole, right) > 500 && lit(whole, second) > 500);
+        if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty())
+            for (const char *t : {"fade", "slide", "grow", "bounce", "type"}) at(t, 1, 0.5).save(dir + "/text-" + t + ".png");
+        for (int by : {1, 2, 4}) {
+            // every piece in its place: the text as it is without an animation, without seams
+            const QImage end = at("type", by, 0.99);
+            int off = 0;
+            for (int y = 0; y < 540; ++y) for (int x = 0; x < 960; ++x) off += std::abs(qGray(end.pixel(x, y)) - qGray(whole.pixel(x, y))) > 60;
+            QVERIFY2(off < 200, qPrintable(QString("by %1: %2").arg(by).arg(off)));
+            QCOMPARE(lit(at("fade", by, 0.001), all), 0);
+        }
+        for (const char *t : {"fade", "slide", "grow", "bounce", "type"}) {   // reading order: the start first, the second line last
+            const QImage half = at(t, 2, 0.5);
+            QVERIFY2(lit(half, left) > 500 && lit(half, second) < lit(whole, second) / 2, t);
+        }
+        const QImage leaves = at("type", 4, 0.5, "up", true);     // on its way out the first line goes first
+        QVERIFY(lit(leaves, left) + lit(leaves, right) == 0 && lit(leaves, second) > 500);
+        QVERIFY(at("slide", 4, 0.1, "left") != at("slide", 4, 0.1, "right"));
+    }
+
     // where the slide on air is after an edit of the play order: * is its row, | the gap that it left
     void followsAPlaceInTheOrder()
     {

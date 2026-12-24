@@ -135,6 +135,19 @@ private slots:
         QCOMPARE(ops->props().value("buildIn.effect").toString(), QString("push"));
         QCOMPARE(ops->props().value("buildIn.direction").toString(), QString("right"));
         QCOMPARE(ops->props().value("buildIn.duration").toDouble(), 2.5);
+        // the text by itself, beside the effect of its box
+        QCOMPARE(ops->props().value("buildIn.text").toString(), QString());
+        ops->setProp("buildIn.text", "slide");
+        ops->setProp("buildIn.textBy", 1);
+        ops->setProp("buildIn.textDirection", "left");
+        ops->setProp("buildIn.effect", "wipe");
+        ops->setProp("buildIn.duration", 3);
+        QCOMPARE(ops->props().value("buildIn.text").toString(), QString("slide"));
+        QCOMPARE(ops->props().value("buildIn.textBy").toInt(), 1);
+        QCOMPARE(ops->props().value("buildIn.textDirection").toString(), QString("left"));
+        QCOMPARE(ops->props().value("buildIn.effect").toString(), QString("wipe"));
+        ops->setProp("buildIn.text", "");
+        QCOMPARE(ops->props().value("buildIn.text").toString(), QString());
         ops->setProp("buildIn.enable", false);
         QCOMPARE(slide().element_build_order_size(), before);
     }

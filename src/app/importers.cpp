@@ -896,7 +896,7 @@ static QString styleOf(const QString &holder)   // which of the master's styles 
     return holder == u"dt" || holder == u"ftr" || holder == u"sldNum" || holder == u"hdr" ? QStringLiteral("other") : QStringLiteral("body");
 }
 
-bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, const QString &mediaDir)
+bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, const QString &mediaDir, bool backgrounds)
 {
     bool ok = false;
     const auto entries = zip::read(data, &ok);
@@ -991,7 +991,7 @@ bool fromPptx(const QByteArray &data, const QString &name, Presentation &p, cons
         google::protobuf::RepeatedPtrField<rv::data::Slide::Element> below;
         bool background = false;
         QColor backgroundColor;
-        for (const QString &c : std::as_const(chain)) {
+        for (const QString &c : backgrounds ? chain : QStringList()) {
             const Sheet b = sheet(c);
             const QString file = b.backgroundImage.isEmpty() ? QString() : image(relations(parts, c).value(b.backgroundImage));
             if (!file.isEmpty()) *below.Add()->mutable_element() = pictureElement(file, QRectF(0, 0, 1920, 1080), rv::data::Media::SCALE_BEHAVIOR_FILL);
@@ -1698,7 +1698,7 @@ QString LibraryOps::importText(const QString &name, const QString &text)
     return path;
 }
 
-QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylist)
+QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylist, bool backgrounds)
 {
     QStringList made, failed;
     const QString mediaRoot = QDir(app()->proRoot()).filePath("Media/Imported");
@@ -1732,7 +1732,7 @@ QStringList LibraryOps::importFiles(const QVariantList &files, bool addToPlaylis
             const auto odd = std::count_if(text.begin(), text.end(), [](QChar c) { return c.unicode() < 32 && !c.isSpace(); });
             if (!text.trimmed().isEmpty() && !text.contains(QChar(0)) && odd * 20 <= text.size()) p = imp::fromSongText(base, text, groups, prefColor);
             if (p.cues_size()) path = finishImport(p, base); }
-        else if (ext == "pptx") { if (imp::fromPptx(data, base, p, QDir(mediaRoot).filePath(base))) path = finishImport(p, base); }
+        else if (ext == "pptx") { if (imp::fromPptx(data, base, p, QDir(mediaRoot).filePath(base), backgrounds)) path = finishImport(p, base); }
         else if (ext == "probundle") {
             QString name;
             if (imp::importBundle(data, QDir(mediaRoot).filePath(base), p, &name)) path = finishImport(p, name.isEmpty() ? base : name);

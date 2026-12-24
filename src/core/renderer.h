@@ -18,6 +18,9 @@ namespace render {
 struct ElementAnim {
     double shown = 1;                               // 0 hidden .. 1 fully in
     QString effect, direction;
+    QString text, textDirection;                    // the text comes letter by letter...: "fade", "slide", "grow", "bounce", "type"; "" = with its box
+    int textBy = 0;                                 // Effect.EffectGrouping
+    bool out = false;                               // it is leaving
     int revealType = 0;                             // Slide.Element.TextRevealType
     QVector<double> reveal;                         // 0..1 per bullet / blank; empty = everything visible
 };

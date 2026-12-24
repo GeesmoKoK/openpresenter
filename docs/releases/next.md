@@ -26,3 +26,5 @@ Changes after 0.2.5, for the notes of the next version.
 - New: motion backgrounds the program draws itself while they are on screen, so there is no loop to notice (Media Bin ▸ + ▸ New Motion Background…). 19 kinds (fluid, haze, dunes, cloth, water, ripples, window light…), 12 palettes or your own colours, speed, size, amount and a control to darken them for the words. They work like any other media; right click ▸ Edit Background… changes one everywhere it is used. Programs that do not know them show a still picture.
 - PowerPoint import: titles and texts take the size, colour, alignment and place that the deck's layout and master give them, bullets, numbering and levels are kept, and backgrounds in the theme's colours are no longer black.
 - Quick Search: Return right after typing opens what the words say now, not the result of the words before.
+- New: text animations as in ProPresenter 22. In the editor, Build ▸ Build In or Build Out ▸ Text: the words fade, slide, grow, bounce or are typed, by character, word or line.
+- New: importing a PowerPoint file asks whether to bring its backgrounds along, as in ProPresenter 22.2.

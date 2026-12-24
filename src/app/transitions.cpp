@@ -121,6 +121,66 @@ QVariantMap Transitions::toMap(const Transition &tr)
     return m;
 }
 
+namespace {
+const struct { const char *id, *name; } kTexts[] = {{"fade", QT_TRANSLATE_NOOP("Transitions", "Fade")}, {"slide", QT_TRANSLATE_NOOP("Transitions", "Slide")}, {"grow", QT_TRANSLATE_NOOP("Transitions", "Grow")},
+                                                    {"bounce", QT_TRANSLATE_NOOP("Transitions", "Bounce")}, {"type", QT_TRANSLATE_NOOP("Transitions", "Typewriter")}};
+}
+
+QVariantList Transitions::textAnimations()
+{
+    QVariantList l;
+    for (const auto &t : kTexts) l << QVariantMap{{"type", t.id}, {"name", tr(t.name)}};
+    return l;
+}
+
+QVariantMap Transitions::textAnimation(const Transition &tr)
+{
+    using By = Effect::EffectVariable::EffectGrouping;
+    if (!tr.has_text_animation() || !tr.text_animation().has_effect()) return {{"type", ""}, {"by", int(By::EFFECT_GROUPING_WORD)}, {"direction", "up"}};
+    const auto &e = tr.text_animation().effect();
+    const QString n = QString::fromStdString(e.name()).toLower();
+    // by name: effects of other programs come out as the nearest of ours
+    QString type = "fade", dir = "up";
+    for (const auto &[word, to] : {std::pair{"type", "type"}, {"bounc", "bounce"}, {"spring", "bounce"}, {"grow", "grow"}, {"zoom", "grow"}, {"scale", "grow"}, {"pop", "grow"},
+                                   {"slide", "slide"}, {"move", "slide"}, {"rise", "slide"}, {"fall", "slide"}, {"drop", "slide"}, {"fly", "slide"}})
+        if (n.contains(word)) { type = to; break; }
+    int by = By::EFFECT_GROUPING_WORD;
+    for (const auto &v : e.variables()) {
+        if (v.has_grouping() && v.grouping().grouping() != By::EFFECT_GROUPING_INVALID) by = int(v.grouping().grouping());
+        if (v.has_direction()) for (const auto &d : kDirs) if (d.dir == v.direction().direction()) dir = d.name;
+    }
+    return {{"type", type}, {"by", by}, {"direction", dir}};
+}
+
+void Transitions::setTextAnimation(Transition *t, const QVariantMap &m)
+{
+    using By = Effect::EffectVariable::EffectGrouping;
+    const QString type = m.value("type").toString();
+    if (type.isEmpty()) { t->clear_text_animation(); return; }
+    auto *a = t->mutable_text_animation();
+    a->set_duration(t->duration());
+    auto *e = a->mutable_effect();
+    e->Clear();
+    pro::newUuid(e->mutable_uuid());
+    e->set_enabled(true);
+    for (const auto &x : kTexts) if (type == x.id) e->set_name(x.name);
+    e->set_render_id(QUuid::createUuidV5(QUuid("6ba7b811-9dad-11d1-80b4-00c04fd430c8"), "openpresenter.text." + type).toString(QUuid::WithoutBraces).toUpper().toStdString());
+    e->set_category("Text");
+    auto *g = e->add_variables();
+    g->set_name("Grouping");
+    g->mutable_grouping()->set_grouping(By::EffectGrouping(m.value("by").toInt()));
+    g->mutable_grouping()->set_default_grouping(By::EFFECT_GROUPING_WORD);
+    g->mutable_grouping()->set_available_groupings(7);
+    if (type != "slide" && type != "bounce") return;
+    auto *v = e->add_variables();
+    v->set_name("Direction");
+    Dir::EffectDirection d = Dir::EFFECT_DIRECTION_TOP;
+    for (const auto &x : kDirs) if (m.value("direction").toString() == x.name) d = x.dir;
+    v->mutable_direction()->set_direction(d);
+    v->mutable_direction()->set_default_direction(Dir::EFFECT_DIRECTION_TOP);
+    v->mutable_direction()->set_available_directions(170);
+}
+
 void Transitions::fromMap(const QVariantMap &m, Transition *tr)
 {
     const TypeInfo *t = typeById(m.value("type").toString());
