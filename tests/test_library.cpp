@@ -19,6 +19,7 @@
 #include "docstore.h"
 #include "editorops.h"
 #include "reflow.h"
+#include "renderer.h"
 #include "rtf.h"
 #include "search.h"
 #include "zip.h"
@@ -700,6 +701,85 @@ private slots:
         QVERIFY(!pro::slideOf(p.cues(2))->has_transition());           // follows the global one
         QCOMPARE(transition(3)["type"].toString(), QString("cut"));
         QCOMPARE(transition(4)["type"].toString() + transition(4)["direction"].toString(), QString("wipeleft"));
+    }
+
+    void pptxLinesFreeformsAndPresets()
+    {
+        using GE = rv::data::Graphics::Element;
+        const QByteArray ns = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\"";
+        // in pixels of our slide
+        auto shape = [](const QByteArray &tag, const QByteArray &geometry, QRect r, const QByteArray &paint, const QByteArray &xfrm = {}, const QByteArray &after = {}) {
+            auto n = [](int v) { return QByteArray::number(v * 6350); };
+            return "<p:" + tag + "><p:spPr><a:xfrm" + xfrm + "><a:off x=\"" + n(r.x()) + "\" y=\"" + n(r.y()) + "\"/><a:ext cx=\"" + n(r.width()) + "\" cy=\"" + n(r.height()) + "\"/></a:xfrm>"
+                   + geometry + paint + "</p:spPr>" + after + "</p:" + tag + ">";
+        };
+        auto preset = [](const QByteArray &g, const QByteArray &values = {}) { return "<a:prstGeom prst=\"" + g + "\"><a:avLst>" + values + "</a:avLst></a:prstGeom>"; };
+        auto custom = [](const QByteArray &paths) { return "<a:custGeom><a:avLst/><a:gdLst><a:gd name=\"x\" fmla=\"val 5\"/></a:gdLst><a:pathLst>" + paths + "</a:pathLst></a:custGeom>"; };
+        auto pt = [](const char *x, const char *y) { return QByteArray("<a:pt x=\"") + x + "\" y=\"" + y + "\"/>"; };
+        auto step = [](const QByteArray &n, const QByteArray &pts) { return "<a:" + n + ">" + pts + "</a:" + n + ">"; };
+        const QByteArray red = "<a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill>", line = "<a:ln w=\"50800\"><a:solidFill><a:schemeClr val=\"accent1\"/></a:solidFill></a:ln>";
+        const QByteArray ring = "<a:path w=\"100\" h=\"200\">" + step("moveTo", pt("0", "0")) + step("lnTo", pt("100", "0")) + step("lnTo", pt("100", "200")) + step("lnTo", pt("0", "200")) + "<a:close/>"
+            + step("moveTo", pt("25", "50")) + step("lnTo", pt("75", "50")) + step("lnTo", pt("75", "150")) + step("lnTo", pt("25", "150")) + "<a:close/></a:path>";
+        const QByteArray wave = "<a:path w=\"100\" h=\"100\">" + step("moveTo", pt("0", "50")) + step("cubicBezTo", pt("20", "0") + pt("30", "0") + pt("50", "50")) + step("quadBezTo", pt("75", "110") + pt("100", "50")) + "</a:path>";
+        const QByteArray bad = "<a:path w=\"0\" h=\"nan\">" + step("moveTo", pt("nan", "inf")) + step("lnTo", pt("1e300", "-1e300")) + "<a:close/></a:path><a:path w=\"10\" h=\"10\">" + step("moveTo", pt("x", "0")) + step("lnTo", pt("5", "5")) + "</a:path>";
+        const QList<QByteArray> shapes{
+            shape("cxnSp", preset("straightConnector1"), {100, 100, 200, 100}, line, " flipV=\"1\""),
+            shape("cxnSp", preset("line"), {400, 150, 300, 0}, {}, {}, "<p:style><a:lnRef idx=\"1\"><a:schemeClr val=\"accent1\"/></a:lnRef><a:fillRef idx=\"0\"><a:schemeClr val=\"accent1\"/></a:fillRef></p:style>"),
+            shape("cxnSp", preset("bentConnector3"), {800, 100, 200, 100}, line),
+            shape("sp", custom(ring), {1100, 50, 200, 200}, red),
+            shape("sp", custom(wave), {1400, 50, 200, 200}, line),
+            shape("sp", custom(ring), {1650, 50, 200, 200}, red + line),
+            shape("sp", preset("rightArrow"), {100, 350, 400, 200}, red),
+            shape("sp", preset("upArrow"), {600, 350, 100, 200}, red),
+            shape("sp", preset("hexagon"), {800, 350, 200, 200}, red),
+            shape("sp", preset("chevron", "<a:gd name=\"adj\" fmla=\"val 25000\"/>"), {1100, 350, 200, 200}, red),
+            shape("sp", preset("parallelogram"), {1400, 350, 400, 200}, red),
+            shape("sp", preset("trapezoid"), {100, 700, 200, 200}, red),
+            shape("sp", preset("pentagon"), {400, 700, 200, 200}, red),
+            shape("sp", preset("homePlate"), {700, 700, 300, 200}, red),
+            shape("sp", preset("leftArrow", "<a:gd name=\"adj1\" fmla=\"val nan\"/><a:gd name=\"adj2\" fmla=\"val 9e99\"/>"), {1100, 700, 200, 200}, red),
+            shape("sp", preset("downArrow"), {1400, 700, 100, 200}, red),
+            shape("sp", custom(bad), {1650, 700, 200, 200}, red)};
+        const QByteArray theme = "<a:theme " + ns + "><a:themeElements><a:clrScheme><a:accent1><a:srgbClr val=\"4472C4\"/></a:accent1></a:clrScheme></a:themeElements></a:theme>";
+        auto rel = [](const QByteArray &type, const QByteArray &to) { return "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"r1\" Type=\"http://x/" + type + "\" Target=\"" + to + "\"/></Relationships>"; };
+        rv::data::Presentation p;
+        QVERIFY(imp::fromPptx(zip::write({{"ppt/slides/slide1.xml", "<p:sld " + ns + "><p:cSld><p:spTree>" + shapes.join() + "</p:spTree></p:cSld></p:sld>"},
+            {"ppt/slides/_rels/slide1.xml.rels", rel("slideLayout", "../slideLayouts/slideLayout1.xml")}, {"ppt/slideLayouts/slideLayout1.xml", "<p:sldLayout " + ns + "/>"},
+            {"ppt/slideLayouts/_rels/slideLayout1.xml.rels", rel("slideMaster", "../slideMasters/slideMaster1.xml")}, {"ppt/slideMasters/slideMaster1.xml", "<p:sldMaster " + ns + "/>"},
+            {"ppt/slideMasters/_rels/slideMaster1.xml.rels", rel("theme", "../theme/theme1.xml")}, {"ppt/theme/theme1.xml", theme}}, true), "Deck", p));
+        const auto &slide = pro::slideOf(p.cues(0))->base_slide();
+        const QImage img = render::slideImage(slide, {1920, 1080});
+        if (const QString to = qEnvironmentVariable("SAVE_SLIDE"); !to.isEmpty()) img.save(to);
+
+        QVERIFY(slide.elements_size() >= 18);
+        const auto &first = slide.elements(0).element(), &level = slide.elements(1).element();
+        QVERIFY(!first.fill().enable() && first.stroke().enable() && !first.has_text());
+        QCOMPARE(first.stroke().width(), 8.0);
+        QCOMPARE(pro::color(first.stroke().color()), QColor("#4472C4"));
+        QCOMPARE(first.flipmode(), GE::FLIP_MODE_VERTICAL);
+        QCOMPARE(level.stroke().width(), 2.0);
+        for (const auto &e : slide.elements())
+            for (const auto &pt : e.element().path().points()) QVERIFY(std::abs(pt.point().x()) <= 100 && std::abs(pt.point().y()) <= 100);
+        const QColor blue("#4472C4"), none(Qt::black), full(Qt::red);
+        const std::pair<QPoint, QColor> seen[] = {
+            {{200, 150}, blue}, {{110, 195}, blue}, {{110, 105}, none}, {{550, 150}, blue}, {{550, 154}, none},
+            {{900, 150}, blue}, {{850, 100}, blue}, {{850, 150}, none},
+            {{1120, 150}, full}, {{1200, 150}, none},                          // a ring keeps its hole
+            {{1450, 75}, blue}, {{1500, 150}, blue}, {{1450, 150}, none},      // a wave, not filled
+            {{1665, 150}, full}, {{1750, 150}, none}, {{1700, 150}, blue}, {{1675, 75}, full},   // no line between the pieces
+            {{150, 450}, full}, {{150, 380}, none}, {{390, 450}, full}, {{490, 450}, full}, {{410, 370}, full},
+            {{650, 360}, full}, {{605, 360}, none}, {{650, 540}, full}, {{610, 540}, none},
+            {{805, 355}, none}, {{900, 355}, full}, {{805, 450}, full},
+            {{1120, 450}, none}, {{1160, 450}, full}, {{1295, 450}, full},
+            {{1405, 355}, none}, {{1405, 545}, full}, {{1795, 355}, full}, {{1795, 545}, none},
+            {{105, 705}, none}, {{200, 705}, full}, {{105, 895}, full},
+            {{500, 710}, full}, {{405, 705}, none}, {{430, 895}, none}, {{500, 895}, full},
+            {{705, 705}, full}, {{995, 705}, none}, {{990, 800}, full},
+            {{1450, 890}, full}, {{1405, 890}, none}};
+        for (const auto &[at, colour] : seen) {
+            const QColor c = img.pixelColor(at);
+            QVERIFY2(std::abs(c.red() - colour.red()) + std::abs(c.green() - colour.green()) + std::abs(c.blue() - colour.blue()) < 40, qPrintable(QString("%1,%2 is %3").arg(at.x()).arg(at.y()).arg(c.name())));
+        }
     }
 
     // as python-propresenter writes them (see docs/GAPS.md); no real one was at hand
