@@ -2874,6 +2874,66 @@ private slots:
     }
 
     // Check Playlist finds what would go wrong, and shows it without putting anything on air
+    // drawn while it is shown, kept as a picture with its recipe: bin, edit, on air, damaged files
+    void motionBackgrounds()
+    {
+        MediaPlaylists::instance()->createPlaylist("Drawn");
+        js("mediaBin.findBackgrounds().openNew()");
+        QTRY_VERIFY(titled("New Motion Background"));
+        QQuickWindow *w = titled("New Motion Background");
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        clickOn(w, item("type_orb", w->contentItem()));
+        js("mediaBin.findBackgrounds().set('speed', 99)");   // outside its limits
+        shot(w, "backgrounds");
+        clickOn(w, item("backgroundSave", w->contentItem()));
+        QTRY_COMPARE(MediaPlaylists::instance()->items().size(), 1);
+        const QVariantMap cue = MediaPlaylists::instance()->items()[0].toMap();
+        const QString f = cue["file"].toString();
+        QCOMPARE(QFileInfo(f).fileName(), QString("Orb.png"));
+        QCOMPARE(QImage(f).size(), QSize(1920, 1080));   // what other programs show
+        QCOMPARE(js("Backgrounds.read('" + f + "').type").toString(), QString("orb"));
+        QCOMPARE(js("Backgrounds.read('" + f + "').speed").toDouble(), 4.0);
+        // on air it is drawn, in the preview and wherever the cue is shown
+        QVERIFY(!win->findChild<QQuickItem *>("generatedOnAir"));
+        MediaPlaylists::instance()->trigger(0);
+        QTRY_VERIFY(win->findChild<QQuickItem *>("generatedOnAir"));
+        QTRY_COMPARE(js("Backgrounds.read(MediaEngine.current.source).type").toString(), QString("orb"));
+        auto *drawn = win->findChild<QQuickItem *>("generatedOnAir");
+        const double then = drawn->property("now").toDouble();
+        QTRY_VERIFY(drawn->property("now").toDouble() > then);
+        shot(win, "background-on-air");
+        // edited: the same file, everywhere at once
+        js("mediaBin.findBackgrounds().edit('" + f + "', 'Orb')");
+        QTRY_VERIFY(w->isVisible());
+        js("mediaBin.findBackgrounds().set('dim', 0.5)");
+        clickOn(w, item("backgroundSave", w->contentItem()));
+        QTRY_COMPARE(drawn->property("recipe").toMap()["dim"].toDouble(), 0.5);
+        QCOMPARE(MediaPlaylists::instance()->items().size(), 1);
+        // the fluid is simulated: it can be kept once there is something in it
+        js("mediaBin.findBackgrounds().openNew()");
+        QTRY_VERIFY(w->isVisible());
+        QCOMPARE(js("mediaBin.findBackgrounds().recipe.type").toString(), QString("fluid"));
+        QTRY_VERIFY_WITH_TIMEOUT(item("backgroundSave", w->contentItem())->isEnabled(), 15000);
+        shot(w, "background-fluid");
+        clickOn(w, item("backgroundSave", w->contentItem()));
+        QTRY_COMPARE(MediaPlaylists::instance()->items().size(), 2);
+        // a recipe nobody should follow, and a common picture
+        QImage bad(8, 8, QImage::Format_RGB32);
+        bad.setText("OpenPresenter-Background", R"({"type":"../../x","speed":1})");
+        QVERIFY(bad.save(tmp->filePath("bad.png")));
+        QVERIFY(js("Backgrounds.read('" + tmp->filePath("bad.png") + "').type").isNull());
+        bad.setText("OpenPresenter-Background", R"({"type":"haze","colors":["no",7],"size":"big","amount":-3})");
+        QVERIFY(bad.save(tmp->filePath("odd.png")));
+        const QVariantMap odd = js("Backgrounds.read('" + tmp->filePath("odd.png") + "')").toMap();
+        QCOMPARE(odd["size"].toDouble(), 0.5);
+        QCOMPARE(odd["amount"].toDouble(), 0.0);
+        QCOMPARE(odd["colors"].toList().size(), 4);
+        QVERIFY(QColor(odd["colors"].toList()[0].toString()).isValid());
+        app->clearAll();
+        QTRY_VERIFY(!win->findChild<QQuickItem *>("generatedOnAir"));
+        QTRY_VERIFY((win->requestActivate(), QGuiApplication::focusWindow() == win));
+    }
+
     void checkPlaylistFindsWhatIsWrong()
     {
         const QString before = app->currentPlaylist(), f = tmp->filePath("root/Libraries/Default/Broken.pro");

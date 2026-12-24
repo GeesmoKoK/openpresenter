@@ -77,6 +77,8 @@ set_source_files_properties(src/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE T
 qt_add_library(openpresenter_app STATIC ${APP_SOURCES})
 qt_add_qml_module(openpresenter_app URI OpenPresenter VERSION 1.0 QML_FILES ${QML_FILES} RESOURCES src/fonts/HankenGrotesk-wght.ttf NO_PLUGIN OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/OpenPresenter)
 qt_add_shaders(openpresenter_app "openpresenter_shaders" PREFIX "/openpresenter/shaders" BASE src/shaders FILES src/shaders/output.frag src/shaders/mediafx.frag src/shaders/transition.frag)
+file(GLOB BACKGROUND_SHADERS CONFIGURE_DEPENDS src/shaders/backgrounds/*.frag)
+qt_add_shaders(openpresenter_app "openpresenter_backgrounds" GLSL "300es,150" PREFIX "/openpresenter/shaders" BASE src/shaders FILES ${BACKGROUND_SHADERS})
 find_package(ZLIB REQUIRED)
 target_include_directories(openpresenter_app PUBLIC src/app)
 target_compile_definitions(openpresenter_app PUBLIC OPENPRESENTER_VERSION="${PROJECT_VERSION}")

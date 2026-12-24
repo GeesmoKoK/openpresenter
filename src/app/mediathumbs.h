@@ -19,6 +19,7 @@ public:
     static MediaThumbs *create(QQmlEngine *, QJSEngine *) { QJSEngine::setObjectOwnership(instance(), QJSEngine::CppOwnership); return instance(); }
     int revision() const { return m_rev; }
 
+    void forget(const QString &file);   // written again: its picture and data are read again
     Q_INVOKABLE QUrl thumb(const QString &file);          // empty until ready (or if the file has no picture)
     // {width, height, duration (s), fps, codec, audio, size (bytes)}; asks for the probe if not known yet
     Q_INVOKABLE QVariantMap info(const QString &file);

@@ -13,6 +13,7 @@ Item {
     property url poster              // shown instead of the live video when sink is false
     readonly property var c: content || ({})
     readonly property bool video: sink && c.video === true
+    readonly property var generated: { if (Backgrounds.revision < 0 || video || !c.source || c.video) return ({}); return Backgrounds.read(String(c.source)) }   // drawn, not played
     readonly property int channel: video && c.channel !== undefined ? c.channel : -1
     readonly property real level: channel >= 0 ? MediaEngine.levels[channel] : 1
     readonly property bool toBlack: channel >= 0 && MediaEngine.blacks[channel] === true
@@ -23,7 +24,7 @@ Item {
     Component.onDestruction: MediaEngine.detach(out.videoSink)
 
     // geometry, in canvas pixels
-    readonly property size pixels: video ? (out.sourceRect.width > 0 ? Qt.size(out.sourceRect.width, out.sourceRect.height) : Qt.size(c.naturalW || width, c.naturalH || height))
+    readonly property size pixels: generated.type ? Qt.size(width, height) : video ? (out.sourceRect.width > 0 ? Qt.size(out.sourceRect.width, out.sourceRect.height) : Qt.size(c.naturalW || width, c.naturalH || height))
                                          : (img.implicitWidth > 0 ? Qt.size(img.implicitWidth, img.implicitHeight) : Qt.size(width, height))
     readonly property var crop: {
         if (!c.crop) return { l: 0, t: 0, r: 0, b: 0 }
@@ -103,6 +104,7 @@ Item {
                     onStatusChanged: if (status === Image.Error) Notifications.unreadablePicture(source)
                     fillMode: Image.Stretch
                 }
+                Loader { anchors.fill: parent; active: !!view.generated.type; sourceComponent: GeneratedBackground { objectName: "generatedOnAir"; overPicture: true; recipe: view.generated } }   // over the still picture of it
                 VideoOutput {
                     id: out
                     anchors.fill: parent

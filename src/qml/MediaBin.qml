@@ -79,6 +79,7 @@ Rectangle {
         inputs = id === "inputs"
         if (!content && !inputs) MediaPlaylists.current = id
     }
+    function findBackgrounds() { return backgrounds }
     function inspect(list) { inspector.openBin("media", list) }
     function rename(target, name) { renameDialog.target = target; renameField.text = name; renameDialog.open(); renameField.forceActiveFocus(); renameField.selectAll() }
 
@@ -320,6 +321,7 @@ Rectangle {
                         Menu {
                             id: addMenu
                             MenuItem { text: qsTr("Import Media…"); onTriggered: fileDialog.open() }
+                            MenuItem { text: qsTr("New Motion Background…"); onTriggered: { root.inputs = root.content = false; backgrounds.openNew() } }
                             MenuSeparator {}
                             MenuItem { text: qsTr("New Playlist"); onTriggered: { root.inputs = false; const u = MediaPlaylists.createPlaylist(""); root.rename(u, qsTr("New Playlist")) } }
                             MenuItem { text: qsTr("New Playlist Folder"); onTriggered: { const u = MediaPlaylists.createPlaylist("", "folder"); root.rename(u, qsTr("New Folder")) } }
@@ -344,6 +346,7 @@ Rectangle {
         }
     }
 
+    BackgroundsWindow { id: backgrounds }
     Menu {
         id: cueMenu
         property var cue: ({})
@@ -365,6 +368,11 @@ Rectangle {
             title: qsTr("Layer")
             MenuItem { text: qsTr("Background"); checkable: true; checked: !cueMenu.cue.foreground; onTriggered: cueMenu.set({ foreground: false }) }
             MenuItem { text: qsTr("Foreground"); checkable: true; checked: cueMenu.cue.foreground === true; onTriggered: cueMenu.set({ foreground: true }) }
+        }
+        MenuItem {
+            text: qsTr("Edit Background…")
+            visible: cueMenu.one && !!cueMenu.cue.file && !!Backgrounds.read(cueMenu.cue.file).type; height: visible ? implicitHeight : 0
+            onTriggered: backgrounds.edit(cueMenu.cue.file, cueMenu.cue.name)
         }
         MenuItem { text: qsTr("Rename…"); enabled: cueMenu.one; onTriggered: root.rename("cue:" + cueMenu.cue.id, cueMenu.cue.name) }
         Menu {

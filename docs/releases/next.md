@@ -23,3 +23,4 @@ Changes after 0.2.5, for the notes of the next version.
 - PowerPoint import keeps the size, colour and style of every part of a text, line spacing and alignment by paragraph, and texts that PowerPoint had made smaller to fit.
 - The destination button above the slides works on the playlist item.
 - New: Check Playlist… (right click on a playlist, or File). It lists missing files, text that runs off the screen and fonts that are not installed; a click takes you to the slide. Nothing goes on air.
+- New: motion backgrounds the program draws itself while they are on screen, so there is no loop to notice (Media Bin ▸ + ▸ New Motion Background…). 19 kinds (fluid, haze, dunes, cloth, water, ripples, window light…), 12 palettes or your own colours, speed, size, amount and a control to darken them for the words. They work like any other media; right click ▸ Edit Background… changes one everywhere it is used. Programs that do not know them show a still picture.

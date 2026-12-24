@@ -73,6 +73,19 @@ const MediaThumbs::Entry *MediaThumbs::entry(const QString &fileOrUrl)
     return nullptr;
 }
 
+void MediaThumbs::forget(const QString &file)
+{
+    if (!m_known.contains(file)) return;
+    m_known.remove(file);
+    if (const auto *e = entry(file)) {
+        QUrl u = e->thumb;
+        u.setQuery(QString::number(QFileInfo(file).lastModified().toMSecsSinceEpoch()));   // Image keeps pictures by their address
+        m_known[file].thumb = u;
+    }
+    ++m_rev;
+    emit changed();
+}
+
 QUrl MediaThumbs::thumb(const QString &file) { const auto *e = entry(file); return e ? e->thumb : QUrl(); }
 QVariantMap MediaThumbs::info(const QString &file) { const auto *e = entry(file); return e ? e->info : QVariantMap(); }
 

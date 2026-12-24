@@ -25,6 +25,7 @@ Remove a line only when the feature works in the running app and has a check. Do
 - [x] Audio bin: tracks and total time per playlist, stereo level meters (peaks; checked from the decoded buffers, not by ear)
 - [ ] Media inspector: per-channel audio routing (the backend plays the file's own mix)
 - [x] Media bin: playlists, drag and drop import, foreground/background, video thumbnails
+- [x] Own addition: motion backgrounds drawn live (`src/shaders/backgrounds`, `Backgrounds`), kept as a PNG with the recipe in the text key `OpenPresenter-Background`; the fluid one is simulated, so two screens do not show exactly the same eddies
 - [x] Video-to-video crossfade; missing transitions (page curl, ripple, mosaic, blur...), fade colour; UI for per-slide transition
 - [x] Video fill in slide elements (poster in thumbnails and editor, plays on air; also in props and messages)
 - [x] Look alternate theme; free-form mask editor; stage objects (capture status and colour, playback markers, auto-advance, timeline timecode)
