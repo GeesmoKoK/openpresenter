@@ -61,7 +61,7 @@ Item {
             Layout.fillWidth: true; Layout.fillHeight: true
             Layout.margins: 4
             clip: true
-            model: Props.list
+            KeepPlace { view: grid; items: Props.list }
             cellWidth: Math.max(90, width / Math.max(1, Math.floor(width / 110)))
             cellHeight: cellWidth * 9 / 16 + 22
             ScrollBar.vertical: ScrollBar {}

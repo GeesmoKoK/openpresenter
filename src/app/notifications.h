@@ -4,7 +4,10 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QDir>
-#include <QSet>
+#include <QHash>
+#include <QCoreApplication>
+#include <QTimer>
+#include <functional>
 #include <QObject>
 #include <QQmlEngine>
 #include <QVariantList>
@@ -35,11 +38,14 @@ public:
         }, Qt::QueuedConnection);
     }
     // After every attempt to save a file: says so when it starts to fail, not at each try.
-    bool saved(const QString &file, bool ok)
+    // again: writes it as it was; tried until it works, and once more on quitting.
+    bool saved(const QString &file, bool ok, const std::function<bool()> &again = {})
     {
+        const bool known = m_unsaved.contains(file);
         if (ok) m_unsaved.remove(file);
-        else if (!m_unsaved.contains(file)) {
-            m_unsaved.insert(file);
+        else m_unsaved[file] = again;
+        if (!ok && again && !m_retry.isActive()) m_retry.start(10000);
+        if (!ok && !known) {
             post("save", tr("Could not save %1. Check the disk and the permissions of its folder: until it is saved, its changes are lost when the program closes.").arg(QDir::toNativeSeparators(file)));
         }
         return ok;
@@ -54,6 +60,12 @@ public:
             post("save", tr("%1 is damaged and was not read. It was kept as %2.").arg(QDir::toNativeSeparators(file), QFileInfo(copy).fileName()));
         else post("save", tr("%1 cannot be read, and it could not be copied either.").arg(QDir::toNativeSeparators(file)));
         return ok;
+    }
+    void saveAgain()
+    {
+        bool left = false;
+        for (const QString &f : m_unsaved.keys()) if (const auto again = m_unsaved[f]) { if (again()) m_unsaved.remove(f); else left = true; }
+        if (!left) m_retry.stop();
     }
     bool created(const QString &file, bool ok)
     {
@@ -74,8 +86,13 @@ signals:
     void changed();
 
 private:
-    Notifications() = default;   // one instance: QML gets it through create()
+    Notifications()
+    {
+        connect(&m_retry, &QTimer::timeout, this, &Notifications::saveAgain);
+        connect(qApp, &QCoreApplication::aboutToQuit, this, &Notifications::saveAgain);
+    }   // one instance: QML gets it through create()
     QVariantList m_items;
-    QSet<QString> m_unsaved;
+    QHash<QString, std::function<bool()>> m_unsaved;
+    QTimer m_retry;
     int m_unread = 0;
 };

@@ -329,7 +329,11 @@ void AppController::loadPlaylists()
 bool AppController::savePlaylists()
 {
     QDir().mkpath(QFileInfo(playlistFile()).absolutePath());
-    const bool ok = Notifications::instance()->saved(playlistFile(), pro::savePlaylist(playlistFile(), m_playlists));
+    const bool ok = Notifications::instance()->saved(playlistFile(), pro::savePlaylist(playlistFile(), m_playlists), [this, file = playlistFile()] {
+        if (file != playlistFile() || !pro::savePlaylist(file, m_playlists)) return file != playlistFile();   // another workspace is open: nothing to write
+        m_playlistTime = QFileInfo(file).lastModified();
+        return true;
+    });
     m_playlistTime = QFileInfo(playlistFile()).lastModified();
     return ok;
 }
@@ -924,11 +928,11 @@ void AppController::clearSlide()
     emit clearRequested("slide");
 }
 
-void AppController::clearMedia()
+void AppController::clearMedia(bool byItself)
 {
     m_mediaSource.clear();
     emit layersChanged();
-    emit clearRequested("media");
+    if (!byItself) emit clearRequested("media");
 }
 
 void AppController::clearAudio()

@@ -202,6 +202,7 @@ static bool loadOsis(QXmlStreamReader &x, Translation &t)
             const auto a = x.attributes();
             if (n == u"osisText") t.abbreviation = a.value("osisIDWork").toString();
             else if (n == u"title" && t.name.isEmpty() && !v) t.name = x.readElementText(QXmlStreamReader::IncludeChildElements);
+            else if (n == u"title" && v && a.value("canonical") != u"true") x.skipCurrentElement();   // a heading of the edition, not words of the verse
             else if (n == u"note") ++note;
             else if (n == u"q") {
                 const bool jesus = a.value("who") == u"Jesus";
@@ -566,14 +567,15 @@ bool Bibles::importFiles(const QVariantList &urls)
         const QFileInfo fi(AppController::toLocalFile(u.toString()));
         if (fi.suffix().compare("zip", Qt::CaseInsensitive) == 0) {
             QByteArray books;
-            const zip::Entry *single = nullptr;
+            bool any = false;
             bool good = false;
             const auto entries = zip::readFile(fi.filePath(), &good);
             for (const auto &e : entries) {
                 if (isUsfm(e.name)) books += e.data + '\n';
-                else if (e.name.endsWith(".xml", Qt::CaseInsensitive) || e.name.endsWith(".osis", Qt::CaseInsensitive) || e.name.endsWith(".json", Qt::CaseInsensitive)) single = &e;
+                else if (e.name.endsWith(".xml", Qt::CaseInsensitive) || e.name.endsWith(".osis", Qt::CaseInsensitive) || e.name.endsWith(".json", Qt::CaseInsensitive)) any |= install(QFileInfo(e.name).fileName(), e.data);   // one or several translations
             }
-            ok = good && (!books.isEmpty() ? install(fi.completeBaseName() + ".usfm", books) : single && install(QFileInfo(single->name).fileName(), single->data)) && ok;
+            if (!books.isEmpty()) any |= install(fi.completeBaseName() + ".usfm", books);
+            ok = good && any && ok;
             continue;
         }
         QFile in(fi.filePath());

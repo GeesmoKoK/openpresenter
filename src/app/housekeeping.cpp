@@ -1,5 +1,6 @@
 // Print (as a PDF) and Clean Up Media of LibraryOps (SPEC §2.2, §5 Media).
 #include "appcontroller.h"
+#include "chords.h"
 #include "docstore.h"
 #include "importers.h"
 #include "mediacue.h"
@@ -104,6 +105,92 @@ bool LibraryOps::print(const QString &path, int perPage)
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     const QString pdf = QDir(dir).filePath("print.pdf");
     return QDir().mkpath(dir) && writePdf(path, pdf, perPage) && QDesktopServices::openUrl(QUrl::fromLocalFile(pdf));
+}
+
+QVariantList LibraryOps::runningOrder(const QString &uuid)
+{
+    QVariantList out;
+    for (const QVariant &v : AppController::instance()->itemsOf(uuid)) {
+        const QVariantMap m = v.toMap();
+        const QString kind = m["kind"].toString();
+        QStringList detail;
+        if (const auto *doc = kind == "presentation" ? DocStore::instance()->get(m["path"].toString()) : nullptr) {
+            QString key = chords::keyName(doc->music(), true);
+            if (key.isEmpty()) key = chords::keyName(doc->music(), false);
+            if (!key.isEmpty()) detail << tr("Key %1").arg(key);
+            const QString own = m["arrangement"].toString();
+            QStringList groups;   // "Chorus" twice in a row: "Chorus x2"
+            int times = 1;
+            for (const QVariant &g : arrangementGroups(m["path"].toString(), own.isEmpty() ? pro::uuid(doc->selected_arrangement()) : own)) {
+                const QString name = g.toMap()["name"].toString();
+                if (name.isEmpty()) continue;
+                if (!groups.isEmpty() && groups.last().section(QChar(0), 0, 0) == name) groups.last() = name + QChar(0) + QString::number(++times);
+                else { groups << name; times = 1; }
+            }
+            for (QString &g : groups) g.replace(QChar(0), " \u00d7");
+            if (!groups.isEmpty()) detail << groups.join(", ");
+        }
+        if (m["missing"].toBool()) detail << tr("Missing");
+        out << QVariantMap{{"kind", kind}, {"name", m["name"]}, {"detail", detail.join("  |  ")}};
+    }
+    return out;
+}
+
+bool LibraryOps::writeRunningOrder(const QString &uuid, const QString &dest)
+{
+    const auto *playlist = uuid.isEmpty() ? nullptr : AppController::instance()->playlistNode(uuid);
+    const QVariantList rows = runningOrder(uuid);
+    if (!playlist || rows.isEmpty()) return false;
+    QSaveFile file(AppController::toLocalFile(dest));
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    const QString title = QString::fromStdString(playlist->name());
+    QPdfWriter pdf(&file);
+    pdf.setResolution(300);
+    pdf.setTitle(title);
+    pdf.setPageSize(QPageSize(QLocale::system().measurementSystem() == QLocale::ImperialUSSystem ? QPageSize::Letter : QPageSize::A4));
+    pdf.setPageMargins(QMarginsF(18, 16, 18, 16), QPageLayout::Millimeter);
+    QPainter p;
+    if (!p.begin(&pdf)) return false;
+    const double W = pdf.width(), H = pdf.height(), left = 150;   // 300 dots an inch
+    double y = 0;
+    auto text = [&](double x, const QString &t, int size, bool bold, const QColor &c, bool draw) {   // returns the height it takes
+        QFont f("sans-serif");
+        f.setPixelSize(size);
+        f.setBold(bold);
+        p.setFont(f);
+        p.setPen(c);
+        QRectF used = p.boundingRect(QRectF(x, y, W - x, H * 50), Qt::AlignLeft | Qt::TextWordWrap, t);
+        if (draw) p.drawText(QRectF(x, y, W - x, used.height()), Qt::AlignLeft | Qt::TextWordWrap, t);
+        return used.height();
+    };
+    y += text(0, title, 84, true, Qt::black, true) + 50;
+    int number = 0;
+    for (const QVariant &v : rows) {
+        const QVariantMap m = v.toMap();
+        const bool header = m["kind"] == "header";
+        const QString name = m["name"].toString(), detail = m["detail"].toString();
+        const double need = text(header ? 0 : left, name, header ? 46 : 54, true, Qt::black, false) + (detail.isEmpty() ? 0 : text(left, detail, 42, false, Qt::black, false)) + (header ? 200 : 40);   // a header is not left alone at the end of a page
+        if (y > 0 && y + need > H) { pdf.newPage(); y = 0; }
+        if (header) {
+            y += 40;
+            y += text(0, name, 46, true, QColor(90, 90, 90), true) + 10;
+            p.fillRect(QRectF(0, y, W, 3), QColor(90, 90, 90));
+            y += 26;
+            continue;
+        }
+        text(0, QString::number(++number), 54, false, QColor(90, 90, 90), true);
+        y += text(left, name, 54, true, Qt::black, true);
+        if (!detail.isEmpty()) y += text(left, detail, 42, false, QColor(60, 60, 60), true);
+        y += 34;
+    }
+    return p.end() && file.commit();
+}
+
+bool LibraryOps::printRunningOrder(const QString &uuid)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    const QString pdf = QDir(dir).filePath("running-order.pdf");
+    return QDir().mkpath(dir) && writeRunningOrder(uuid, pdf) && QDesktopServices::openUrl(QUrl::fromLocalFile(pdf));
 }
 
 // ---------------------------------------------------------------- Clean Up Media

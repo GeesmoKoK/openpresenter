@@ -47,9 +47,10 @@ signals:
 
 private:
     explicit Timeline(QObject *parent = nullptr);
-    struct Run { QString path; double pos = 0; bool playing = false, recording = false, audio = false, audioEnded = false; std::pair<QString, QString> item; };   // item: AppController::itemFor when it started
+    struct Run { QString path; double pos = 0; bool playing = false, recording = false, audio = false, audioEnded = false; QString source; std::pair<QString, QString> item; };   // item: AppController::itemFor when it started
     Run &run(const QString &path);                // the runner of the document's layer, switched to this document
     const Run *running(const QString &path) const;
+    static bool sounds(const Run &r);             // its audio is still the one that plays
     void advance();
     void fire(Run &r, double from, double to);
     void record(const rv::data::Action &a);

@@ -284,6 +284,15 @@ const QStringList kCharKeys = {"font.family", "font.size", "font.grow", "font.sc
                                "ul.style", "ul.pattern", "ul.byWord", "ul.color", "st.style", "st.pattern", "st.byWord", "st.color"};
 const QStringList kBlockKeys = {"align", "lineMult", "lineSpacing", "minLine", "maxLine", "spaceBefore", "spaceAfter", "firstIndent", "headIndent", "tailIndent"};
 
+// a look comes after what it belongs to: "tstroke.color" after "tstroke.enable". A map alone goes by the alphabet
+QStringList inOrder(const QVariantMap &style)
+{
+    QStringList out = kCharKeys + kBlockKeys;
+    out.removeIf([&](const QString &k) { return !style.contains(k); });
+    for (auto i = style.begin(); i != style.end(); ++i) if (!out.contains(i.key())) out << i.key();
+    return out;
+}
+
 } // namespace
 
 bool EditorOps::applyTextFormat(QTextDocument *d, int s, int e, const QString &key, const QVariant &v)
@@ -648,7 +657,7 @@ int EditorOps::formatSlides(const QString &path, const QVariantList &cues, const
         auto *s = ps->mutable_base_slide();
         for (auto &se : *s->mutable_elements()) {
             if (!se.element().has_text()) continue;
-            for (auto v = style.begin(); v != style.end(); ++v) setElementProp(*s, se, v.key(), v.value());
+            for (const QString &k : inOrder(style)) setElementProp(*s, se, k, style[k]);
             ++n;
         }
     }
@@ -694,7 +703,7 @@ void EditorOps::restore(QVector<Snap> &from, QVector<Snap> &to, const QString &p
     p->ParseFromString(s.data);
     m_lastMerge.clear();
     emit undoChanged();
-    if (s.path == m_path && s.cue >= 0 && s.cue != m_cue) { m_cue = s.cue; emit targetChanged(); }
+    if (s.path == m_path && s.cue >= 0 && s.cue != m_cue) { m_cue = s.cue; m_sel.clear(); emit targetChanged(); emit selectionChanged(); }
     m_pending.insert(s.path);
     refresh();
     emit slideEdited(s.path);
@@ -1007,7 +1016,7 @@ void EditorOps::pastePlain()
 
 void EditorOps::setProp(const QString &key, const QVariant &value)
 {
-    if (key == "textStyle" && m_editDoc && m_editIndex >= 0) { const auto m = value.toMap(); for (auto i = m.begin(); i != m.end(); ++i) setProp(i.key(), i.value()); return; }
+    if (key == "textStyle" && m_editDoc && m_editIndex >= 0) { const auto m = value.toMap(); for (const QString &k : inOrder(m)) setProp(k, m[k]); return; }
     if (key.startsWith("slide.")) { if (!slide()) return; snap(key); setSlideProp(key.mid(6), value); edited(); return; }
     if (key.startsWith("pres.")) { if (!doc()) return; snap(key); setPresProp(key.mid(5), value); edited(); return; }
     if (m_editDoc && m_editIndex >= 0 && (key == "chord" || kCharKeys.contains(key) || kBlockKeys.contains(key))) {
@@ -1034,7 +1043,7 @@ void EditorOps::setProp(const QString &key, const QVariant &value)
     }
     snap(key + QString::number(m_cue));
     const QVariantMap all = key == "textStyle" ? value.toMap() : QVariantMap{{key, value}};
-    for (int i : idx) for (auto v = all.begin(); v != all.end(); ++v) setElementProp(*s, *s->mutable_elements(i), v.key(), v.value());
+    for (int i : idx) for (const QString &k : inOrder(all)) setElementProp(*s, *s->mutable_elements(i), k, all[k]);
     edited();
 }
 

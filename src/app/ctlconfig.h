@@ -37,7 +37,12 @@ template <class M> bool saveFile(const QString &path, const M &m)
 }
 
 template <class M> bool load(const QString &name, M &m) { return Notifications::instance()->loaded(configPath(name), loadFile(configPath(name), m)); }
-template <class M> bool save(const QString &name, const M &m) { return Notifications::instance()->saved(configPath(name), saveFile(configPath(name), m)); }
+template <class M> bool save(const QString &name, const M &m) 
+{
+    const QString file = configPath(name);
+    const bool ok = saveFile(file, m);
+    return Notifications::instance()->saved(file, ok, ok ? std::function<bool()>() : [file, m] { return saveFile(file, m); });
+}
 
 // Path of an in-memory presentation (held by DocStore, never saved by us) used to render
 // and edit prop/message slides with the regular SlideView / editor.

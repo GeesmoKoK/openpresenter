@@ -213,6 +213,7 @@ Rectangle {
                             MenuSeparator {}
                             MenuItem { text: qsTr("Delete"); enabled: slides.count > 1; onTriggered: {
                                 const row = slides.rowOfCue(root.cue)
+                                EditorOps.selection = []   // the next slide may take the same index
                                 if (root.ownSlides) { root.ownSlides.remove(root.cue); return }
                                 root.slideOp(() => { SlideOps.deleteSlide(root.path, root.cue); return -1 })
                                 root.cue = slides.cueAt(Math.min(row, slides.count - 1))   // cue indexes shifted

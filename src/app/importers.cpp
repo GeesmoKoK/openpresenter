@@ -197,7 +197,9 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
                     rv::data::Graphics::Text::VERTICAL_ALIGNMENT_TOP, rv::data::Graphics::Text::VERTICAL_ALIGNMENT_MIDDLE,
                     rv::data::Graphics::Text::VERTICAL_ALIGNMENT_BOTTOM};
                 element->mutable_text()->set_vertical_alignment(va[qBound(0, a.value("verticalAlignment").toInt(), 2)]);
-                haveRtf = false;
+                const QByteArray old = normalizeRtf(QByteArray::fromBase64(a.value("RTFData").toLatin1()));   // versions 4 and 5
+                haveRtf = a.hasAttribute("RTFData") && !old.isEmpty();
+                if (haveRtf) element->mutable_text()->set_rtf_data(old.toStdString());
                 plain.clear();
             } else if (cue && !inMediaCue && (n == u"RVImageElement" || n == u"RVShapeElement" || n == u"RVVideoElement")) {
                 // ponytail: shapes other than rectangles become their bounding box
@@ -238,6 +240,10 @@ bool fromPro6(const QByteArray &xml, const QString &name, Presentation &p)
                 setForeignFile(m->mutable_element()->mutable_url(), a.value("source").toString());
                 m->mutable_element()->mutable_metadata()->set_format(QFileInfo(src).suffix().toLower().toStdString());
                 if (n == u"RVVideoElement") m->mutable_video(); else m->mutable_image();
+            } else if (n == u"_-RVRect3D-_position" && element && a.value("width").toDouble() > 0 && a.value("height").toDouble() > 0) {   // versions 4 and 5
+                auto *b = element->mutable_bounds();
+                b->mutable_origin()->set_x(a.value("x").toDouble()); b->mutable_origin()->set_y(a.value("y").toDouble());
+                b->mutable_size()->set_width(a.value("width").toDouble()); b->mutable_size()->set_height(a.value("height").toDouble());
             } else if (n == u"RVRect3D" && element) {
                 const auto v = x.readElementText().remove('{').remove('}').split(' ', Qt::SkipEmptyParts);
                 if (v.size() >= 5) {
@@ -294,7 +300,7 @@ static QVector<Block> parseBlocks(const QString &text)
         cur.clear();
         pendingHeader = false;
     };
-    static const QRegularExpression header(R"(^\s*\[(.*)\]\s*$)");
+    static const QRegularExpression header(R"(^\s*\[([^\[\]]*)\]\s*$)");
     for (const QString &raw : QString(text).replace("\r\n", "\n").split('\n')) {
         const QString line = raw.trimmed().isEmpty() ? QString() : raw;
         if (line.trimmed() == kEmptySlide) {
@@ -468,7 +474,7 @@ static rv::data::Presentation::CCLI takeSongSelect(QStringList &lines, const std
 
 Presentation fromSongText(const QString &name, const QString &text, const QStringList &groups, const ColorFor &colorFor)
 {
-    static const QRegularExpression marked(R"(^\s*\[.*\]\s*$)", QRegularExpression::MultilineOption);
+    static const QRegularExpression marked(R"(^\s*\[[^\[\]]*\]\s*$)", QRegularExpression::MultilineOption);
     static const QRegularExpression section(R"(^(verse|chorus|pre-?\s?chorus|bridge|tag|intro|outro|ending|interlude|vamp|refrain|estrofa|verso|coro|pre-?\s?coro|estribillo|puente)(\s*\d+)?\s*:?$)",
                                             QRegularExpression::CaseInsensitiveOption);
     QStringList lines = QString(text).replace("\r\n", "\n").replace('\r', '\n').split('\n');

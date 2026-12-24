@@ -42,6 +42,8 @@ Timeline::Timeline(QObject *parent) : QObject(parent)
     connect(app, &AppController::clearRequested, this, [this, onAir](const QString &l) {
         if (l == "presentationTimeline" || l == "announcementsTimeline") { stop(m_run[l == "announcementsTimeline"].path); return; }
         static const QHash<QString, int> layers = {{"all", 0}, {"audio", 1}, {"media", 2}, {"livevideo", 3}, {"props", 4}, {"slide", 5}, {"messages", 7}};
+        if (l == "all" && !m_firing && !Actions::instance()->busy())   // or its next cue would put things back
+            for (const Run &r : m_run) if (!r.recording) stop(r.path);
         if (layers.contains(l)) onAir({{"type", "clear"}, {"layer", layers[l]}, {"enabled", true}});
     });
     connect(MediaPlaylists::instance(), &MediaPlaylists::triggered, this, [this](const Action &a) { record(a); });
@@ -202,6 +204,8 @@ Timeline::Run &Timeline::run(const QString &path)
     return r;
 }
 
+bool Timeline::sounds(const Run &r) { return r.audio && AppController::instance()->audioSource() == r.source; }
+
 void Timeline::toggle(const QString &path)
 {
     auto *doc = DocStore::instance()->get(path);
@@ -215,6 +219,7 @@ void Timeline::toggle(const QString &path)
     if (doc->timeline().has_audio_action()) {
         AudioPlaylists::instance()->playAction(doc->timeline().audio_action());
         r.audio = true;
+        r.source = AppController::instance()->audioSource();
         r.audioEnded = false;
         if (r.pos > 0) MediaEngine::instance()->seekAudioCue(r.pos);
     }
@@ -227,7 +232,9 @@ void Timeline::stop(const QString &path)
     for (Run &r : m_run) {
         if (path.isEmpty() || r.path != path || !r.playing) continue;
         r.playing = r.recording = false;
-        if (std::exchange(r.audio, false)) { m_firing = true; AppController::instance()->clearAudio(); m_firing = false; }
+        const bool own = sounds(r);
+        r.audio = false;
+        if (own) { m_firing = true; AppController::instance()->clearAudio(); m_firing = false; }
     }
     changed();
 }
@@ -238,7 +245,7 @@ void Timeline::seek(const QString &path, double seconds)
     if (!doc) return;
     Run &r = run(path);
     r.pos = std::clamp(seconds, 0.0, std::max(0.0, doc->timeline().duration()));
-    if (r.audio) MediaEngine::instance()->seekAudioCue(r.pos);
+    if (sounds(r)) MediaEngine::instance()->seekAudioCue(r.pos);
     changed();
 }
 
@@ -266,8 +273,8 @@ void Timeline::advance()
             if (!r.playing) continue; // a cue stopped it
             if (doc->timeline().loop() && end > 0.1) {
                 r.pos = 0;
-                if (r.audio && std::exchange(r.audioEnded, false)) { m_firing = true; AudioPlaylists::instance()->playAction(doc->timeline().audio_action()); m_firing = false; }
-                else if (r.audio) MediaEngine::instance()->seekAudioCue(0);
+                if (const bool ended = std::exchange(r.audioEnded, false); r.audio && ended && (sounds(r) || AppController::instance()->audioSource().isEmpty())) { m_firing = true; AudioPlaylists::instance()->playAction(doc->timeline().audio_action()); m_firing = false; }
+                else if (sounds(r)) MediaEngine::instance()->seekAudioCue(0);
             } else { stop(r.path); r.pos = end; }
             continue;
         }

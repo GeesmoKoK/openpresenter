@@ -36,6 +36,23 @@ private slots:
         ops->setSelection({text});
     }
 
+    void pastedStyleKeepsItsLooks()
+    {
+        const std::string before = bytes();
+        ops->setProp("tstroke.enable", true);
+        ops->setProp("tstroke.color", QColor(255, 0, 0));
+        ops->setProp("underline", true);
+        ops->setProp("ul.style", 2);
+        const QVariantMap look = ops->textStyle();
+        while (bytes() != before && ops->canUndo()) ops->undo();
+        QVERIFY(ops->props().value("tstroke.color").value<QColor>() != QColor(255, 0, 0));
+        ops->setProp("textStyle", look);
+        QCOMPARE(ops->props().value("tstroke.color").value<QColor>(), QColor(255, 0, 0));
+        QCOMPARE(ops->props().value("ul.style"), look.value("ul.style"));
+        ops->undo();
+        QVERIFY(bytes() == before);
+    }
+
     void textFormatKeepsFontAndUndoIsExact()
     {
         const std::string before = bytes();

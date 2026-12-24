@@ -1226,6 +1226,31 @@ private slots:
         app->setCurrentPlaylist(was);
     }
 
+    void clearAllStopsTheTimeline()
+    {
+        auto *tl = Timeline::instance();
+        auto *app = AppController::instance();
+        const QString path = g_tmp->filePath("stops.pro");
+        QFile::copy(FIXTURES "/pro7/Amazing Grace.pro", path);
+        app->clearAll();
+        tl->set(path, "duration", 5.0);
+        tl->addSlide(path, 1, 0.4);
+        tl->toggle(path);
+        app->clearAll();
+        QVERIFY(!tl->state(path)["playing"].toBool());
+        QTest::qWait(600);
+        QCOMPARE(app->liveCue(), -1);                // its next cue brought nothing back
+        // music somebody else started goes on when the timeline with its own sound stops
+        tl->set(path, "audio", wav("own.wav", 3));
+        tl->toggle(path);
+        QVERIFY(!app->audioSource().isEmpty());
+        const QString other = wav("other.wav", 3);
+        app->triggerAudio(other);
+        tl->stop(path);
+        QCOMPARE(AppController::toLocalFile(app->audioSource()), AppController::toLocalFile(other));
+        app->clearAll();
+    }
+
     void timeline()
     {
         auto *tl = Timeline::instance();

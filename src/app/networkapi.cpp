@@ -58,7 +58,8 @@ fill('slides',a.presentation?a.presentation.groups.flatMap(g=>g.slides.map(x=>({
 fill('macros',await api('macros'),(p,x)=>btn(p,x.id.name,'macro/'+x.id.uuid+'/trigger'));
 fill('props',await api('props'),(p,x)=>btn(p,x.id.name,'prop/'+x.id.uuid+(x.is_active?'/clear':'/trigger'),x.is_active));
 fill('messages',await api('messages'),(p,x)=>btn(p,x.id.name,'message/'+x.id.uuid+(x.is_active?'/clear':'/trigger'),x.is_active));
-fill('timers',await api('timers/current'),(p,x)=>{const r=x.state!='stopped';btn(p,x.id.name+' '+x.time,'timer/'+x.id.uuid+(r?'/stop':'/start'),r);btn(p,'Reset','timer/'+x.id.uuid+'/reset')});
+const ts=await api('timers/current');fill('timers',ts.map(x=>({i:x.id,r:x.state!='stopped'})),(p,x)=>{btn(p,'','timer/'+x.i.uuid+(x.r?'/stop':'/start'),x.r);btn(p,'Reset','timer/'+x.i.uuid+'/reset')});
+ts.forEach((x,i)=>$('timers').children[2*i].textContent=x.id.name+' '+x.time);
 const c=await api('look/current');fill('looks',(await api('looks')).map(x=>({x,on:x.id.uuid==c.id.uuid})),(p,l)=>btn(p,l.x.id.name,'look/'+l.x.id.uuid+'/trigger',l.on));err()}catch(e){err('No connection ('+e.message+')')}}
 (async function loop(){await load();setTimeout(loop,1000)})();
 </script></body></html>)HTML";

@@ -29,3 +29,17 @@ Changes after 0.2.5, for the notes of the next version.
 - New: text animations as in ProPresenter 22. In the editor, Build ▸ Build In or Build Out ▸ Text: the words fade, slide, grow, bounce or are typed, by character, word or line.
 - New: importing a PowerPoint file asks whether to bring its backgrounds along, as in ProPresenter 22.2.
 - Songs, slides and text files can be dropped anywhere on the list of a library, and on a row of a playlist, where they go in before that item. Before, a list without free space ignored them.
+- New: Print Running Order… in the menu of a playlist: a sheet with its items, their key and the order of their groups, for the band and the technicians.
+- Sync no longer lets an older version of a song win over a newer edit made on another computer.
+- A playlist, prop, message, timer or media list that could not be saved (full disk) is tried again until it can be, and once more on quitting.
+- Clear All stops a running timeline, so its next cue no longer brings things back. A timeline that stops leaves music started by somebody else playing.
+- A video that ends by itself no longer cancels media still waiting to appear.
+- Paste Text Style keeps the colour of the outline and the kind of underline.
+- Undoing a change on another slide, or deleting a slide in the editor, no longer leaves an object selected that nobody picked.
+- Media, audio, props, messages and timers lists stay where they were scrolled to when something in them changes.
+- A name being typed in the windows for Looks and Clear Groups, or in the stage editor, is kept when another item is clicked.
+- Turning a stage screen on or off, or plugging in its monitor, no longer rebuilds the windows of the other screens.
+- Quitting right after stopping a recording waits until its file is finished.
+- Phone page: the buttons of a running timer no longer lose taps.
+- Bible files: a zip with several translations brings them all; headings of an OSIS file stay out of the verses.
+- Songs of ProPresenter 4 and 5 come in with their words. In text files, a line of chords in brackets is no longer taken for a heading.

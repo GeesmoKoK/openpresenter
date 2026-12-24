@@ -40,6 +40,7 @@ ScreensToolWindow {
                     ToolButtonPP { iconName: "plus"; showLabel: false; implicitWidth: 24; implicitHeight: 22; onClicked: win.sel = Screens.addLook(); ToolTip.text: qsTr("New Look") }
                 }
                 ListView {
+                    id: looksList
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     model: Screens.looks
@@ -55,7 +56,7 @@ ScreensToolWindow {
                         }
                         MouseArea {
                             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: (e) => { win.sel = modelData.uuid; if (e.button === Qt.RightButton) { lookMenu.target = modelData.uuid; lookMenu.popup() } }
+                            onClicked: (e) => { looksList.forceActiveFocus(); win.sel = modelData.uuid; if (e.button === Qt.RightButton) { lookMenu.target = modelData.uuid; lookMenu.popup() } }
                             onDoubleClicked: Screens.makeLookLive(modelData.uuid)
                         }
                     }

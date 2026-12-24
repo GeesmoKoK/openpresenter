@@ -42,7 +42,8 @@ ShowControlsWindow {
                         Text { Layout.fillWidth: true; textFormat: Text.PlainText; text: modelData.name; color: Theme.text; font.pixelSize: Theme.body; elide: Text.ElideRight }
                     }
                     MouseArea { anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: (e) => { win.pick = modelData.uuid; if (e.button === Qt.RightButton) ctx.popup() } }
+                        onClicked: (e) => { list.forceActiveFocus(); win.pick = modelData.uuid;   // a name being typed is saved first
+                             if (e.button === Qt.RightButton) ctx.popup() } }
                     Menu {
                         id: ctx
                         MenuItem { text: qsTr("Trigger"); onTriggered: ClearGroups.trigger(modelData.uuid) }

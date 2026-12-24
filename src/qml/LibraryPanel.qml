@@ -519,6 +519,7 @@ Rectangle {
         MenuItem { text: qsTr("Save as Playlist Template"); enabled: !playlistMenu.folder; onTriggered: LibraryOps.saveAsPlaylistTemplate(playlistMenu.uuid) }
         MenuItem { text: qsTr("Export…"); onTriggered: porter.exportPlaylist(playlistMenu.uuid) }
         MenuItem { text: qsTr("Check Playlist…"); enabled: !playlistMenu.folder; onTriggered: checker.ask(playlistMenu.uuid) }
+        MenuItem { text: qsTr("Print Running Order…"); enabled: !playlistMenu.folder; onTriggered: LibraryOps.printRunningOrder(playlistMenu.uuid) }
     }
     Menu {
         id: itemMenu

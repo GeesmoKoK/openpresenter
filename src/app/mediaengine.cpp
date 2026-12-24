@@ -391,7 +391,7 @@ void MediaEngine::finish(Channel &c)
     case Behavior::END_BEHAVIOR_STOP_ON_BLACK:
     case Behavior::END_BEHAVIOR_FADE_TO_BLACK: c.level = 0; c.black = true; emit levelsChanged(); break;
     case Behavior::END_BEHAVIOR_STOP_ON_CLEAR:
-    case Behavior::END_BEHAVIOR_FADE_TO_CLEAR: if (&l == &m_ann) clearAnnouncement(); else AppController::instance()->clearMedia(); break;
+    case Behavior::END_BEHAVIOR_FADE_TO_CLEAR: if (&l == &m_ann) clearAnnouncement(); else AppController::instance()->clearMedia(true); break;
     default: break; // holds the last frame
     }
     emit stateChanged();

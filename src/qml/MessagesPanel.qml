@@ -32,7 +32,7 @@ Item {
             Layout.preferredHeight: root.editing ? Math.min(contentHeight, 96) : -1
             Layout.fillHeight: !root.editing
             clip: true
-            model: Messages.list
+            KeepPlace { view: list; items: Messages.list }
             ScrollBar.vertical: ScrollBar {}
             delegate: Rectangle {
                 id: row

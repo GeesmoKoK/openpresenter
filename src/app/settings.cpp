@@ -4,6 +4,7 @@
 #include <QJSValue>
 #include <QStandardPaths>
 #include "appcontroller.h"
+#include "ctlconfig.h"
 #include "groups.pb.h"
 #include "keymap.h"
 #include "labels.pb.h"
@@ -53,9 +54,11 @@ template <class Msg> static bool readMsg(const QString &path, Msg &m)
 }
 template <class Msg> static void writeMsg(const QString &path, const Msg &m)
 {
+    Msg old;
+    Notifications::instance()->loaded(path, readMsg(path, old));   // a damaged one is kept aside
     QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile f(path);
-    if (f.open(QIODevice::WriteOnly)) { f.write(QByteArray::fromStdString(m.SerializeAsString())); f.commit(); }
+    const bool ok = ctl::saveFile(path, m);
+    Notifications::instance()->saved(path, ok, ok ? std::function<bool()>() : [path, m] { return ctl::saveFile(path, m); });
 }
 
 QVariantList Prefs::groups() const
@@ -183,6 +186,8 @@ int Prefs::syncDirs(const QString &from, const QString &to, bool replaceNewer)
             ok = !b.isEmpty() && out.write(b) == b.size();
         }
         if (!ok) out.cancelWriting();
+        out.flush();
+        out.setFileTime(it.fileInfo().lastModified(), QFileDevice::FileModificationTime);   // the time of the edit: with that of the copy an old version would win over a newer one elsewhere
         n += out.commit();
     }
     return n;

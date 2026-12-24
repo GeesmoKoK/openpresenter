@@ -213,7 +213,7 @@ Rectangle {
                         readonly property bool rows: root.listView
                         cellWidth: rows ? width - 20 : root.thumb + 12
                         cellHeight: rows ? 40 : root.thumb * 9 / 16 + 26
-                        model: root.shown
+                        KeepPlace { view: grid; items: root.shown; key: MediaPlaylists.current }
                         ScrollBar.vertical: ScrollBar {}
                         TapHandler { onTapped: (e) => { if (!grid.itemAt(e.position.x + grid.contentX, e.position.y + grid.contentY)) { grid.forceActiveFocus(); root.picked = [] } } }
                         delegate: Item {

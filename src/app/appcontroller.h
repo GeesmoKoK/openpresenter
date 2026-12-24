@@ -148,7 +148,7 @@ public:
     Q_INVOKABLE void triggerAudio(const QString &file);
     Q_INVOKABLE void clearAll();
     Q_INVOKABLE void clearSlide();
-    Q_INVOKABLE void clearMedia();
+    Q_INVOKABLE void clearMedia(bool byItself = false);   // byItself: a video reached its end, nobody cleared it
     Q_INVOKABLE void clearAudio();
     Q_INVOKABLE static bool isVideoFile(const QString &file);
     Q_INVOKABLE static bool isAudioFile(const QString &file);

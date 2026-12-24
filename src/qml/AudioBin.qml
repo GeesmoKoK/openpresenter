@@ -75,7 +75,7 @@ Item {
                 id: tracks
                 Layout.fillWidth: true; Layout.fillHeight: true
                 clip: true
-                model: AudioPlaylists.tracks
+                KeepPlace { view: tracks; items: AudioPlaylists.tracks; key: AudioPlaylists.currentPlaylist }
                 ScrollBar.vertical: ScrollBar {}
                 delegate: Rectangle {
                     id: trow

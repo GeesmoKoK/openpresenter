@@ -44,7 +44,8 @@ Item {
                 while (i && i !== list) i = i.parent
                 return i === list
             }
-            function refresh() { if (!typing || Timers.list.length !== count) model = Timers.list }
+            function refresh() { if (!typing || Timers.list.length !== count) keep.show(Timers.list) }
+            KeepPlace { id: keep; view: list }
             onTypingChanged: Qt.callLater(refresh)   // the field that is left saves first
             Connections { target: Timers; function onTimersChanged() { list.refresh() } }
             Component.onCompleted: refresh()

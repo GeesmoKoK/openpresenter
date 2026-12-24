@@ -989,7 +989,8 @@ void paintElement(QPainter *p, const Graphics::Element &e, const Context &ctx, c
     if (e.hidden() || (anim && anim->shown <= 0)) return;
     QRectF r = rectOf(e.bounds());
     p->save();
-    const bool pieces = anim && anim->shown < 1 && !anim->text.isEmpty() && !ctx.scroll;
+    const bool pieces = anim && anim->shown < 1 && !anim->text.isEmpty() && !ctx.scroll
+        && !e.text().attributes().has_background_effect();   // inverted or blurred letters need what is behind them: they come in whole
     if (anim && anim->shown < 1 && !pieces) applyBuild(p, *anim, r, slide);
     // ponytail: opacity 0 is proto3's "absent"; treated as opaque because other tools omit the field
     p->setOpacity(p->opacity() * (e.opacity() > 0 ? e.opacity() : 1.0));

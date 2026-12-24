@@ -13,6 +13,7 @@
 #include <QSettings>
 #include "importers.h"
 #include "slideops.h"
+#include "settings.h"
 #include "notifications.h"
 #include "platform.h"
 #include "docstore.h"
@@ -183,6 +184,24 @@ private slots:
         }
         qInfo() << files << "files" << versions;
         QVERIFY2(bad.isEmpty(), qPrintable(bad.join("\n")));
+    }
+
+    void pro5TextStandsInAttributes()
+    {
+        const QByteArray text = QByteArray("{\\rtf1\\ansi{\\fonttbl\\f0\\fnil Arial;}\\f0\\fs96 Amazing grace}").toBase64();
+        const QByteArray doc = "<RVPresentationDocument height=\"768\" width=\"1024\"><groups><RVSlideGrouping name=\"Verse 1\" uuid=\"A\"><slides><RVDisplaySlide UUID=\"B\"><displayElements>"
+            "<RVTextElement UUID=\"C\" RTFData=\"" + text + "\"><_-RVRect3D-_position x=\"10\" y=\"20\" z=\"0\" width=\"300\" height=\"200\"/></RVTextElement>"
+            "</displayElements></RVDisplaySlide></slides></RVSlideGrouping></groups></RVPresentationDocument>";
+        rv::data::Presentation p;
+        QVERIFY(imp::fromPro6(doc, "Old", p));
+        QCOMPARE(p.cues_size(), 1);
+        const auto &e = pro::slideOf(p.cues(0))->base_slide().elements(0).element();
+        QCOMPARE(rtf::toPlainText(QByteArray::fromStdString(e.text().rtf_data())).trimmed(), QString("Amazing grace"));
+        QCOMPARE(e.bounds().size().width(), 300.0);
+        // a line of chords is no heading
+        p = imp::fromSongText("Song", "[Verse 1]\n[G] [C] [D]\nwords", {});
+        QCOMPARE(p.cue_groups_size(), 1);
+        QCOMPARE(p.cue_groups(0).group().name(), std::string("Verse 1"));
     }
 
     void pro6ImportsEveryFixture()
@@ -1175,6 +1194,9 @@ private slots:
         QCOMPARE(bible::passage(z, bible::parse("John 3:16")).value(0).text, QString("Jesus said come now"));
         bible::Translation osis;
         QVERIFY(bible::loadData("<osis><osisText osisIDWork=\"O\"><verse osisID=\"John.3.16\">A <q who=\"Jesus\">b</q> c</verse></osisText></osis>", osis));
+        bible::Translation headed;
+        QVERIFY(bible::loadData("<osis><osisText osisIDWork=\"O\"><verse sID=\"John.3.16\" osisID=\"John.3.16\"/><title>Heading</title>For God<verse eID=\"John.3.16\"/></osisText></osis>", headed));
+        QCOMPARE(bible::passage(headed, bible::parse("John 3:16")).value(0).marked, QString("For God"));
         QCOMPARE(bible::passage(osis, bible::parse("John 3:16")).value(0).marked, QString("A ") + bible::RedOn + "b" + bible::RedOff + " c");
 
         bible::Options o;
@@ -1347,6 +1369,41 @@ private slots:
         app->clearAll();
         QSettings().remove("bible/options");
         QSettings().remove("bible/current");
+    }
+
+    void syncKeepsTheLastEdit()
+    {
+        QTemporaryDir tmp;
+        auto put = [&](const QString &where, const char *text, int minutesAgo) {
+            QDir(tmp.path()).mkpath(where);
+            QFile f(tmp.filePath(where + "/song.txt"));
+            if (f.open(QIODevice::WriteOnly)) f.write(text);
+            f.flush();
+            f.setFileTime(QDateTime::currentDateTime().addSecs(-60 * minutesAgo), QFileDevice::FileModificationTime);
+        };
+        put("b", "old", 60);                          // edited there first,
+        put("a", "new", 30);                          // here later; there it is synced last
+        for (const char *who : {"b", "a"}) {
+            Prefs::syncDirs(tmp.filePath(who), tmp.filePath("shared"), true);
+            Prefs::syncDirs(tmp.filePath("shared"), tmp.filePath(who), true);
+        }
+        QFile f(tmp.filePath("a/song.txt"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), QByteArray("new"));
+    }
+
+    void failedSaveIsTriedAgain()
+    {
+        auto *n = Notifications::instance();
+        bool room = false;
+        int tries = 0;
+        auto write = [&] { ++tries; return room; };
+        QVERIFY(!n->saved("/x/Props", false, write));
+        n->saveAgain();
+        room = true;
+        n->saveAgain();
+        n->saveAgain();
+        QCOMPARE(tries, 2);
     }
 
     void failedTrashKeepsTheFile()

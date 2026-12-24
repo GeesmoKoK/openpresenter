@@ -6,8 +6,20 @@ import OpenPresenter
 Item {
     id: root
     Instantiator {
-        model: Screens.outputWindows
-        delegate: OutputWindow { screenUuid: modelData.screen; outputIndex: modelData.index; display: modelData.display; keyOutput: !!modelData.key; visible: true }
+        model: outputs
+        delegate: OutputWindow { required property var model; screenUuid: model.screen; outputIndex: model.output; display: model.display; keyOutput: model.isKey; visible: true }
+    }
+    ListModel { id: outputs }   // not the array itself: every window would be made again when one of them changes, on air too
+    readonly property var wanted: Screens.outputWindows
+    onWantedChanged: {
+        const same = (o, w) => o.screen === w.screen && o.output === w.index && o.isKey === !!w.key
+        for (let i = outputs.count - 1; i >= 0; --i) if (!wanted.some(w => same(outputs.get(i), w))) outputs.remove(i)
+        for (const w of wanted) {
+            let at = 0
+            while (at < outputs.count && !same(outputs.get(at), w)) ++at
+            if (at === outputs.count) outputs.append({ screen: w.screen, output: w.index, display: String(w.display || ""), isKey: !!w.key })
+            else if (outputs.get(at).display !== String(w.display || "")) outputs.setProperty(at, "display", String(w.display || ""))
+        }
     }
     property var windows: ({})
     readonly property var files: ({ screens: "ScreensWindow.qml", looks: "LooksWindow.qml", stageEditor: "StageEditor.qml",

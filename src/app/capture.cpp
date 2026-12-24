@@ -37,8 +37,7 @@ Capture::Capture(QObject *parent) : QObject(parent)
         if (t == "capture") m["start"].toBool() ? void(start()) : stop();
     });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { // the file is only playable once it is finished
-        if (!m_active) return;
-        stop();
+        if (m_active) stop();   // one stopped just now may still be writing its end
         QElapsedTimer t;    // a nested QEventLoop returns at once after quit()
         t.start();
         while (m_recorder.recorderState() != QMediaRecorder::StoppedState && t.elapsed() < 5000) { QCoreApplication::processEvents(); QThread::msleep(5); }

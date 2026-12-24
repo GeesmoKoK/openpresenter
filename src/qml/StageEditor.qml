@@ -33,7 +33,7 @@ ScreensToolWindow {
     }
     Connections {   // the layout on show may go with an undo, or another one was changed by it: that is shown then
         target: StageLayouts
-        function onRestored(layout) { win.sel = layout }
+        function onRestored(layout) { win.sel = layout; win.elIdx = -1 }   // its objects may stand in another order now
         function onChanged() { if (!StageLayouts.layouts.some(l => l.uuid === win.sel)) win.sel = StageLayouts.layouts.length ? StageLayouts.layouts[0].uuid : "" }
     }
     onSelChanged: elIdx = 0   // same as the initial value: sel is first evaluated inside the el binding
@@ -96,7 +96,7 @@ ScreensToolWindow {
                         }
                         MouseArea {
                             anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: (e) => { win.sel = modelData.uuid; if (e.button === Qt.RightButton) { layoutMenu.target = modelData.uuid; layoutMenu.popup() } }
+                            onClicked: (e) => { canvas.forceActiveFocus(); win.sel = modelData.uuid; if (e.button === Qt.RightButton) { layoutMenu.target = modelData.uuid; layoutMenu.popup() } }
                             onDoubleClicked: renameField.start(modelData.uuid)
                         }
                     }
@@ -141,7 +141,7 @@ ScreensToolWindow {
             }
             Item {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                MouseArea { anchors.fill: parent; onClicked: win.elIdx = -1 }
+                MouseArea { anchors.fill: parent; onClicked: { canvas.forceActiveFocus(); win.elIdx = -1 } }
                 Item {
                     id: canvas
                     readonly property real k: width / 1920
@@ -165,7 +165,7 @@ ScreensToolWindow {
                                 anchors.fill: parent; hoverEnabled: true
                                 property point start
                                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                                onPressed: (m) => { win.elIdx = index; start = mapToItem(canvas, m.x, m.y) }
+                                onPressed: (m) => { canvas.forceActiveFocus(); win.elIdx = index; start = mapToItem(canvas, m.x, m.y) }
                                 onPositionChanged: (m) => { if (!pressed || modelData.locked) return; const p = mapToItem(canvas, m.x, m.y); box.dx = (p.x - start.x) / canvas.k; box.dy = (p.y - start.y) / canvas.k }
                                 onReleased: { if (box.dx || box.dy) { const nx = Math.round(modelData.x + box.dx), ny = Math.round(modelData.y + box.dy); box.dx = 0; box.dy = 0; StageLayouts.setElement(win.sel, index, "x", nx); StageLayouts.setElement(win.sel, index, "y", ny) } }
                             }

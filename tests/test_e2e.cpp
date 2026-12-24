@@ -1087,6 +1087,34 @@ private slots:
         if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) { QFile::remove(dir + "/print.pdf"); QFile::copy(pdf, dir + "/print.pdf"); }
     }
 
+    void printsTheRunningOrder()
+    {
+        LibraryOps ops;
+        const QString before = app->currentPlaylist(), song = lib("Amazing Grace");
+        const QString pl = app->createPlaylist("Sunday"), pdf = tmp->filePath("order.pdf");
+        QVERIFY(!js("LibraryOps.writeRunningOrder('" + pl + "', '" + pdf + "')").toBool());   // nothing in it
+        app->setCurrentPlaylist(pl);
+        app->addHeader("Welcome", Qt::blue);
+        app->addToPlaylist(song);
+        QVariantList groups = ops.arrangementGroups(song, {});
+        QVERIFY(!groups.isEmpty());
+        const QString id = groups[0].toMap()["uuid"].toString(), name = groups[0].toMap()["name"].toString();
+        const QString twice = ops.newArrangement(song, "Twice", false);
+        ops.setArrangementGroups(song, twice, {id, id, id});
+        app->setPlaylistItemArrangement(1, twice);
+        const QVariantList rows = ops.runningOrder(pl);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[0].toMap()["kind"].toString(), QString("header"));
+        QVERIFY2(rows[1].toMap()["detail"].toString().endsWith(name + " \u00d73"), qPrintable(rows[1].toMap()["detail"].toString()));
+        for (int i = 0; i < 40; ++i) app->addToPlaylist(lib("Holy Holy Holy"));   // more than a page
+        QVERIFY(js("LibraryOps.writeRunningOrder('" + pl + "', '" + QUrl::fromLocalFile(pdf).toString() + "')").toBool());
+        QVERIFY(QFileInfo(pdf).size() > 2000);
+        if (const QString dir = qEnvironmentVariable("OPENPRESENTER_E2E_SHOTS"); !dir.isEmpty()) { QFile::remove(dir + "/order.pdf"); QFile::copy(pdf, dir + "/order.pdf"); }
+        ops.deleteArrangement(song, twice);
+        app->deletePlaylist(pl);
+        app->setCurrentPlaylist(before);
+    }
+
     void printsTheMedia()
     {
         QImage noise(400, 225, QImage::Format_RGB32);
